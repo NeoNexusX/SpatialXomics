@@ -115,9 +115,8 @@ An empty conversation offers **Annotation review** and **MSI analysis** shortcut
 - `msi-analysis`: analyze the current dataset, assess data quality, or write an analysis report
 - `ion-image-interpretation`: interpret ion images and spatial patterns
 - `adduct-isotope-analysis`: assess adduct and same-formula ion evidence
-- `metabolite-biology`: explain metabolites with HMDB, KEGG, and literature
+- `metabolite-biology`: explain named metabolites with HMDB, KEGG, and literature
 - `literature-evidence`: retrieve and grade published evidence
-- `web-research`: search the web for current information and official documentation
 
 ## Conversation management
 

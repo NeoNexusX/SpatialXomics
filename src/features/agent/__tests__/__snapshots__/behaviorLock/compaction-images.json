@@ -74,7 +74,7 @@
        "baseUrl": "https://llm.test/v1",
        "model": "m"
       },
-      "system": "<prompt d8b81a91>",
+      "system": "<prompt 333ab368>",
       "tools": "<tools 1a66bb78>",
       "maxTokens": 5000,
       "contextWindow": 20000,
@@ -179,7 +179,7 @@
        "baseUrl": "https://llm.test/v1",
        "model": "m"
       },
-      "system": "<prompt d8b81a91>",
+      "system": "<prompt 333ab368>",
       "tools": "<tools 1a66bb78>",
       "maxTokens": 5000,
       "contextWindow": 20000,
@@ -227,8 +227,8 @@
     },
     {
      "type": "compaction/end",
-     "beforeTokens": 15366,
-     "afterTokens": 5821,
+     "beforeTokens": 15363,
+     "afterTokens": 5818,
      "seq": 18
     },
     {
@@ -245,7 +245,7 @@
        "baseUrl": "https://llm.test/v1",
        "model": "m"
       },
-      "system": "<prompt d8b81a91>",
+      "system": "<prompt 333ab368>",
       "tools": "<tools 1a66bb78>",
       "maxTokens": 5000,
       "contextWindow": 20000,
@@ -299,7 +299,7 @@
  ],
  "calls": [
   {
-   "system": "<prompt d8b81a91>",
+   "system": "<prompt 333ab368>",
    "tools": "<tools 1a66bb78>",
    "messages": [
     {
@@ -334,7 +334,7 @@
    "maxTokens": 5000
   },
   {
-   "system": "<prompt d8b81a91>",
+   "system": "<prompt 333ab368>",
    "tools": "<tools 1a66bb78>",
    "messages": [
     "<message 7>",
@@ -347,7 +347,7 @@
    "maxTokens": 5000
   },
   {
-   "system": "<prompt d8b81a91>",
+   "system": "<prompt 333ab368>",
    "tools": "<tools 1a66bb78>",
    "messages": [
     "<message 5>",
@@ -444,11 +444,11 @@
   "error": null,
   "figures": [],
   "pressure": {
-   "inputTokens": 5838,
+   "inputTokens": 5835,
    "contextWindow": 20000,
    "outputReserve": 5000,
    "inputBudget": 14600,
-   "ratio": 0.39986301369863014,
+   "ratio": 0.39965753424657535,
    "estimated": true
   }
  }

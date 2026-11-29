@@ -57,7 +57,7 @@
        "baseUrl": "https://llm.test/v1",
        "model": "m"
       },
-      "system": "<prompt d8b81a91>",
+      "system": "<prompt 333ab368>",
       "tools": "<tools 1a66bb78>",
       "maxTokens": 64000,
       "contextWindow": 256000,
@@ -162,7 +162,7 @@
        "baseUrl": "https://llm.test/v1",
        "model": "m"
       },
-      "system": "<prompt d8b81a91>",
+      "system": "<prompt 333ab368>",
       "tools": "<tools 1a66bb78>",
       "maxTokens": 64000,
       "contextWindow": 256000,
@@ -203,7 +203,7 @@
  ],
  "calls": [
   {
-   "system": "<prompt d8b81a91>",
+   "system": "<prompt 333ab368>",
    "tools": "<tools 1a66bb78>",
    "messages": [
     "<message 1>",
@@ -213,7 +213,7 @@
    "maxTokens": 64000
   },
   {
-   "system": "<prompt d8b81a91>",
+   "system": "<prompt 333ab368>",
    "tools": "<tools 1a66bb78>",
    "messages": [
     "<message 1>",
@@ -277,11 +277,11 @@
   "error": "common.agent.errors.contextWindow: too long",
   "figures": [],
   "pressure": {
-   "inputTokens": 2766,
+   "inputTokens": 2763,
    "contextWindow": 256000,
    "outputReserve": 64000,
    "inputBudget": 186880,
-   "ratio": 0.014800941780821917,
+   "ratio": 0.014784888698630138,
    "estimated": true
   }
  }

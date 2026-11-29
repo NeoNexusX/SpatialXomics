@@ -72,6 +72,10 @@ const REPORT_TEMPLATE_RESOURCES: Record<string, { skill: string; path: string }>
  *
  * 只注册英文模板：中文译本仅供本地阅读，不入库、不注册，Skill 正文也不得引用它。
  * 报告语言由「用用户的语言写」这条规则决定，与模板本身的语言无关。
+ *
+ * 新增报告类型时：在 REPORT_TEMPLATE_RESOURCES 登记资源 ID，并在 report-writing 的
+ * Template 段列出对应资源 ID（复用其通用写作规则）。
+ * 技能正文里的模板说明只是提示词，运行时只认 REPORT_TEMPLATE_RESOURCES 这一处注册。
  */
 export function createBundledSkillProvider(): SkillProvider {
   const modules = import.meta.glob<string>('./skills/*/SKILL.md', {
@@ -79,10 +83,13 @@ export function createBundledSkillProvider(): SkillProvider {
     import: 'default',
     eager: true,
   })
-  const resourceModules = import.meta.glob<string>('./skills/report-writing/references/report-templates/*.md', {
-    query: '?raw',
-    import: 'default',
-  })
+  const resourceModules = import.meta.glob<string>(
+    './skills/report-writing/references/report-templates/*.md',
+    {
+      query: '?raw',
+      import: 'default',
+    },
+  )
 
   const catalog: SkillSummary[] = []
   const bodyCache = new Map<string, string>()

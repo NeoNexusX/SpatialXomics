@@ -38,6 +38,18 @@ it('lists the skills the review workflow depends on', () => {
   expect(names).toContain('report-writing')
 })
 
+// frontmatter 解析失败时技能会静默退出目录（parseSkillMd 返回 null），
+// 所以按磁盘上的目录逐个核对，而不是只抽查两个名字。
+const skillDirectories = Object.keys(
+  import.meta.glob('../skills/*/SKILL.md', { query: '?raw', import: 'default', eager: true }),
+).map((path) => path.split('/')[2])
+
+it('lists every skills/<name>/SKILL.md under its directory name', () => {
+  const names = provider.list().map((s) => s.name)
+  expect(skillDirectories.length).toBeGreaterThan(1)
+  for (const dir of skillDirectories) expect(names).toContain(dir)
+})
+
 it('tells the review skill to load the report template before writing', async () => {
   const body = await provider.load('annotation-review')
   expect(body).toContain('report-template:annotation-review:en')
@@ -50,17 +62,22 @@ it('tells the review skill to load the report template before writing', async ()
 
 // 提问只用在三个工具定不了的环节，且推荐项必须是保守默认——
 // 超时会自动提交推荐项，推荐「是同一分子」等于凭空捏造一次确认。
-it.each(['annotation-review', 'msi-analysis'])('%s asks only at the three weak links', async (skill) => {
-  const body = await provider.load(skill)
-  expect(body).toContain('ask_user_question')
-  expect(body).toContain('(Recommended)')
-  expect(body).toContain('user-provided')
-  // 提问在证据收集之后、结论之前，且不阻塞中途核查
-  expect(body.indexOf('ask_user_question')).toBeGreaterThan(body.indexOf('## Confirm the weak links'))
-  expect(body).toMatch(/never block in the middle of a check/i)
-  // 读得到的元数据不许问
-  expect(body).toContain('dataset.sourceFile')
-})
+it.each(['annotation-review', 'msi-analysis'])(
+  '%s asks only at the three weak links',
+  async (skill) => {
+    const body = await provider.load(skill)
+    expect(body).toContain('ask_user_question')
+    expect(body).toContain('(Recommended)')
+    expect(body).toContain('user-provided')
+    // 提问在证据收集之后、结论之前，且不阻塞中途核查
+    expect(body.indexOf('ask_user_question')).toBeGreaterThan(
+      body.indexOf('## Confirm the weak links'),
+    )
+    expect(body).toMatch(/never block in the middle of a check/i)
+    // 读得到的元数据不许问
+    expect(body).toContain('dataset.sourceFile')
+  },
+)
 
 it('puts the confirmation checkpoint before the verdicts in the review skill', async () => {
   const body = await provider.load('annotation-review')

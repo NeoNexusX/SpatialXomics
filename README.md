@@ -178,9 +178,9 @@ HMDB 归档站不返回浏览器所需的 CORS 头，因此 XML 必须经 `/hmdb
 
 ### 内置技能
 
-`src/features/agent/plugins/skill-bundled/skills/` 下共 8 个按需加载的工作流说明：
+`src/features/agent/plugins/skill-bundled/skills/` 下共 7 个按需加载的工作流说明：
 
-`msi-analysis`、`annotation-review`、`adduct-isotope-analysis`、`ion-image-interpretation`、`metabolite-biology`、`literature-evidence`、`web-research`、`report-writing`。
+`msi-analysis`、`annotation-review`、`adduct-isotope-analysis`、`ion-image-interpretation`、`metabolite-biology`、`literature-evidence`、`report-writing`。
 
 技能是提示词层面的工作流，不是独立执行进程；模型在需要时通过 `skill` 工具读取正文。
 

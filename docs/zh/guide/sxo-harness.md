@@ -123,9 +123,8 @@ DeepSeek 提供 Anthropic 兼容端点，可以用自己的 DeepSeek 额度接�
 - `msi-analysis`：分析当前数据集、评估数据质量或撰写分析报告
 - `ion-image-interpretation`：解读离子图与空间分布
 - `adduct-isotope-analysis`：评估加合物与同分子离子证据
-- `metabolite-biology`：结合 HMDB、KEGG 和文献解释代谢物
+- `metabolite-biology`：结合 HMDB、KEGG 和文献解释命名代谢物
 - `literature-evidence`：检索并评估文献证据
-- `web-research`：联网检索当前信息与官方文档
 
 ## 对话管理
 
