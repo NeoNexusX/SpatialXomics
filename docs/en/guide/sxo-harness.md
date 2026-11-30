@@ -108,7 +108,14 @@ Web search returns page links and excerpts; it does not read full texts.
 
 ### Skills
 
-An empty conversation offers **Annotation review** and **MSI analysis** shortcuts. During a conversation, the agent selects an appropriate analysis workflow for the question, such as ion-image interpretation, adduct and isotope assessment, metabolite biology, or literature evidence.
+An empty conversation offers **Annotation review** and **MSI analysis** shortcuts. The model also loads bundled skill instructions as needed:
+
+- `annotation-review`: review, compare, and rank existing annotations
+- `msi-analysis`: analyze the current dataset, assess data quality, or write an analysis report
+- `ion-image-interpretation`: interpret ion images and spatial patterns
+- `adduct-isotope-analysis`: assess adduct and same-formula ion evidence
+- `metabolite-biology`: explain named metabolites with HMDB, KEGG, and literature
+- `literature-evidence`: retrieve and grade published evidence
 
 ## Conversation management
 

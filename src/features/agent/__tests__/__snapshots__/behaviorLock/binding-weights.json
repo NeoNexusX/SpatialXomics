@@ -63,8 +63,8 @@
        "baseUrl": "https://llm.test/v1",
        "model": "m"
       },
-      "system": "<prompt 0ca54738>",
-      "tools": "<tools 0afd06f0>",
+      "system": "<prompt 80ec8e8b>",
+      "tools": "<tools 8577cbb0>",
       "maxTokens": 64000,
       "contextWindow": 256000,
       "imageMode": "image",
@@ -132,8 +132,8 @@
  ],
  "calls": [
   {
-   "system": "<prompt 0ca54738>",
-   "tools": "<tools 0afd06f0>",
+   "system": "<prompt 80ec8e8b>",
+   "tools": "<tools 8577cbb0>",
    "messages": [
     "<message 1>",
     "<message 2>"
@@ -182,11 +182,11 @@
   "error": "Annotation scoring settings changed. Submit the question again.",
   "figures": [],
   "pressure": {
-   "inputTokens": 13627,
+   "inputTokens": 13756,
    "contextWindow": 256000,
    "outputReserve": 64000,
    "inputBudget": 186880,
-   "ratio": 0.07291845034246576,
+   "ratio": 0.07360873287671232,
    "estimated": true
   }
  }

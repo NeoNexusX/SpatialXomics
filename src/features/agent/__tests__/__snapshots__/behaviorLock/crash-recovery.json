@@ -246,7 +246,7 @@
        "baseUrl": "https://llm.test/v1",
        "model": "m"
       },
-      "system": "<prompt ad081922>",
+      "system": "<prompt 0d3ab299>",
       "tools": "<tools 1a66bb78>",
       "maxTokens": 64000,
       "contextWindow": 256000,
@@ -300,7 +300,7 @@
  ],
  "calls": [
   {
-   "system": "<prompt ad081922>",
+   "system": "<prompt 0d3ab299>",
    "tools": "<tools 1a66bb78>",
    "messages": [
     "<message 1>",
@@ -413,11 +413,11 @@
   "error": null,
   "figures": [],
   "pressure": {
-   "inputTokens": 2815,
+   "inputTokens": 2812,
    "contextWindow": 256000,
    "outputReserve": 64000,
    "inputBudget": 186880,
-   "ratio": 0.015063142123287672,
+   "ratio": 0.01504708904109589,
    "estimated": true
   },
   "tokenUsage": {

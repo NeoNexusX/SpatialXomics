@@ -57,7 +57,7 @@
        "baseUrl": "https://llm.test/v1",
        "model": "m"
       },
-      "system": "<prompt d8b81a91>",
+      "system": "<prompt 333ab368>",
       "tools": "<tools 1a66bb78>",
       "maxTokens": 1500,
       "contextWindow": 6000,
@@ -200,7 +200,7 @@
        "baseUrl": "https://llm.test/v1",
        "model": "m"
       },
-      "system": "<prompt d8b81a91>",
+      "system": "<prompt 333ab368>",
       "tools": "<tools 1a66bb78>",
       "maxTokens": 1500,
       "contextWindow": 6000,
@@ -313,7 +313,7 @@
        "baseUrl": "https://llm.test/v1",
        "model": "m"
       },
-      "system": "<prompt d8b81a91>",
+      "system": "<prompt 333ab368>",
       "tools": "<tools 1a66bb78>",
       "maxTokens": 1500,
       "contextWindow": 6000,
@@ -361,8 +361,8 @@
     },
     {
      "type": "compaction/end",
-     "beforeTokens": 19257,
-     "afterTokens": 18817,
+     "beforeTokens": 19254,
+     "afterTokens": 18814,
      "seq": 30
     },
     {
@@ -383,7 +383,7 @@
        "baseUrl": "https://llm.test/v1",
        "model": "m"
       },
-      "system": "<prompt d8b81a91>",
+      "system": "<prompt 333ab368>",
       "tools": "<tools 1a66bb78>",
       "maxTokens": 1500,
       "contextWindow": 6000,
@@ -437,7 +437,7 @@
  ],
  "calls": [
   {
-   "system": "<prompt d8b81a91>",
+   "system": "<prompt 333ab368>",
    "tools": "<tools 1a66bb78>",
    "messages": [
     "<message 1>",
@@ -447,7 +447,7 @@
    "maxTokens": 1500
   },
   {
-   "system": "<prompt d8b81a91>",
+   "system": "<prompt 333ab368>",
    "tools": "<tools 1a66bb78>",
    "messages": [
     "<message 1>",
@@ -461,7 +461,7 @@
    "maxTokens": 1500
   },
   {
-   "system": "<prompt d8b81a91>",
+   "system": "<prompt 333ab368>",
    "tools": "<tools 1a66bb78>",
    "messages": [
     "<message 1>",
@@ -474,7 +474,7 @@
    "maxTokens": 1500
   },
   {
-   "system": "<prompt d8b81a91>",
+   "system": "<prompt 333ab368>",
    "tools": "<tools 1a66bb78>",
    "messages": [
     "<message 9>",
@@ -583,11 +583,11 @@
   "error": null,
   "figures": [],
   "pressure": {
-   "inputTokens": 18834,
+   "inputTokens": 18831,
    "contextWindow": 6000,
    "outputReserve": 1500,
    "inputBudget": 4372,
-   "ratio": 4.307868252516011,
+   "ratio": 4.307182067703568,
    "estimated": true
   }
  }

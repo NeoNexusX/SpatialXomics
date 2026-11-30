@@ -178,9 +178,9 @@ The HMDB archive sends no browser CORS headers, so XML must come through `/hmdb-
 
 ### Bundled Skills
 
-`src/features/agent/plugins/skill-bundled/skills/` holds 8 on-demand workflow instructions:
+`src/features/agent/plugins/skill-bundled/skills/` holds 7 on-demand workflow instructions:
 
-`msi-analysis`, `annotation-review`, `adduct-isotope-analysis`, `ion-image-interpretation`, `metabolite-biology`, `literature-evidence`, `web-research`, `report-writing`.
+`msi-analysis`, `annotation-review`, `adduct-isotope-analysis`, `ion-image-interpretation`, `metabolite-biology`, `literature-evidence`, `report-writing`.
 
 Skills are prompt-level workflows, not separate processes; the model reads a skill's body through the `skill` tool when needed.
 

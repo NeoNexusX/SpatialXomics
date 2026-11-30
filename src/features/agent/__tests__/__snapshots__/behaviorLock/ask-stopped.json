@@ -57,7 +57,7 @@
        "baseUrl": "https://llm.test/v1",
        "model": "m"
       },
-      "system": "<prompt ee193d8d>",
+      "system": "<prompt 5e05f400>",
       "tools": "<tools b9f25a73>",
       "maxTokens": 64000,
       "contextWindow": 256000,
@@ -154,7 +154,7 @@
  ],
  "calls": [
   {
-   "system": "<prompt ee193d8d>",
+   "system": "<prompt 5e05f400>",
    "tools": "<tools b9f25a73>",
    "messages": [
     "<message 1>",
@@ -225,11 +225,11 @@
   "error": null,
   "figures": [],
   "pressure": {
-   "inputTokens": 3409,
+   "inputTokens": 3407,
    "contextWindow": 256000,
    "outputReserve": 64000,
    "inputBudget": 186880,
-   "ratio": 0.018241652397260274,
+   "ratio": 0.018230950342465753,
    "estimated": true
   },
   "questions": {

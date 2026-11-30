@@ -108,7 +108,14 @@ SXO-Harness 是 SpatialXomics 内置的对话式数据分析助手。登录后�
 
 ### 技能
 
-空白对话下方提供 **注释审查** 和 **MSI 分析** 两个快捷入口。对话中，助手会根据问题自动选用相应的分析流程，例如离子图解读、加合物与同位素判断、代谢物生物学解释和文献证据检索。
+空白对话下方提供 **注释审查** 和 **MSI 分析** 两个快捷入口。模型还会按问题自动加载内置技能说明：
+
+- `annotation-review`：审查、比较和排序已有注释
+- `msi-analysis`：分析当前数据集、评估数据质量或撰写分析报告
+- `ion-image-interpretation`：解读离子图与空间分布
+- `adduct-isotope-analysis`：评估加合物与同分子离子证据
+- `metabolite-biology`：结合 HMDB、KEGG 和文献解释命名代谢物
+- `literature-evidence`：检索并评估文献证据
 
 ## 对话管理
 
