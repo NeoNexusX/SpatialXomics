@@ -62,6 +62,15 @@
         "snr": "信噪比阈值",
         "width": "峰宽（数据点数）",
         "minFrequency": "保留峰的最低出现频率阈值"
+      },
+      "paramInvalid": "预处理参数 {param} 未填写或不合法，请先修正",
+      "paramError": {
+        "required": "必须填写",
+        "notNumber": "必须是数字",
+        "gtMin": "必须大于 {min}",
+        "gteMin": "不能小于 {min}",
+        "lteMax": "不能大于 {max}",
+        "ltParam": "必须小于 {param}"
       }
     },
     "summary": {

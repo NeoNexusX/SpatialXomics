@@ -61,7 +61,7 @@ Weights nearby points by a Gaussian kernel, which gives a natural-looking smooth
 | Parameter | Default | Notes |
 |---|---|---|
 | Window | 5 | Positive integer. |
-| Sigma | 2.0 | Standard deviation (σ) of the Gaussian kernel. Larger values smooth harder and widen peaks. |
+| Sigma | 1.25 | Standard deviation (σ) of the Gaussian kernel. Larger values smooth harder and widen peaks. |
 
 ![Gaussian](https://cdn.neonexus.top/docs/20260909160302194.jpg_view)
 
@@ -124,7 +124,7 @@ The method is labelled **Standard Peak Detection**.
 
 | Parameter | Default | Notes |
 |---|---|---|
-| **Method** | diff | Noise estimation: `diff` (Differential), `sd` (Std Dev), `mad` (MAD), or `quantile` (Quantile). `mad` is the most robust choice for data with large peaks. |
+| **Method** | mad | Noise estimation: `diff` (Differential), `sd` (Std Dev), `mad` (MAD), or `quantile` (Quantile). `mad` is the most robust choice for data with large peaks. |
 | **SNR** | 2.0 | Signal-to-noise threshold. Candidates below `SNR × noise` are discarded. Lower values keep more (noisier) peaks; higher values keep fewer, more confident peaks. |
 | **Return** | height | `height` (peak-top intensity) or `area` (integrated area). Height suits most workflows. |
 | **Width** | 5 | Half-width of the local-maximum detection window. Larger values merge nearby peaks; smaller values retain more of them. |

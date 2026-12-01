@@ -137,6 +137,53 @@ test('expires authentication in the store and redirects to login with the origin
   expect(await page.evaluate(() => localStorage.getItem('access_token'))).toBeNull()
 })
 
+test('drops the methods a dataset cannot run instead of submitting hidden selections', async ({ page, backend }) => {
+  // 未选数据集时五组方法全部可见，而 centroid + continuous 只支持归一化。
+  backend.files = [fileRecord('E2eDataset000001', { filename: '69bdd1_Human_Kidney_DESI_50_Negative.imzML', spectrum_mode: 'centroid', storage_mode: 'continuous' })]
+  await page.goto('/workspace/new')
+  await page.locator('.tab:has-text("My Datasets")').click()
+  const method = (text: RegExp) => page.locator('details[open] label').filter({ hasText: text })
+  for (const name of [/Savitzky/, /SNIP/, /Standard Peak Detection/, /Python Backend/]) await method(name).click()
+
+  await page.locator('li').filter({ hasText: '69bdd1_Human_Kidney' }).click()
+  await expect(page.getByText(/centroid \+ continuous/)).toBeVisible()
+
+  // 界面上只剩归一化且尚未勾选：被隐藏的勾选不能继续让按钮可点
+  await expect(page.getByRole('button', { name: 'Start Analysis', exact: true })).toBeDisabled()
+
+  await method(/\bTIC\b/).click()
+  await page.getByRole('button', { name: 'Start Analysis', exact: true }).click()
+  await expect(page).toHaveURL(/\/workspace$/)
+  expect(backend.created).toEqual([
+    { file_public_id: 'E2eDataset000001', algorithms: { normalization: expect.anything() } },
+  ])
+})
+
+test('blocks submitting while a parameter is cleared, then submits once it is filled', async ({
+  page,
+  backend,
+}) => {
+  backend.files = [fileRecord('E2eDataset000001')]
+  await page.goto('/workspace/new')
+  await page.locator('.tab:has-text("My Datasets")').click()
+  await page.locator('li').filter({ hasText: 'E2eDataset000001_Brain' }).click()
+  await page.locator('details[open] label').filter({ hasText: 'Savitzky' }).click()
+  const windowInput = page.locator('details[open] input[inputmode="numeric"]').first()
+  await windowInput.fill('')
+
+  await expect(windowInput).toHaveClass(/input-error/)
+  await expect(page.getByText('Required', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Start Analysis', exact: true }).click()
+  await expect(page.getByText('Preprocessing parameter Window is missing or invalid.')).toBeVisible()
+  expect(backend.created).toEqual([])
+
+  await windowInput.fill('7')
+  await expect(page.getByText('Required', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Start Analysis', exact: true }).click()
+  await expect(page).toHaveURL(/\/workspace$/)
+  expect(backend.created).toHaveLength(1)
+})
+
 test('creates a Peak Alignment task from a dataset and follows it to completion', async ({ page, backend }) => {
   // 新建的是 #2，旁边保留 #20；文件名以数字开头，覆盖 ID 前缀和跨单元格文本拼接。
   backend.processes = [processRecord(20)]

@@ -62,6 +62,15 @@
         "snr": "Signal-to-noise threshold",
         "width": "Peak width (data points)",
         "minFrequency": "Minimum frequency threshold for peak retention"
+      },
+      "paramInvalid": "Preprocessing parameter {param} is missing or invalid. Fix it before starting.",
+      "paramError": {
+        "required": "Required",
+        "notNumber": "Must be a number",
+        "gtMin": "Must be greater than {min}",
+        "gteMin": "Must be at least {min}",
+        "lteMax": "Must be at most {max}",
+        "ltParam": "Must be smaller than {param}"
       }
     },
     "summary": {
