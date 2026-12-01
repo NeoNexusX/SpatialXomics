@@ -19,7 +19,10 @@ test('entry links navigate below the analysis quota and ignore direct conversion
   await expect(page.getByRole('heading', { name: 'My Datasets', exact: true })).toBeVisible()
 })
 
-test('blocks new analysis at the quota and allows it after deleting a result', async ({ page, backend }) => {
+test('reminds at the analysis quota without blocking, and stops reminding after a delete', async ({
+  page,
+  backend,
+}) => {
   backend.processes = [
     processRecord(1),
     processRecord(2, { status: 'processing', finished_at: null }),
@@ -27,14 +30,46 @@ test('blocks new analysis at the quota and allows it after deleting a result', a
     processRecord(4),
     processRecord(5),
   ]
-  await page.goto('/workspace')
-  await page.getByRole('button', { name: 'New Task', exact: true }).click()
-  const limitDialog = page.getByRole('dialog').filter({ hasText: 'Unable to Create Analysis' })
-  await expect(limitDialog).toBeVisible()
-  await expect(limitDialog).toContainText('You have reached the limit of 5 analyses.')
-  await expect(page).toHaveURL(/\/workspace$/)
-  await limitDialog.locator('.modal-action').getByRole('button', { name: 'Close', exact: true }).click()
+  const newTask = page.getByRole('button', { name: 'New Task', exact: true })
+  const createHeading = page.getByRole('heading', { name: 'Create New Analysis', exact: true })
+  const reminder = page.getByRole('dialog').filter({ hasText: 'Analysis Limit Reminder' })
+  const cancelReminder = reminder.getByRole('button', { name: 'Cancel', exact: true })
+  const continueAnyway = reminder.getByRole('button', { name: 'Continue', exact: true })
 
+  // 只提醒不拦截：取消后留在原页面
+  await page.goto('/workspace')
+  await newTask.click()
+  await expect(reminder).toBeVisible()
+  await expect(reminder).toContainText('You already have 5 analyses.')
+  await cancelReminder.click()
+  await expect(reminder).toBeHidden()
+  await expect(page).toHaveURL(/\/workspace$/)
+
+  // 确认后照常进入新建分析页
+  await newTask.click()
+  await continueAnyway.click()
+  await expect(page).toHaveURL(/\/workspace\/new$/)
+  await expect(createHeading).toBeVisible()
+  await expect(reminder).toBeHidden()
+
+  // 提醒框是全局的：从别的页面点导航栏入口，取消后也留在原来那一页
+  await page.goto('/mydatasets')
+  await page.locator('.navbar-center details').filter({ hasText: 'Workspace' }).locator('summary').click()
+  await page.getByRole('link', { name: 'New Analysis', exact: true }).click()
+  await expect(reminder).toBeVisible()
+  await cancelReminder.click()
+  await expect(reminder).toBeHidden()
+  await expect(page).toHaveURL(/\/mydatasets$/)
+
+  // 直接打开新建分析页时没有原页面可留：取消后落在工作台
+  await page.goto('/workspace/new')
+  await expect(reminder).toBeVisible()
+  await cancelReminder.click()
+  await expect(reminder).toBeHidden()
+  await expect(page).toHaveURL(/\/workspace$/)
+  await expect(newTask).toBeVisible()
+
+  // 删掉一条后不再提醒
   const row = processRow(page, 1)
   await row.getByRole('button', { name: 'Delete', exact: true }).click()
   const deleteDialog = page.getByRole('dialog').filter({ hasText: 'Delete Result' })
@@ -42,9 +77,10 @@ test('blocks new analysis at the quota and allows it after deleting a result', a
   await expect(row).toHaveCount(0)
   expect(backend.deleted).toEqual([1])
 
-  await page.getByRole('button', { name: 'New Task', exact: true }).click()
+  await newTask.click()
   await expect(page).toHaveURL(/\/workspace\/new$/)
-  await expect(page.getByRole('heading', { name: 'Create New Analysis', exact: true })).toBeVisible()
+  await expect(createHeading).toBeVisible()
+  await expect(reminder).toBeHidden()
 })
 
 test('searches on submit, resets pagination, and clears the filename filter', async ({ page, backend }) => {
