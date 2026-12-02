@@ -4,7 +4,7 @@ import { setAgentDataset } from '../../../bridge/datasetBinding'
 import {
   createLockedAgent,
   fail,
-  outcomeOf,
+  storedEvents,
   text,
   toolCall,
   type LockedAgent,
@@ -18,8 +18,6 @@ const endpoint = {
   apiKey: 'k',
   source: 'user' as const,
 }
-const PNG =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAEBgIApD5fRAAAAABJRU5ErkJggg=='
 
 const open: LockedAgent[] = []
 async function setup(script: ScriptStep[], window = 64_000) {
@@ -42,8 +40,7 @@ type LoggedEvent = {
   summary?: string
   message?: { role: string; content?: string }
 }
-const eventsOf = async (h: LockedAgent) =>
-  (await outcomeOf(h)).logs.flatMap((log) => log.events as LoggedEvent[])
+const eventsOf = async (h: LockedAgent) => (await storedEvents(h)) as LoggedEvent[]
 const replacements = (events: LoggedEvent[]) =>
   events.filter((event) => event.type === 'message' && typeof event.surfaceOp === 'object')
 const isInstruction = (message: ChatMessage) =>
@@ -178,7 +175,6 @@ describe('what gets compacted', () => {
     expect(JSON.stringify(summary.messages)).toContain('qqq')
     expect(JSON.stringify(summary.messages)).not.toContain('rrr')
   })
-
 })
 
 describe('overflow recovery', () => {
