@@ -17,22 +17,21 @@ import { test, expect } from '@playwright/test'
 
 // ── Hero（首屏，无后端依赖）──
 
-test('hero scene renders with title and join button', async ({ page }) => {
+test('hero scene offers registration and public datasets', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
 
-  // Hero 场景可见
-  await expect(page.locator('#hero')).toBeVisible()
-
-  // "Join to start" 按钮（已登录时不跳 /register，路由守卫会踢到 /profile）
-  await expect(page.locator('a:has-text("Join to start")')).toBeVisible()
-
-  // Hero keeps one primary action. Dataset access lives inside its KPI card.
   const hero = page.locator('#hero')
-  for (const name of ['View Datasets', 'Upload data', 'Quick start']) {
+  const datasets = hero.getByRole('link', { name: 'View Data', exact: true })
+  await expect(hero.getByRole('link', { name: 'Join to start' })).toBeVisible()
+  await expect(datasets).toHaveAttribute('href', '/datasets')
+  for (const name of ['Upload data', 'Quick start']) {
     await expect(hero.getByRole('link', { name })).toHaveCount(0)
   }
   await expect(hero.locator('.hero-media img')).toHaveCount(2)
   await expect(hero.locator('.hero-media button')).toHaveCount(0)
+
+  await datasets.click()
+  await expect(page.getByRole('heading', { name: 'Public Datasets' })).toBeVisible()
 })
 
 // ── Stats（第 2 张面板，有后端数据 /stats/*）──
@@ -76,7 +75,9 @@ test('stats scene shows section heading and stat card labels', async ({ page }) 
     )
     .toBeNull()
   await expect(distribution.getByRole('heading', { name: 'Organism', exact: true })).toBeVisible()
-  await expect(stats.locator('#activity').getByRole('link', { name: 'Development' })).toBeVisible()
+  const activity = stats.locator('#activity')
+  await expect(activity.getByRole('link', { name: 'Development' })).toBeVisible()
+  await expect(activity.locator('footer')).toContainText(/Branch:\s*test/)
   await expect(
     stats.locator('.kpi-card').getByRole('link', { name: 'View Datasets' }),
   ).toHaveAttribute('href', '/datasets')

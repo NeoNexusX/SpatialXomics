@@ -118,12 +118,12 @@ const failures = computed(
   background: var(--home-panel);
 }
 .kpi-label {
-  font-size: clamp(0.85rem, 1vw, 1rem);
+  font-size: clamp(0.85rem, 1vw, calc(var(--kawaru-fs) * 0.8));
   line-height: 1.35;
   opacity: 0.75;
 }
 .kpi-value {
-  font-size: clamp(1.35rem, 1.8vw, 1.85rem);
+  font-size: clamp(1.35rem, 1.8vw, calc(var(--kawaru-fs) * 1.48));
   font-weight: 500;
   line-height: 1;
   letter-spacing: -0.04em;

@@ -29,9 +29,9 @@ test.describe('mobile responsive layout', () => {
   test('keeps the home join and dataset actions within the mobile viewport', async ({ page }) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' })
 
-    // 注册入口在 Hero，数据集入口已移到 Stats 的 KPI 卡；分别滚动到对应入口检查。
-    const join = page.locator('#hero').getByRole('link', { name: 'Join to start', exact: true })
-    const datasets = page.locator('#stats').getByRole('link', { name: 'View Datasets', exact: true })
+    const hero = page.locator('#hero')
+    const join = hero.getByRole('link', { name: 'Join to start', exact: true })
+    const datasets = hero.getByRole('link', { name: 'View Data', exact: true })
     await expect(join).toHaveAttribute('href', '/register')
     await expectInsideViewport(join)
     await expect(datasets).toHaveAttribute('href', '/datasets')

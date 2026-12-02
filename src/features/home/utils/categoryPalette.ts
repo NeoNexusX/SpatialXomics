@@ -30,6 +30,10 @@ const OTHER = { light: '#cdd1d6', dark: '#4b5058' } as const
 
 export type CategoryPalette = keyof typeof RAMPS
 
+export function categoryAccent(palette: CategoryPalette, dark: boolean): string {
+  return RAMPS[palette][dark ? 'dark' : 'light'][0]
+}
+
 /** Spread the named rows over the whole ramp so short lists keep wide steps. */
 export function categoryColors(
   rows: readonly CategoryRow[],
