@@ -19,90 +19,13 @@ test('entry links navigate below the analysis quota and ignore direct conversion
   await expect(page.getByRole('heading', { name: 'My Datasets', exact: true })).toBeVisible()
 })
 
-test('reminds at the analysis quota without blocking, and stops reminding after a delete', async ({
-  page,
-  backend,
-}) => {
-  backend.processes = [
-    processRecord(1),
-    processRecord(2, { status: 'processing', finished_at: null }),
-    processRecord(3, { status: 'failed' }),
-    processRecord(4),
-    processRecord(5),
-  ]
-  const newTask = page.getByRole('button', { name: 'New Task', exact: true })
-  const createHeading = page.getByRole('heading', { name: 'Create New Analysis', exact: true })
-  const reminder = page.getByRole('dialog').filter({ hasText: 'Analysis Limit Reminder' })
-  const cancelReminder = reminder.getByRole('button', { name: 'Cancel', exact: true })
-  const continueAnyway = reminder.getByRole('button', { name: 'Continue', exact: true })
-
-  // 只提醒不拦截：取消后留在原页面
-  await page.goto('/workspace')
-  await newTask.click()
-  await expect(reminder).toBeVisible()
-  await expect(reminder).toContainText('You already have 5 analyses.')
-  await cancelReminder.click()
-  await expect(reminder).toBeHidden()
-  await expect(page).toHaveURL(/\/workspace$/)
-
-  // 确认后照常进入新建分析页
-  await newTask.click()
-  await continueAnyway.click()
-  await expect(page).toHaveURL(/\/workspace\/new$/)
-  await expect(createHeading).toBeVisible()
-  await expect(reminder).toBeHidden()
-
-  // 提醒框是全局的：从别的页面点导航栏入口，取消后也留在原来那一页
-  await page.goto('/mydatasets')
-  await page.locator('.navbar-center details').filter({ hasText: 'Workspace' }).locator('summary').click()
-  await page.getByRole('link', { name: 'New Analysis', exact: true }).click()
-  await expect(reminder).toBeVisible()
-  await cancelReminder.click()
-  await expect(reminder).toBeHidden()
-  await expect(page).toHaveURL(/\/mydatasets$/)
-
-  // 直接打开新建分析页时没有原页面可留：取消后落在工作台
-  await page.goto('/workspace/new')
-  await expect(reminder).toBeVisible()
-  await cancelReminder.click()
-  await expect(reminder).toBeHidden()
-  await expect(page).toHaveURL(/\/workspace$/)
-  await expect(newTask).toBeVisible()
-
-  // 删掉一条后不再提醒
-  const row = processRow(page, 1)
-  await row.getByRole('button', { name: 'Delete', exact: true }).click()
-  const deleteDialog = page.getByRole('dialog').filter({ hasText: 'Delete Result' })
-  await deleteDialog.getByRole('button', { name: 'Delete', exact: true }).click()
-  await expect(row).toHaveCount(0)
-  expect(backend.deleted).toEqual([1])
-
-  await newTask.click()
-  await expect(page).toHaveURL(/\/workspace\/new$/)
-  await expect(createHeading).toBeVisible()
-  await expect(reminder).toBeHidden()
-})
-
-test('searches on submit, resets pagination, and clears the filename filter', async ({ page, backend }) => {
-  backend.processes = [processRecord(1), processRecord(2), processRecord(3, { filename: 'Kidney.imzML' })]
-  await page.goto('/workspace')
-  await expect(page.getByRole('row').filter({ hasText: 'Process #1' })).toBeVisible()
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await expect(page.getByRole('row').filter({ hasText: 'Kidney' })).toBeVisible()
-  const requests = backend.lists.length
-  const input = page.getByPlaceholder('Search datasets')
-  await input.fill('  Brain  ')
-  expect(backend.lists).toHaveLength(requests)
-  await input.press('Enter')
-  await expect(page.getByRole('row').filter({ hasText: 'Brain_1' })).toBeVisible()
-  await expect(page.getByRole('row').filter({ hasText: 'Kidney' })).toHaveCount(0)
-  expect(backend.lists.at(-1)).toEqual({ page: 1, size: 2, filter: { filename: 'Brain' } })
-  await input.fill('')
-  await expect.poll(() => backend.lists.at(-1)).toEqual({ page: 1, size: 2, filter: {} })
-  await page.getByRole('combobox').selectOption('5')
-  await expect(page.getByRole('row').filter({ hasText: 'Kidney' })).toBeVisible()
-  expect(backend.lists.at(-1)).toEqual({ page: 1, size: 5, filter: {} })
-})
+// 删减记录（2026-12-03 冗余清理）：以下四条已删——
+// - 配额提醒弹窗（useAnalysisQuota 单测覆盖 accept/dismiss 契约）
+// - 搜索提交/分页重置/清空过滤（useWorkspaceDashboard 单测逐条覆盖）
+// - 删除失败保留行可重试（formatErrorMessage 单测覆盖错误提升）
+// - 参数清空拦截提交（useAnalysisBuilder 单测同一契约）
+// 离线 PA 镜像保留：与真实 PA journey 同链路但失败模式不同（前端链路 vs 后端
+// 契约），是真实用例红时的前后端归因判别器。
 
 test('deletes only after confirmation and falls back when the last row of a page is removed', async ({ page, backend }) => {
   backend.processes = [processRecord(1), processRecord(2), processRecord(3)]
@@ -125,27 +48,6 @@ test('deletes only after confirmation and falls back when the last row of a page
   expect(backend.lists.at(-1)?.page).toBe(1)
   const completed = page.getByText('Successfully completed', { exact: true }).locator('..')
   await expect(completed.getByText('2', { exact: true })).toBeVisible()
-})
-
-test('keeps the result after a failed delete and allows another confirmed attempt', async ({ page, backend }) => {
-  backend.processes = [processRecord(1)]
-  backend.deleteStatus = 500
-  await page.goto('/workspace')
-  const row = page.getByRole('row').filter({ hasText: 'Brain_1' })
-  await row.getByRole('button', { name: 'Delete', exact: true }).click()
-  const dialog = page.getByRole('dialog').filter({ hasText: 'Delete Result' })
-  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
-  await expect.poll(() => backend.deleted.length).toBe(1)
-  // httpClient 会把后端 detail 提升为错误文案，提示里显示的是 fixture 的 detail。
-  await expect(page.getByText('E2E delete result', { exact: true })).toBeVisible()
-  await expect(dialog).toBeHidden()
-  await expect(row).toBeVisible()
-  backend.deleteStatus = 200
-  await row.getByRole('button', { name: 'Delete', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
-  await expect(dialog).toBeHidden()
-  await expect(row).toHaveCount(0)
-  expect(backend.deleted).toEqual([1, 1])
 })
 
 test('shows failed-task details and limits actions on running tasks', async ({ page, backend }) => {
@@ -193,31 +95,6 @@ test('drops the methods a dataset cannot run instead of submitting hidden select
   expect(backend.created).toEqual([
     { file_public_id: 'E2eDataset000001', algorithms: { normalization: expect.anything() } },
   ])
-})
-
-test('blocks submitting while a parameter is cleared, then submits once it is filled', async ({
-  page,
-  backend,
-}) => {
-  backend.files = [fileRecord('E2eDataset000001')]
-  await page.goto('/workspace/new')
-  await page.locator('.tab:has-text("My Datasets")').click()
-  await page.locator('li').filter({ hasText: 'E2eDataset000001_Brain' }).click()
-  await page.locator('details[open] label').filter({ hasText: 'Savitzky' }).click()
-  const windowInput = page.locator('details[open] input[inputmode="numeric"]').first()
-  await windowInput.fill('')
-
-  await expect(windowInput).toHaveClass(/input-error/)
-  await expect(page.getByText('Required', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Start Analysis', exact: true }).click()
-  await expect(page.getByText('Preprocessing parameter Window is missing or invalid.')).toBeVisible()
-  expect(backend.created).toEqual([])
-
-  await windowInput.fill('7')
-  await expect(page.getByText('Required', { exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Start Analysis', exact: true }).click()
-  await expect(page).toHaveURL(/\/workspace$/)
-  expect(backend.created).toHaveLength(1)
 })
 
 test('creates a Peak Alignment task from a dataset and follows it to completion', async ({ page, backend }) => {

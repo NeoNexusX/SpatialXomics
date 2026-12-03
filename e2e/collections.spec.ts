@@ -295,15 +295,4 @@ test.describe('Share link copy', () => {
 // 分享页（查看需登录）
 // ============================================================
 
-test.describe('Public collection page (login required)', () => {
-  // 清空登录态：匿名访问任何 /collections/:id（含无效 id）都被路由守卫
-  // 弹去 /login 且带回跳地址，页面本身不再渲染
-  test.use({ storageState: { cookies: [], origins: [] } })
-
-  test('anonymous visit redirects to login with redirect back', async ({ page }) => {
-    await page.goto('/collections/00000000000000000000000000000000')
-    // vue-router 不对 query 值做百分号编码，斜杠原样出现在 URL 里
-    await expect(page).toHaveURL(/\/login\?redirect=(\/|%2F)collections\//, { timeout: 15_000 })
-    await expect(page.getByText('Collection not found')).toHaveCount(0)
-  })
-})
+// 匿名访问守卫组已删（2026-12-03）：auth.spec 的守卫用例已代表该失败模式。

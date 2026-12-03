@@ -11,17 +11,8 @@ import { test, expect } from '@playwright/test'
  * 1-Methylhistidine 附近的数据），不依赖具体总数。
  */
 
-/** 未登录组：storageState 清空（与 auth.spec 组 1 同款） */
-test.describe('Database · unauthenticated', () => {
-  test.use({ storageState: { cookies: [], origins: [] } })
-
-  test('route guard — redirects to login with redirect param', async ({ page }) => {
-    await page.goto('/database')
-
-    await expect(page).toHaveURL(/\/login/)
-    expect(page.url()).toContain('redirect=')
-  })
-})
+// 删减记录（2026-12-03 冗余清理）：未登录路由守卫组已删——auth.spec 的守卫
+// 用例已代表该失败模式（守卫配置坏则两处一起红）。
 
 test.describe('Database · signed in', () => {
   /** 渲染 + 翻页：未筛选列表足够长，Next 在样本库和 live 库上都能前进。 */

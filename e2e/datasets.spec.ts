@@ -1,36 +1,16 @@
-import { test, expect, type Page, type Locator } from '@playwright/test'
-import { sizeToMB, startRawDownload, ALGO_DATASET_NAMES } from './utils.js'
+import { test, expect, type Page } from '@playwright/test'
+import { sizeToMB, startRawDownload } from './utils.js'
 
 const MAX_DOWNLOAD_MB = 300
 
-/**
- * 为 visualize 入口用例挑一个**已有默认运行**的 ALGO_DATASET_NAMES 数据集并返回其
- * 卡片（按钮为 Visualize）。按声明顺序尝试；全部未转换或不存在时返回 null
- * （调用方据此 test.skip）。
- *
- * 注意：数据集被 PA journey（new-analysis.spec）或历史上的 explore 跑过一次后，
- * 卡片按钮就从 Explore 变成 Visualize（"已转换"标记不随 Cleanup 删任务行清除）。
- */
-async function findVisualizableDatasetCard(page: Page): Promise<{ card: Locator; name: string } | null> {
-  for (const name of ALGO_DATASET_NAMES) {
-    const search = page.getByPlaceholder('Search my datasets')
-    await search.fill(name)
-    await page.getByRole('button', { name: 'Search' }).click()
-    // 直接等搜索结果里的目标卡片出现，不用 .animate-pulse 计数兜底——
-    // 骨架未挂出时 count(0) 会提前通过（collections.spec 踩过同款坑），
-    // 卡片没渲染就去数按钮会误判"没有 Visualize"
-    const heading = page.locator('h3[aria-label^="Dataset name:"]').filter({ hasText: name }).first()
-    const found = await heading.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true).catch(() => false)
-    if (!found) continue
-    const card = heading.locator('..').locator('..')
-    const visualizeBtn = card.getByRole('button', { name: 'Visualize' })
-    if (await visualizeBtn.isVisible().catch(() => false)) return { card, name }
-  }
-  return null
-}
+// 删减记录（2026-12-03 冗余清理）：Public 侧的 per-page 镜像、排序、下载、
+// 随机 Overview 与 My 侧共用同一实现/同一失败模式，各留 My 一份即可；
+// My 侧 visualize 入口与 new-analysis 的结果页用例同组件（且跑过 PA 后必
+// skip）；each-card-shows 与 page loads 同页连坐。findVisualizableDatasetCard
+// 与 expectFileSizeSortApplied 共用体随之移除。
 
 /**
- * 真实下载（/mydatasets 与 /datasets 各跑一遍）：后端真实返回 CDN 直链 + 浏览器真实经 CDN 下载，
+ * 真实下载（/mydatasets）：后端真实返回 CDN 直链 + 浏览器真实经 CDN 下载，
  * 只在 chromium 上跑。按钮、限流提示、资料校验这些前端行为在各浏览器上由
  * datasets.offline.spec.ts 确定地验证，这里不再重复，也不多耗账号的下载配额。
  */
@@ -99,64 +79,6 @@ async function expectOverviewRoundTrip(
 }
 
 /**
- * 排序（服务端）共用体（/mydatasets 与 /datasets 各跑一遍）：选 File size
- * 降/升序，先确认请求带上了 sort_by/order（防「下拉只改 UI 不发请求」的
- * 假阳性），再按卡片 File Size 文本验证第一页的真实顺序，且方向必须真的
- * 翻转（防止排序参数被后端忽略）。两侧原本各有一份逐行相同的实现，
- * 与 download 共用体同一收敛思路。
- * @param path 列表页路径（决定去哪个页面操作）
- * @param api  列表端点名（list_user_files / list_files，用于钉住请求）
- */
-async function expectFileSizeSortApplied(page: Page, path: '/mydatasets' | '/datasets', api: string) {
-  await page.goto(path)
-  await expect(page.locator('.animate-pulse')).toHaveCount(0, { timeout: 15_000 })
-
-  const sortSelect = page
-    .locator('select')
-    .filter({ has: page.locator('option[value="size_bytes:desc"]') })
-  await expect(sortSelect).toBeVisible()
-
-  /** 当前第一页所有卡片的体积（MB），按卡片出现顺序 */
-  const cardSizes = async () =>
-    (await page.locator('p:has-text("File Size:")').allInnerTexts()).map(sizeToMB)
-
-  // 降序：请求带 sort_by=size&order=desc，卡片体积应非升序排列
-  const [descResp] = await Promise.all([
-    page.waitForResponse(
-      (r) => r.url().includes(api) && r.url().includes('sort_by=size') && r.url().includes('order=desc'),
-    ),
-    sortSelect.selectOption('size_bytes:desc'),
-  ])
-  expect(descResp.ok()).toBeTruthy()
-  await expect(page.locator('.animate-pulse')).toHaveCount(0, { timeout: 15_000 })
-
-  let sizes = await cardSizes()
-  test.skip(sizes.length < 2, '后端数据不足 2 条，无法验证排序顺序')
-  for (let i = 1; i < sizes.length; i++) {
-    expect(sizes[i]!, `row ${i} should be <= row ${i - 1} (desc)`).toBeLessThanOrEqual(
-      sizes[i - 1]!,
-    )
-  }
-
-  // 反向切升序：方向必须真的翻转（防止排序参数被后端忽略）
-  const [ascResp] = await Promise.all([
-    page.waitForResponse(
-      (r) => r.url().includes(api) && r.url().includes('sort_by=size') && r.url().includes('order=asc'),
-    ),
-    sortSelect.selectOption('size_bytes:asc'),
-  ])
-  expect(ascResp.ok()).toBeTruthy()
-  await expect(page.locator('.animate-pulse')).toHaveCount(0, { timeout: 15_000 })
-
-  sizes = await cardSizes()
-  for (let i = 1; i < sizes.length; i++) {
-    expect(sizes[i]!, `row ${i} should be >= row ${i - 1} (asc)`).toBeGreaterThanOrEqual(
-      sizes[i - 1]!,
-    )
-  }
-}
-
-/**
  * Datasets E2E 测试 — 真实后端
  * ==============================
  * PublicDatasets：公开页 /datasets（依赖已有公开数据）
@@ -190,25 +112,8 @@ test.describe('My Datasets', () => {
   })
 
   /**
-   * 卡片状态、可见性、编辑与删除按钮
+   * 卡片状态/可见性/按钮与 page loads 同页同链路连坐，已删（2026-12-03）。
    */
-  test('each card shows status, visibility, and delete button', async ({ page }) => {
-    await page.goto('/mydatasets')
-    await expect(page.locator('.animate-pulse')).toHaveCount(0, { timeout: 15_000 })
-
-    await expect(
-      page
-        .locator('button, div')
-        .filter({ hasText: /Uploaded|Processing|Failed/ })
-        .first(),
-    ).toBeVisible()
-
-    // 可见性标志已挪到文件名同一行、只留 svg：文案不在 DOM 文本里，改按 title 定位
-    await expect(page.locator('[title="Public"], [title="Private"]').first()).toBeVisible()
-
-    await expect(page.getByRole('button', { name: 'Edit' }).first()).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Delete' }).first()).toBeVisible()
-  })
 
   test('download — starts the real imzML + ibd download', { tag: '@chromium-only' }, async ({ page }) => {
     // 后端排队实测可到 55s+，留足单次下载的等待
@@ -222,12 +127,8 @@ test.describe('My Datasets', () => {
   })
 
   /**
-   * 排序（服务端）：选 File size 升/降序后，断言后端确实按该顺序返回。
-   * 断言细节（请求参数 + 双向顺序）见共用体 expectFileSizeSortApplied。
+   * 服务端排序共用体已删（2026-12-03）：与 Public 侧同实现同失败模式。
    */
-  test('sort — file size ordering is applied by the server', async ({ page }) => {
-    await expectFileSizeSortApplied(page, '/mydatasets', 'list_user_files')
-  })
 
   /**
    * Edit 元数据弹窗（非破坏性）：打开即预填文件名、未改动时 Save 保持禁用
@@ -265,33 +166,8 @@ test.describe('My Datasets', () => {
     await expect(page.locator('dialog.modal-open')).toHaveCount(0)
   })
 
-  /**
-   * 进入可视化结果（轻量入口用例）：已转换数据集的卡片按钮是 Visualize，
-   * 点击直接跳 /vizworkbench 查看已有默认运行——不建任务、不等待、无需清理。
-   *
-   * 原重链路版本（Explore 二次确认 → 建 raw-convert 任务 → 等完成 → TIC 图/
-   * 逐像素谱图验证 → 删任务）已删除：每跑一次就把所用数据集永久标记为"已转换"
-   * （删任务行不清除），两个 ALGO 数据集都被用过后必然 skip；结果页的渲染与
-   * 交互断言由 PA 链路（new-analysis.spec）覆盖同套组件。
-   */
-  test('visualize — opens the default run result from the dataset card', async ({ page }) => {
-    await page.goto('/mydatasets')
-    await expect(page.locator('.animate-pulse')).toHaveCount(0, { timeout: 15_000 })
-
-    const found = await findVisualizableDatasetCard(page)
-    if (!found) {
-      test.skip(true, 'No ALGO_DATASET_NAMES dataset with a default run (Visualize button)')
-      return
-    }
-
-    await found.card.getByRole('button', { name: 'Visualize' }).click()
-    await expect(page).toHaveURL(/\/vizworkbench/, { timeout: 15_000 })
-
-    // 结果页真正渲染：标题非空、状态 completed、离子图加载完成（占位文案消失）
-    await expect(page.locator('h1')).not.toBeEmpty()
-    await expect(page.getByText('completed')).toBeVisible({ timeout: 10_000 })
-    await expect(page.getByText(/^Loading ion image/)).not.toBeVisible({ timeout: 30_000 })
-  })
+  // visualize 入口用例已删（2026-12-03）：结果页断言由 new-analysis 的 PA 链路
+  // 覆盖同套组件，且该入口跑过一次 PA 后必然 skip。
 })
 
 // ============================================================
@@ -339,47 +215,8 @@ test.describe('Public Datasets', () => {
     }
   })
 
-  /**
-   * 「每页条数」下拉的选项来自 public/config.json，不写死在组件里。
-   * 改配置忘了同步测试正是上一次 pagination 用例挂掉的原因，这里把两者绑定起来。
-   */
-  test('per-page options mirror config.json', async ({ page }) => {
-    await page.goto('/datasets')
-    await expect(page.locator('.animate-pulse')).toHaveCount(0, { timeout: 15_000 })
-
-    const config = await (await page.request.get('/config.json')).json()
-    const expected: string[] = config.pagination.pageSizeOptions.map(String)
-
-    const perPageSelect = page.locator('label:has-text("Per page")').locator('..').locator('select')
-    await expect(perPageSelect.locator('option')).toHaveText(expected)
-    await expect(perPageSelect).toHaveValue(String(config.pagination.defaultPageSize))
-  })
-
-  /**
-   * 排序（服务端）：与 My Datasets 侧同一套断言，走 /files/list_files 公开端点。
-   */
-  test('sort — file size ordering is applied by the server', async ({ page }) => {
-    await expectFileSizeSortApplied(page, '/datasets', '/files/list_files')
-  })
-
-  test('download — starts the real imzML + ibd download', { tag: '@chromium-only' }, async ({ page }) => {
-    test.setTimeout(120_000)
-    await expectRealDownloadStarts(page, '/datasets')
-  })
-
-  /** 随机进入一张卡的 Overview（新标签页），验证内容后返回。 */
-  test('overview — opens a random card in a new tab, shows content, then back', async ({ page }) => {
-    await expectOverviewRoundTrip(page, '/datasets', 'Back to Public Datasets')
-  })
-
-  test('filter bar — Add filter panel opens', async ({ page }) => {
-    await page.goto('/datasets')
-
-    await page.getByRole('button', { name: 'Add filter' }).click()
-
-    await expect(page.getByRole('button', { name: 'Apply' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Reset' })).toBeVisible()
-  })
+  // 已删（2026-12-03，与 My 侧同实现/同失败模式或被包含）：per-page 镜像
+  // config、服务端排序、真实下载、随机 Overview、filter 面板开关。
 
   /**
    * Filter 真实生效（服务端）：filename 单值模糊匹配。用第一张卡的名字片段

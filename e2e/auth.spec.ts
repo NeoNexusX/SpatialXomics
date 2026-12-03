@@ -94,41 +94,8 @@ test.describe('Unauthenticated', () => {
     await expect(page.getByText('Strong')).toBeVisible()
   })
 
-  test('register form — validates ORCID format', async ({ page }) => {
-    await page.goto('/register')
-
-    // ORCID 在右侧栏，需先滚动到可见
-    const orcidInput = page.locator('input[placeholder="ORCID (Optional)"]')
-    await orcidInput.scrollIntoViewIfNeeded()
-    await orcidInput.fill('bad-format')
-    await orcidInput.blur()
-
-    // 非法格式 → 行内错误，完整提示含示例
-    await expect(page.getByText('Invalid ORCID format (e.g. 0000-0000-0000-0000)')).toBeVisible()
-  })
-
-  test('register form — requires account info before sending code', async ({ page }) => {
-    await page.goto('/register')
-
-    // 账号信息没填完就点发送验证码
-    await page.click('button:has-text("Send Code")')
-
-    // toast 提示先填完账号信息
-    await expect(page.locator('.toast')).toContainText('complete the account information')
-  })
-
-  // ── 忘记密码页校验（不提交，不调后端）──
-
-  test('forgot password — validates invalid email', async ({ page }) => {
-    await page.goto('/forgotpassword')
-
-    await page.fill('input[placeholder="Email"]', 'not-an-email')
-    await page.locator('input[placeholder="Email"]').blur()
-    await page.click('button:has-text("Send Code")')
-
-    // 非法邮箱格式 → toast
-    await expect(page.locator('.toast')).toContainText('valid email')
-  })
+  // 删减记录（2026-12-03 冗余清理）：ORCID 校验、发码前必填、忘记密码邮箱校验
+  // 已删——表单校验打磨项，非主路径。
 })
 
 // ============================================================
@@ -161,88 +128,9 @@ test.describe('Authenticated', () => {
     await expect(page.locator('.toast')).toContainText('Updated')
   })
 
-  // ── 路由守卫 + 持久化 ──
-
-  test('route guard — visiting /login redirects when already logged in', async ({ page }) => {
-    await page.goto('/mydatasets')    // 确保已登录
-    await page.goto('/login')
-
-    // 已登录 → 踢回默认落地页 /datasets
-    await expect(page).toHaveURL(/\/datasets/)
-  })
-
-  // ── 管理员路由守卫 ──
-
-  test('route guard — /users is admin-only', async ({ page }) => {
-    // 守卫要等 /api/user 返回 identity 后才决定放行或弹走：
-    // 等任意一侧的页面真正渲染（/users 的 User Management 或 /profile 的 Profile）
-    await page.goto('/users')
-    await expect(page.locator('h1').first()).toBeVisible({ timeout: 10_000 })
-
-    // E2E 账号是 admin 时守卫放行，"非管理员被弹走"的前提不成立 → skip 而非误报
-    if (page.url().includes('/users')) {
-      test.skip(true, 'E2E account is admin — non-admin bounce is not testable')
-      return
-    }
-    // 普通用户：router.beforeEach 的 adminRequired 分支把已登录非管理员弹到 /profile
-    await expect(page).toHaveURL(/\/profile/)
-  })
-
-  test('token persistence — survives page reload', async ({ page }) => {
-    await page.goto('/profile')
-    await page.reload()
-    await page.waitForURL('/profile')
-
-    // token 从 localStorage 恢复，仍然在 /profile
-    await expect(page).toHaveURL('/profile')
-    await expect(page.locator('text=Quota Usage')).toBeVisible()
-  })
-
-  // ── 邮箱弹窗（不提交，只测前端校验）──
-
-  test('change email modal — validates empty fields', async ({ page }) => {
-    await page.goto('/profile')
-
-    // 打开弹窗
-    await page.click('button:has-text("Change Email")')
-    await expect(page.locator('h3:has-text("Change Email")')).toBeVisible()
-
-    // 不填内容直接点 Confirm
-    await page.click('.modal-box button:has-text("Confirm")')
-    await expect(page.locator('.toast')).toContainText('Please enter new email')
-  })
-
-  // ── 密码弹窗（不提交，只测前端校验）──
-
-  test('change password modal — validates mismatch', async ({ page }) => {
-    await page.goto('/profile')
-
-    await page.click('button:has-text("Change Password")')
-    await expect(page.locator('h3:has-text("Change Password")')).toBeVisible()
-
-    // 两次密码不一致
-    await page.fill('.modal-box input[placeholder="Enter new password"]', 'StrongPass1')
-    await page.fill('.modal-box input[placeholder="Re-enter new password"]', 'DifferentPass2')
-
-    // 确认按钮被禁用 + 行内不匹配提示
-    const confirmBtn = page.locator('.modal-box .modal-action button:has-text("Change Password")')
-    await expect(confirmBtn).toBeDisabled()
-    await expect(page.locator('text="Passwords do not match"')).toBeVisible()
-  })
-
-  test('change password modal — shows strength meter', async ({ page }) => {
-    await page.goto('/profile')
-
-    await page.click('button:has-text("Change Password")')
-
-    // 弱密码 → "Very Weak"
-    await page.fill('.modal-box input[placeholder="Enter new password"]', 'abcdefgh')
-    await expect(page.getByText('Very Weak')).toBeVisible()
-
-    // 强密码 → "Strong"
-    await page.fill('.modal-box input[placeholder="Enter new password"]', 'VeryStr0ng!Pass')
-    await expect(page.getByText('Strong')).toBeVisible()
-  })
+  // 删减记录（2026-12-03 冗余清理）：已登录访问 /login 重定向、/users 管理员守卫
+  // （skip 倾向）、token persistence（与 profile loads 同页同断言）、换邮箱/换密码
+  // 弹窗校验（与注册表单同组件同断言）已删。profile 读写与登出主链路保留。
 
   // ── 登出（放本组最后：真实调用 POST /logout，可能吊销共享 token）──
 

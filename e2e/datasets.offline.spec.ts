@@ -5,8 +5,9 @@ const PUBLIC_ID = 'E2eDataset000001'
 /**
  * 下载链路的前端行为：取链接、触发、限流提示都不依赖 CDN 和账号配额，这里在各浏览器上确定地验证。
  * 真实后端返回链接和经真实 CDN 下载由 datasets.spec.ts 和 upload.spec.ts 覆盖。
+ * /datasets 孪生路径已删（2026-12-03）：与 /mydatasets 同组件同链路同失败模式。
  */
-for (const path of ['/datasets', '/mydatasets'] as const) {
+for (const path of ['/mydatasets'] as const) {
   test.describe(`downloads on ${path}`, () => {
     test.beforeEach(({ backend }) => {
       backend.files = [fileRecord(PUBLIC_ID)]
@@ -75,14 +76,4 @@ test.describe('download guards', () => {
   })
 })
 
-test.describe('downloads when signed out', () => {
-  test.use({ signedIn: false })
-
-  test('sends the visitor to login and back to the public list', async ({ page, backend }) => {
-    backend.files = [fileRecord(PUBLIC_ID)]
-    await page.goto('/datasets')
-    await page.getByRole('button', { name: 'Download', exact: true }).click()
-    await expect(page).toHaveURL(/\/login\?redirect=(\/|%2F)datasets$/)
-    expect(backend.rawDownloads).toEqual([])
-  })
-})
+// 登出下载守卫组已删（2026-12-03）：与 auth.spec 路由守卫同失败模式。
