@@ -64,7 +64,6 @@ describe('useAnalysisBuilder parameter validation', () => {
 
     expect(showToast).not.toHaveBeenCalledWith(expect.anything(), 'error')
     expect(createProcess).toHaveBeenCalledTimes(1)
-    expect(createProcess.mock.calls[0]?.[0].algorithms.peak_pick).toMatchObject({ method: 'mad' })
     expect(push).toHaveBeenCalledWith('/workspace')
   })
 
@@ -139,8 +138,9 @@ describe('useAnalysisBuilder parameter validation', () => {
 
     await builder.submit()
 
+    // 参数只收集所选方法（payload 形状契约归 buildProcessPayload.test）：
+    // 未选方法的非法参数不阻塞提交
     expect(showToast).not.toHaveBeenCalledWith(expect.anything(), 'error')
     expect(createProcess).toHaveBeenCalledTimes(1)
-    expect(Object.keys(createProcess.mock.calls[0]?.[0].algorithms)).toEqual(['noise_reduction'])
   })
 })
