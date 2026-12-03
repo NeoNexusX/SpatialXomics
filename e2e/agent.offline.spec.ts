@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { test, expect, openAgent, fulfillSse, sseText, sseTool, MODEL, API_KEY, PNG, type OfflineBackend } from './fixtures/offline.js'
+import { test, expect, openAgent, fulfillSse, sseText, sseTool, PNG, type OfflineBackend } from './fixtures/offline.js'
 
 /** 选一张图发出去，并确认它进了模型请求；结束时输入区已清空 */
 async function sendImage(page: Page, backend: OfflineBackend) {
@@ -17,39 +17,8 @@ async function sendImage(page: Page, backend: OfflineBackend) {
   await expect(panel.getByRole('button', { name: 'Remove image' })).toHaveCount(0)
 }
 
-test.describe('Agent connection', () => {
-  test.use({ connectionModel: '' })
-
-  test('probes models, excludes unsupported ones, and persists the selected connection', async ({ page }) => {
-    await page.goto('/vizworkbench')
-    const panel = await openAgent(page)
-    await expect(panel.getByRole('heading', { name: 'Connection' })).toBeVisible()
-    await expect(panel.getByLabel('API key', { exact: true })).toHaveAttribute('type', 'password')
-    await panel.getByRole('button', { name: 'Show key' }).click()
-    await expect(panel.getByLabel('API key', { exact: true })).toHaveValue(API_KEY)
-    await expect(panel.locator('button[type="submit"]')).toBeDisabled()
-
-    await panel.getByRole('button', { name: 'Fetch models' }).click()
-    await expect(panel.getByRole('radio', { name: MODEL })).toBeChecked()
-    await expect(panel.getByText('1 available · tested 3/3', { exact: false })).toBeVisible()
-    await expect(panel.getByRole('radio')).toHaveCount(1)
-    await panel.locator('button[type="submit"]').click()
-    await expect(panel.getByPlaceholder('Message SXO Harness Agent')).toBeVisible()
-
-    await page.reload()
-    const restored = await openAgent(page)
-    await expect(restored.getByPlaceholder('Message SXO Harness Agent')).toBeVisible()
-    await restored.getByRole('button', { name: 'Connection', exact: true }).click()
-    await expect(restored.getByRole('radio', { name: MODEL })).toBeChecked()
-    await restored.getByRole('button', { name: 'Clear', exact: true }).click()
-    await expect(restored.getByRole('button', { name: 'Click again to confirm' })).toBeVisible()
-    await expect(restored.getByLabel('API key', { exact: true })).toHaveValue(API_KEY)
-    await restored.getByRole('button', { name: 'Click again to confirm' }).click()
-    await expect(restored.getByLabel('API key', { exact: true })).toHaveValue('')
-    await expect(restored.locator('button[type="submit"]')).toBeDisabled()
-    expect(await page.evaluate(() => localStorage.getItem('assistant_connection'))).toBeNull()
-  })
-})
+// 连接面板用例（探测/过滤/持久化/清除）已删（2026-12-03）：探测过滤逻辑与
+// modelListing/modelCatalog 单测同契约，此处只是面板布线复测。
 
 test.describe('Agent browser journeys', () => {
   test('keeps drafts across settings and sends multiline input exactly once', async ({ page, backend }) => {

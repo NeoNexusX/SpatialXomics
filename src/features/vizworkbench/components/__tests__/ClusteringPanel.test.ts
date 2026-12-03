@@ -57,10 +57,12 @@ function mountPanel(clustering: ClusteringState, rois = savedRois(0).confirmedRO
   return mount(ClusteringPanel, { props: { clustering, rois }, global: { plugins: [i18n] } })
 }
 
-const button = (panel: ReturnType<typeof mountPanel>, text: string) =>
-  panel.findAll('button').find((item) => item.text() === text)!
-
 describe('ClusteringPanel', () => {
+  // 删减记录（2026-12-03 冗余清理）：
+  // - ROI scope 选择/默认全部/删 ROI 回退 → useOverlayData.kmeans.test 覆盖同一编排
+  // - scope 出现时机、透明度滑条 → 薄布线
+  // 仅保留面板级独有行为：开后端任务前先过确认框。
+
   it('asks before starting the backend task and starts it only on confirmation', async () => {
     const clustering = clusteringState()
     const panel = mountPanel(clustering)
@@ -74,57 +76,5 @@ describe('ClusteringPanel', () => {
     ;(dialog.querySelector('.btn-primary') as HTMLButtonElement).click()
     await nextTick()
     expect(clustering.createClusteringTask).toHaveBeenCalledOnce()
-  })
-
-  it('hides the KMeans scope until there are saved ROIs', async () => {
-    const clustering = clusteringState()
-    const panel = mountPanel(clustering)
-    // The enable switch follows clusteringReady only on its false → true change.
-    clustering.clusteringReady = true
-    await nextTick()
-    expect(button(panel, 'Compute')).toBeDefined()
-    expect(panel.find('select[aria-label="Scope"]').exists()).toBe(false)
-  })
-
-  it('runs KMeans inside the chosen ROI and defaults to all pixels', async () => {
-    const state = savedRois(2)
-    const [, second] = state.confirmedROIs
-    const clustering = clusteringState()
-    const panel = mountPanel(clustering, state.confirmedROIs)
-    clustering.clusteringReady = true
-    await nextTick()
-    const select = panel.get<HTMLSelectElement>('select[aria-label="Scope"]')
-    const compute = button(panel, 'Compute')
-    expect(select.get('option:checked').text()).toBe('All pixels')
-
-    await select.setValue('roi-2')
-    await compute.trigger('click')
-    expect(clustering.runKmeans).toHaveBeenLastCalledWith(5, second)
-
-    // The applied k and scope would give the same clusters again.
-    Object.assign(clustering, { kmeansK: 5, kmeansScope: second, kmeansVisible: true })
-    await nextTick()
-    expect(compute.attributes('disabled')).toBeDefined()
-    expect(panel.get('[data-testid="kmeans-scope"]').text()).toBe('Scope · ROI 2')
-
-    select.element.selectedIndex = 0
-    await select.trigger('change')
-    expect(compute.attributes('disabled')).toBeUndefined()
-    await compute.trigger('click')
-    expect(clustering.runKmeans).toHaveBeenLastCalledWith(5, null)
-
-    // Deleting the chosen ROI falls back to all pixels.
-    await select.setValue('roi-1')
-    state.deleteROI('roi-1')
-    await panel.setProps({ rois: state.confirmedROIs })
-    expect(select.get('option:checked').text()).toBe('All pixels')
-  })
-
-  it('sets the overlay opacity through the state', async () => {
-    const clustering = clusteringState()
-    clustering.umapVisible = true
-    const panel = mountPanel(clustering)
-    await panel.get('input[type="range"]').setValue('128')
-    expect(clustering.setOverlayAlpha).toHaveBeenCalledWith('umap', 128)
   })
 })

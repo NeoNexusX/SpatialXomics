@@ -44,7 +44,7 @@ export function useUserManagement() {
   const quotaLimits = ref<UserQuotaLimits>({
     max_total_file_size: 0,
     max_file_count: 0,
-    max_processing_size: 0,
+    max_processing_count: 0,
     max_download_count: 0,
   })
   const quotaLoading = ref(false)
@@ -103,7 +103,7 @@ export function useUserManagement() {
     quotaLimits.value = {
       max_total_file_size: user.max_total_file_size ?? 0,
       max_file_count: user.max_file_count ?? 0,
-      max_processing_size: user.max_processing_size ?? 0,
+      max_processing_count: user.max_processing_count ?? 0,
       max_download_count: user.max_download_count ?? 0,
     }
   }
@@ -120,7 +120,7 @@ export function useUserManagement() {
       quotaLimits.value = {
         max_total_file_size: data.max_total_file_size ?? quotaLimits.value.max_total_file_size,
         max_file_count: data.max_file_count ?? quotaLimits.value.max_file_count,
-        max_processing_size: data.max_processing_size ?? quotaLimits.value.max_processing_size,
+        max_processing_count: data.max_processing_count ?? quotaLimits.value.max_processing_count,
         max_download_count: data.max_download_count ?? quotaLimits.value.max_download_count,
       }
       showToast(t('common.feedback.updated'), 'success')

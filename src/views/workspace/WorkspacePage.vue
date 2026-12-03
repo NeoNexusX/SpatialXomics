@@ -121,23 +121,12 @@
         </p>
       </div>
     </ConfirmDialog>
-
-    <!-- Analysis quota limit -->
-    <ConfirmDialog
-      :open="isLimitDialogOpen"
-      :title="$t('workspace.dashboard.analysisLimitTitle')"
-      :message="$t('workspace.dashboard.analysisLimitMessage', { limit })"
-      :confirm-label="$t('common.action.close')"
-      hide-cancel
-      @confirm="isLimitDialogOpen = false"
-      @cancel="isLimitDialogOpen = false"
-    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import ResultTable from '@/features/workspace/dashboard/components/ResultTable.vue'
 import SummaryCard from '@/features/workspace/dashboard/components/SummaryCard.vue'
 import ConfirmDialog from '@/shared/components/ConfirmDialog.vue'
@@ -148,7 +137,6 @@ import { useAnalysisQuota } from '@/features/workspace/dashboard/composables/use
 import { useConfirmDelete } from '@/shared/composables/useConfirmDelete'
 
 const router = useRouter()
-const route = useRoute()
 
 const {
   recentResults,
@@ -197,26 +185,12 @@ function onDeleteClick(id: string) {
   deleteConfirm.open(id)
 }
 
-// ---- 新建分析前的配额检查 ----
-// 检查已经前移到 /workspace/new 的路由守卫，工作台按钮和导航栏入口共用。
-// 守卫拦截时会带 analysisLimit=1 回到工作台，这里只负责打开同一个提示框。
-const { checking, limit } = useAnalysisQuota()
-const isLimitDialogOpen = ref(false)
+// ---- 新建分析前的数量检查 ----
+// 检查在 /workspace/new 的路由守卫里，工作台按钮和导航栏入口共用；
+// 这里只反映检查中的 loading 状态，达到数量时的提醒框挂在全局（App.vue）。
+const { checking } = useAnalysisQuota()
 
 function onNewTask() {
   void router.push({ name: 'NewAnalysis' })
 }
-
-watch(
-  () => route.query.analysisLimit,
-  (flagged) => {
-    if (!flagged) return
-    isLimitDialogOpen.value = true
-    const query = { ...route.query }
-    delete query.analysisLimit
-    // 清掉标记，刷新或返回时不再重复弹窗。
-    void router.replace({ query })
-  },
-  { immediate: true },
-)
 </script>
