@@ -224,8 +224,8 @@ test.describe.serial('Peak Alignment journey', { tag: '@chromium-only' }, () => 
 
     // 明确选中 Peak Alignment，而不是"点最后一个方法"——随机数据集下最后一个方法未必是 align。
     // profile 数据要先选中 Peak Picking 才会暴露 Peak Alignment；centroid+continuous 则根本不支持 align。
-    // 定位方式：align 组的唯一方法 label 是 "Python Backend"（见 usePreprocessingMethods.ts align 组）。
-    const alignMethod = page.locator('details[open] label').filter({ hasText: 'Python Backend' })
+    // 定位方式：align 组的唯一方法 label 是 "Default"（见 usePreprocessingMethods.ts align 组）。
+    const alignMethod = page.locator('details[open] label').filter({ hasText: 'Default' })
     if ((await alignMethod.count()) === 0) {
       const pickMethod = page.locator('details[open] label').filter({ hasText: 'Standard Peak Detection' })
       if ((await pickMethod.count()) > 0) {

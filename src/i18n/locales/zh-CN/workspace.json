@@ -59,10 +59,13 @@
         "delta": "采样间隔",
         "sigma": "高斯标准差",
         "scale": "输出缩放系数",
-        "ref": "参考 m/z（留空则自动）",
+        "ref": "参考峰 m/z。留空则不指定参考峰，由算法自动选取",
         "snr": "信噪比阈值",
         "width": "峰宽（数据点数）",
         "minFrequency": "保留峰的最低出现频率阈值"
+      },
+      "paramPlaceholder": {
+        "ref": "留空自动选取"
       },
       "paramInvalid": "预处理参数 {param} 未填写或不合法，请先修正",
       "paramError": {

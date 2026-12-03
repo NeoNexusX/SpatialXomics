@@ -36,4 +36,22 @@ describe('buildProcessPayload', () => {
     expect(payload.file_public_id).toBe(PUBLIC_ID)
     expect(payload.algorithms.baseline_correction).toEqual({ method: 'polynomial' })
   })
+
+  it('leaves a blank text parameter out of the payload and trims it when filled', () => {
+    const normalizationFor = (ref?: string) =>
+      buildProcessPayload({
+        selectedDataset: { publicId: PUBLIC_ID } as any,
+        selectedMethods: { norm: 'ref_numba' },
+        methodParams: ref === undefined ? {} : { 'norm.ref_numba.ref': ref },
+        methodGroups: [
+          { key: 'norm', methods: [{ id: 'ref_numba', params: [{ key: 'ref', type: 'text' }] }] },
+        ] as any,
+      }).algorithms.normalization
+
+    // Ref m/z 不填（包括只敲了空格）就不传，由后端决定默认行为
+    expect(normalizationFor(undefined)).toEqual({ method: 'ref_numba' })
+    expect(normalizationFor('')).toEqual({ method: 'ref_numba' })
+    expect(normalizationFor('   ')).toEqual({ method: 'ref_numba' })
+    expect(normalizationFor(' 768.5 ')).toEqual({ method: 'ref_numba', ref: '768.5' })
+  })
 })

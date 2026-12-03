@@ -59,10 +59,13 @@
         "delta": "Sample spacing",
         "sigma": "Gaussian std deviation",
         "scale": "Output scaling factor",
-        "ref": "Reference m/z (auto if empty)",
+        "ref": "Reference m/z. Leave blank to let the algorithm pick one",
         "snr": "Signal-to-noise threshold",
         "width": "Peak width (data points)",
         "minFrequency": "Minimum frequency threshold for peak retention"
+      },
+      "paramPlaceholder": {
+        "ref": "Blank: pick automatically"
       },
       "paramInvalid": "Preprocessing parameter {param} is missing or invalid. Fix it before starting.",
       "paramError": {

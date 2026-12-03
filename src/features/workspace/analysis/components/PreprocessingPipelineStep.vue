@@ -117,7 +117,10 @@ defineProps<{
                   <input
                     class="input input-bordered w-full kawaru-text-112 font-mono"
                     type="text"
-                    :placeholder="param.hint?.() || String(param.default ?? '')"
+                    :title="param.hint?.()"
+                    :placeholder="
+                      param.placeholder?.() || param.hint?.() || String(param.default ?? '')
+                    "
                     :value="getParam(group.key, method.id, param.key)"
                     @input="
                       methodParams[buildParamKey(group.key, method.id, param.key)] = (

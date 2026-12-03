@@ -113,7 +113,7 @@ Scales each spectrum so a specific m/z peak matches a target value.
 | Parameter | Default | Notes |
 |---|---|---|
 | Scale | 1.0 | Multiplier applied after normalization. |
-| Ref m/z | (auto) | Target internal-standard m/z. Leave blank to pick one automatically. |
+| Ref m/z | (auto) | Target internal-standard m/z. Leave blank and the algorithm picks one automatically. |
 | Ref Tolerance | 0.1 | Matching window around the reference peak, in Da. For example, `Ref m/z=500` and `Ref Tolerance=0.1` searches 500 ± 0.1 Da. |
 
 ![REF normalization](https://cdn.neonexus.top/docs/20260909163851707.jpg_view)

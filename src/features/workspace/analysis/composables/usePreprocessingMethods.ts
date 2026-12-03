@@ -15,6 +15,11 @@ export interface MethodParam {
   mustBeLessThan?: { key: string; label: string }
   /** 显示文字用 getter：常量表在模块加载时求值，写死字符串切语言后不会刷新 */
   hint?: () => string
+  /**
+   * 输入框占位文字。缺省用 hint——提示本身就是一句适合占位放的短句时不必单独写；
+   * 需要完整解释、但占位只放得下短句的参数（如 Ref m/z）单独给一个。
+   */
+  placeholder?: () => string
   options?: Array<{ label: string; value: string }>
 }
 
@@ -152,10 +157,16 @@ export const allMethodGroups: MethodGroup[] = [
       },
       {
         id: 'ref_numba',
-        label: 'REF',
+        label: 'Reference',
         params: [
           { key: 'scale', label: 'Scale', type: 'float', default: 1.0, min: 0, step: 1 },
-          { key: 'ref', label: 'Ref m/z', type: 'text', hint: () => t('workspace.pipeline.paramHint.ref') },
+          {
+            key: 'ref',
+            label: 'Ref m/z',
+            type: 'text',
+            hint: () => t('workspace.pipeline.paramHint.ref'),
+            placeholder: () => t('workspace.pipeline.paramPlaceholder.ref'),
+          },
           {
             key: 'ref_tolerance',
             label: 'Ref Tolerance',
@@ -228,7 +239,7 @@ export const allMethodGroups: MethodGroup[] = [
     methods: [
       {
         id: 'align_py',
-        label: 'Python Backend',
+        label: 'Default',
         params: [
           {
             key: 'binfun',

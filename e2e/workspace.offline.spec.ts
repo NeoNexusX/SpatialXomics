@@ -179,7 +179,7 @@ test('drops the methods a dataset cannot run instead of submitting hidden select
   await page.goto('/workspace/new')
   await page.locator('.tab:has-text("My Datasets")').click()
   const method = (text: RegExp) => page.locator('details[open] label').filter({ hasText: text })
-  for (const name of [/Savitzky/, /SNIP/, /Standard Peak Detection/, /Python Backend/]) await method(name).click()
+  for (const name of [/Savitzky/, /SNIP/, /Standard Peak Detection/, /Default/]) await method(name).click()
 
   await page.locator('li').filter({ hasText: '69bdd1_Human_Kidney' }).click()
   await expect(page.getByText(/centroid \+ continuous/)).toBeVisible()
@@ -228,7 +228,7 @@ test('creates a Peak Alignment task from a dataset and follows it to completion'
   await expect(page.getByRole('button', { name: 'Start Analysis', exact: true })).toBeDisabled()
   await page.locator('.tab:has-text("My Datasets")').click()
   await page.locator('li').filter({ hasText: '69bdd1_Human_Kidney' }).click()
-  await page.locator('details[open] label').filter({ hasText: 'Python Backend' }).click()
+  await page.locator('details[open] label').filter({ hasText: 'Default' }).click()
   await page.getByRole('button', { name: 'Start Analysis', exact: true }).click()
 
   await expect(page).toHaveURL(/\/workspace$/)
