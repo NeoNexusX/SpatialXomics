@@ -89,7 +89,7 @@ const visible = useChartVisibility(plot)
 }
 .visits-card__header h3 {
   flex: none;
-  font-size: clamp(0.95rem, 1.2vw, 1.2rem);
+  font-size: clamp(0.95rem, 1.2vw, calc(var(--kawaru-fs) * 0.96));
   font-weight: 600;
 }
 .visits-card__summary {
@@ -97,11 +97,11 @@ const visible = useChartVisibility(plot)
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.5rem;
-  font-size: 0.7rem;
+  font-size: max(0.7rem, calc(var(--kawaru-fs) * 0.56));
   color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
 }
 .visits-card__summary strong {
-  font-size: clamp(1.25rem, 1.7vw, 1.8rem);
+  font-size: clamp(1.25rem, 1.7vw, calc(var(--kawaru-fs) * 1.44));
   line-height: 1.15;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -131,7 +131,7 @@ const visible = useChartVisibility(plot)
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0.25rem 0.75rem;
-  font-size: 0.65rem;
+  font-size: max(0.65rem, calc(var(--kawaru-fs) * 0.52));
   color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
 }
 @media (min-width: 1024px) and (max-height: 900px) {

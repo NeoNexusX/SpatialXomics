@@ -48,7 +48,7 @@ export function displayRange(images: IonRaster[], display: string): [number, num
     : [0, display === 'max' ? max : percentile(0.99)]
 }
 
-export function rasterize(
+function rasterize(
   image: IonRaster,
   range: [number, number],
   options: RenderOptions,
@@ -125,7 +125,7 @@ const LEGEND_MIN_BAND_WIDTH = 360
  * 图例带布局（纯函数）：每行 ≤3 项，>12 项截断为 "+N more"。
  * 返回每个格子的左上坐标（相对图例带原点）、色块（null = 纯文本）与带高。
  */
-export function legendLayout(
+function legendLayout(
   items: readonly OverlayLegendItem[],
   width: number,
 ): {
@@ -244,16 +244,13 @@ const SPECTRUM_MAX_PEAKS = 2000
 export const SPECTRUM_HIGHLIGHT_TOLERANCE = 1e-4
 
 /** 高亮判定：mz 与任一 highlightMz 之差 ≤ 1e-4。 */
-export function isSpectrumHighlight(
-  mz: number,
-  highlightMzs: readonly number[] | undefined,
-): boolean {
+function isSpectrumHighlight(mz: number, highlightMzs: readonly number[] | undefined): boolean {
   if (!highlightMzs?.length) return false
   return highlightMzs.some((target) => Math.abs(target - mz) <= SPECTRUM_HIGHLIGHT_TOLERANCE)
 }
 
 /** 绘制峰选择（纯函数）：≤2000 全画；超出按强度降序取前 2000，高亮集始终保留。 */
-export function selectPlotPeaks(
+function selectPlotPeaks(
   peaks: readonly SpectrumPlotPeak[],
   highlightMzs: readonly number[] | undefined,
 ): SpectrumPlotPeak[] {

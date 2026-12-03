@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, shallowRef, useTemplateRef } from 'vue'
+import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 import { useChartVisibility } from '../composables/useChartVisibility'
 import { useTheme } from '@/shared/composables/useTheme'
 import { formatNumber } from '@/shared/utils/format'
-import { categoryColors } from '../utils/categoryPalette'
+import { categoryAccent, categoryColors } from '../utils/categoryPalette'
+import { getCategoryIcon, type DistributionCategory } from '../utils/categoryIcons'
 import { foldTail } from '../utils/foldTail'
 import StatCard from './StatCard.vue'
 import {
@@ -15,29 +17,40 @@ import {
 } from '../composables/useHomeStats'
 
 const CategoryDonutChart = defineAsyncComponent(() => import('./CategoryDonutChart.vue'))
-const props = defineProps<{
-  category: 'organism' | 'tissue' | 'ion-source' | 'analyzer'
-}>()
+const props = defineProps<{ category: DistributionCategory }>()
 const { t, locale } = useI18n()
 const { isDark } = useTheme()
 // Category identity is stable for this keyed card's lifetime.
 const categories = {
-  organism: { title: () => t('common.meta.organism'), load: useOrganismStats, palette: 'green' },
+  organism: {
+    title: () => t('common.meta.organism'),
+    icon: 'lucide:dna',
+    load: useOrganismStats,
+    palette: 'green',
+  },
   tissue: {
     title: () => t('home.stats.organismParts'),
+    icon: 'lucide:layers-3',
     load: useDatasetCategoryStats,
     palette: 'berry',
   },
   'ion-source': {
     title: () => t('home.stats.ionSourceTypes'),
+    icon: 'lucide:zap',
     load: useDatasetIonSourceStats,
     palette: 'amber',
   },
-  analyzer: { title: () => t('common.meta.analyzer'), load: useAnalyzerStats, palette: 'blue' },
+  analyzer: {
+    title: () => t('common.meta.analyzer'),
+    icon: 'lucide:activity',
+    load: useAnalyzerStats,
+    palette: 'blue',
+  },
 } as const
 const definition = categories[props.category]
 const { items, total, loading, error, isEmpty, reload } = definition.load()
 const title = computed(definition.title)
+const titleAccent = computed(() => categoryAccent(definition.palette, isDark.value))
 
 /** "Mouse (Mus musculus)" → "Mouse" plus a quieter qualifier. */
 const QUALIFIED = /^(.+?)\s*\(([^()]+)\)$/
@@ -56,6 +69,7 @@ const legend = computed(() => {
       label: row.category,
       name,
       qualifier,
+      icon: getCategoryIcon(props.category, name, qualifier, row.other),
       count: formatNumber(row.count),
       share: percent.format(total.value > 0 ? row.count / total.value : 0),
       color: colors.value[index],
@@ -71,7 +85,15 @@ const visible = useChartVisibility(content)
 
 <template>
   <StatCard class="dist-card" :aria-label="title" :aria-busy="loading">
-    <h3 class="kawaru-text-125 font-semibold">{{ title }}</h3>
+    <h3 class="dist-card__heading kawaru-text-125 font-semibold">
+      <Icon
+        :icon="definition.icon"
+        :style="{ color: titleAccent }"
+        class="dist-card__heading-icon"
+        aria-hidden="true"
+      />
+      <span>{{ title }}</span>
+    </h3>
     <div ref="content" class="dist-card__body">
       <div v-if="loading" class="dist-card__state kawaru-text-81" role="status">
         <span class="loading loading-spinner loading-sm" />{{ $t('common.state.loading') }}
@@ -106,24 +128,28 @@ const visible = useChartVisibility(content)
           <li
             v-for="(row, index) in legend"
             :key="row.key"
-            class="dist-card__row kawaru-text-75"
+            class="dist-card__row kawaru-text-87"
             :class="{ 'is-muted': active !== null && active !== index }"
             @pointerenter="active = index"
           >
-            <span class="dist-card__key" aria-hidden="true">
-              <span :style="{ backgroundColor: row.color }" />
-            </span>
+            <Icon
+              :icon="row.icon"
+              :style="{ '--dist-segment': row.color }"
+              class="dist-card__icon"
+              aria-hidden="true"
+            />
             <span class="dist-card__name" :title="row.label">
               <span class="dist-card__primary">{{ row.name }}</span>
+              <wbr v-if="row.qualifier" />
               <span
                 v-if="row.qualifier"
-                class="dist-card__qualifier kawaru-text-68"
+                class="dist-card__qualifier kawaru-text-81"
                 :class="{ italic: props.category === 'organism' }"
                 >{{ row.qualifier }}</span
               >
             </span>
             <span class="dist-card__count">{{ row.count }}</span>
-            <span class="dist-card__share kawaru-text-68">{{ row.share }}</span>
+            <span class="dist-card__share kawaru-text-81">{{ row.share }}</span>
           </li>
         </ol>
       </template>
@@ -137,7 +163,17 @@ const visible = useChartVisibility(content)
   min-height: var(--distribution-min-height, 24rem);
   /* Below the 28px strip that each earlier card leaves visible in the desktop stack. */
   padding-top: max(1.875rem, clamp(1.25rem, 2vw, 2rem));
-  container-type: inline-size;
+  container: distribution-card / inline-size;
+}
+.dist-card__heading {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+}
+.dist-card__heading-icon {
+  flex: none;
+  width: 1em;
+  height: 1em;
 }
 .dist-card__body {
   --dist-muted: color-mix(in oklab, var(--color-base-content) 58%, transparent);
@@ -147,16 +183,16 @@ const visible = useChartVisibility(content)
   /* Full-width cards (reduced motion, tablets) keep figures near their names. */
   max-width: 56rem;
   display: grid;
-  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   align-content: start;
   align-items: center;
-  gap: clamp(1.25rem, 6cqi, 3rem);
+  gap: clamp(1rem, 4cqi, 2.5rem);
   padding-top: clamp(0.25rem, 2cqi, 1rem);
 }
 .dist-card__ring {
   position: relative;
   justify-self: center;
-  width: min(100%, 16rem);
+  width: min(100%, var(--distribution-ring-max, 16rem));
   aspect-ratio: 1;
   container-type: inline-size;
 }
@@ -189,15 +225,16 @@ const visible = useChartVisibility(content)
 .dist-card__legend {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
-  column-gap: 0.75rem;
+  column-gap: clamp(0.4375rem, 1.6cqi, 0.875rem);
   min-width: 0;
 }
 .dist-card__row {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: subgrid;
-  align-items: baseline;
-  padding-block: clamp(0.4rem, 1.4cqi, 0.6rem);
+  align-items: center;
+  line-height: 1.25;
+  padding-block: var(--distribution-row-padding, clamp(0.375rem, 1.2cqi, 0.625rem));
   border-top: 1px solid var(--dist-rule);
   transition: opacity 0.2s ease;
 }
@@ -207,35 +244,26 @@ const visible = useChartVisibility(content)
 .dist-card__row.is-muted {
   opacity: 0.38;
 }
-.dist-card__key {
-  align-self: center;
-  display: flex;
+.dist-card__icon {
+  --dist-icon-size: clamp(1.375rem, 5.5cqi, var(--distribution-icon-max, 1.875rem));
+  width: var(--dist-icon-size);
+  height: var(--dist-icon-size);
+  color: color-mix(in oklab, var(--dist-segment) 70%, var(--color-base-content));
 }
-.dist-card__key > span {
-  width: 0.625rem;
-  height: 0.625rem;
-  border-radius: 3px;
-}
-/* One line per row. The qualifier wraps onto a clipped second line when it does not fit,
-   so it shows only whole; screen readers still read it and the title shows it on hover. */
 .dist-card__name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 0.45em;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--distribution-label-lines, 2);
   min-width: 0;
-  height: 1lh;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .dist-card__primary {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-weight: 500;
 }
 .dist-card__qualifier {
-  white-space: nowrap;
+  margin-inline-start: 0.35em;
+  line-height: inherit;
   color: var(--dist-muted);
 }
 .dist-card__count,
@@ -248,6 +276,7 @@ const visible = useChartVisibility(content)
 }
 .dist-card__share {
   color: var(--dist-muted);
+  line-height: inherit;
 }
 .dist-card__body:has(> .dist-card__state) {
   align-content: stretch;
@@ -262,10 +291,50 @@ const visible = useChartVisibility(content)
   text-align: center;
   color: var(--dist-muted);
 }
-/* Ring above the list only where cards grow with their content; desktop stacks
-   have a fixed height and keep the side-by-side layout at every width. */
-@media (max-width: 1023px) {
-  @container (max-width: 27rem) {
+@container distribution-card (min-width: 44rem) {
+  .dist-card__body {
+    width: 100%;
+    max-width: 78rem;
+    margin-inline: auto;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-content: center;
+    padding-top: 0;
+    --distribution-ring-max: 20rem;
+  }
+  .dist-card__row {
+    padding-block: var(--distribution-row-padding, 0.375rem);
+  }
+  .dist-card__icon {
+    --dist-icon-size: var(--distribution-icon-max, clamp(1.875rem, 4.5cqi, 2rem));
+  }
+}
+@container distribution-stack (min-width: 48rem) {
+  .dist-card__body {
+    --distribution-label-lines: 1;
+  }
+}
+@container distribution-stack (max-height: 27.5rem) {
+  .dist-card__body {
+    /* Reserve space for the title and padding in a short, wide window. */
+    --distribution-ring-max: min(16rem, calc(100cqh - 8.25rem));
+    --distribution-icon-max: 1.5rem;
+    --distribution-label-lines: 1;
+    --distribution-row-padding: 0.25rem;
+  }
+  .dist-card__heading {
+    font-size: min(1.625rem, calc(var(--kawaru-fs) * 1.25));
+  }
+  .dist-card__row {
+    font-size: min(1.125rem, calc(var(--kawaru-fs) * 0.875));
+  }
+  .dist-card__qualifier,
+  .dist-card__share {
+    font-size: min(1.0625rem, calc(var(--kawaru-fs) * 0.8125));
+  }
+}
+/* Standalone cards can place the ring above the legend on narrow screens. */
+@container distribution-card (max-width: 27rem) {
+  @media (max-width: 1023px), (max-height: 679px), (prefers-reduced-motion: reduce) {
     .dist-card__body {
       grid-template-columns: minmax(0, 1fr);
     }

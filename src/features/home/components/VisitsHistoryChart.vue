@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Lazy ECharts surface. The card owns requests, controls and the accessible data table. */
-import { useTemplateRef } from 'vue'
+import { onMounted, shallowRef, useTemplateRef } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { use, graphic, type ComposeOption } from 'echarts/core'
 import { LineChart, type LineSeriesOption } from 'echarts/charts'
@@ -19,12 +20,20 @@ use([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
 type ChartOption = ComposeOption<LineSeriesOption | GridComponentOption | TooltipComponentOption>
 const props = defineProps<{ items: VisitsHistoryDay[] }>()
 const el = useTemplateRef<HTMLElement>('chartElement')
+const axisFontSize = shallowRef(11)
 const { isDark } = useTheme()
 const { t, locale } = useI18n()
+
+function updateAxisFontSize() {
+  if (!el.value) return
+  const size = Number.parseFloat(getComputedStyle(el.value).fontSize)
+  if (Number.isFinite(size)) axisFontSize.value = Math.round(size)
+}
 
 function buildOption() {
   const blue = isDark.value ? '#8bb6ff' : '#3976de'
   const label = isDark.value ? '#b0bdce' : '#677688'
+  const fontSize = axisFontSize.value
   const compact = new Intl.NumberFormat(locale.value, {
     notation: 'compact',
     maximumFractionDigits: 1,
@@ -33,7 +42,7 @@ function buildOption() {
   const option: ChartOption = {
     animationDuration: 500,
     animationDurationUpdate: 250,
-    grid: { top: 10, right: 12, bottom: 24, left: 44 },
+    grid: { top: 10, right: 1.5 * fontSize, bottom: 2.2 * fontSize, left: 4 * fontSize },
     tooltip: {
       trigger: 'axis',
       renderMode: 'richText',
@@ -41,7 +50,7 @@ function buildOption() {
       backgroundColor: isDark.value ? '#263240' : '#ffffff',
       borderColor: isDark.value ? '#4a5b70' : '#dce3ec',
       padding: [10, 12],
-      textStyle: { color: isDark.value ? '#edf2f8' : '#243246', fontSize: 12 },
+      textStyle: { color: isDark.value ? '#edf2f8' : '#243246', fontSize: fontSize + 1 },
       axisPointer: { type: 'line', lineStyle: { color: blue, opacity: 0.35 } },
       formatter: (params) => {
         const point = Array.isArray(params) ? params[0] : params
@@ -63,7 +72,7 @@ function buildOption() {
       axisTick: { show: false },
       axisLabel: {
         color: label,
-        fontSize: 11,
+        fontSize,
         hideOverlap: true,
         showMinLabel: true,
         showMaxLabel: true,
@@ -78,7 +87,7 @@ function buildOption() {
       splitNumber: 3,
       axisLabel: {
         color: label,
-        fontSize: 11,
+        fontSize,
         formatter: (value: number) => compact.format(value),
       },
       splitLine: {
@@ -111,9 +120,17 @@ function buildOption() {
   return option
 }
 
-useHomeChart(el, [() => props.items], buildOption)
+onMounted(updateAxisFontSize)
+useResizeObserver(el, updateAxisFontSize)
+useHomeChart(el, [() => props.items, axisFontSize], buildOption)
 </script>
 
 <template>
-  <div ref="chartElement" class="h-full w-full" aria-hidden="true" />
+  <div ref="chartElement" class="visits-chart h-full w-full" aria-hidden="true" />
 </template>
+
+<style scoped>
+.visits-chart {
+  font-size: clamp(0.6875rem, 0.625vw, calc(var(--kawaru-fs) * 0.625));
+}
+</style>

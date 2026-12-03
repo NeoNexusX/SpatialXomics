@@ -26,6 +26,9 @@ docs/.vitepress/.temp
 # Claude Code 个人本地权限缓存
 .claude/settings.local.json
 
+# skill 只放在用户级，不同步进项目
+.claude/skills/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

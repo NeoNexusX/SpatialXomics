@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { Icon } from '@iconify/vue'
 import { CalendarHeatmap } from 'vue3-calendar-heatmap'
 import 'vue3-calendar-heatmap/dist/style.css'
@@ -8,6 +9,7 @@ import type { GithubHeatmapConfig } from '../config/contentConfig'
 
 /** The activity card owns its heatmap; fetching and caching stay in useCommitHeatmap. */
 const props = defineProps<{ config: GithubHeatmapConfig }>()
+const branch = computed(() => props.config.branch ?? 'dev')
 
 // 业务逻辑（取数 / 缓存 / 限流 / 配色 / tooltip）全部在 composable 里，组件只负责展示
 const {
@@ -25,7 +27,7 @@ const {
 } = useCommitHeatmap(() => ({
   owner: props.config.owner,
   repo: props.config.repo,
-  branch: props.config.branch ?? 'dev',
+  branch: branch.value,
   days: props.config.days ?? 365,
 }))
 </script>
@@ -55,25 +57,25 @@ const {
       />
     </component>
 
-    <div
-      v-if="loading"
-      class="flex items-center justify-center gap-[0.5em] text-base-content/40 py-[2.2em]"
-    >
-      <span class="loading loading-spinner h-[1.35em] w-[1.35em]" />
-      <span class="kawaru-text-75">{{ $t('common.state.loading') }}</span>
-    </div>
+    <div class="heatmap-layout">
+      <div
+        v-if="loading"
+        class="flex items-center justify-center gap-[0.5em] text-base-content/40 py-[2.2em]"
+      >
+        <span class="loading loading-spinner h-[1.35em] w-[1.35em]" />
+        <span class="kawaru-text-75">{{ $t('common.state.loading') }}</span>
+      </div>
 
-    <div
-      v-else-if="error"
-      role="alert"
-      class="alert alert-error kawaru-text-75 gap-[0.5em] p-[0.9em]"
-    >
-      <Icon icon="heroicons:exclamation-triangle" class="h-[1.35em] w-[1.35em] shrink-0" />
-      <span>{{ error }}</span>
-    </div>
+      <div
+        v-else-if="error"
+        role="alert"
+        class="alert alert-error kawaru-text-75 gap-[0.5em] p-[0.9em]"
+      >
+        <Icon icon="heroicons:exclamation-triangle" class="h-[1.35em] w-[1.35em] shrink-0" />
+        <span>{{ error }}</span>
+      </div>
 
-    <div v-else class="heatmap-layout">
-      <div class="heatmap-frame" tabindex="0" :aria-label="$t('home.heatmap.summary')">
+      <div v-else class="heatmap-frame" tabindex="0" :aria-label="$t('home.heatmap.summary')">
         <CalendarHeatmap
           :values="values"
           :end-date="endDate"
@@ -88,14 +90,22 @@ const {
       </div>
 
       <footer class="heatmap-summary kawaru-text-68" :aria-label="$t('home.heatmap.summary')">
+        <template v-if="!loading && !error">
+          <div class="heatmap-metric">
+            <span>{{ $t('home.heatmap.total') }}</span>
+            <strong class="kawaru-text-75">{{ total }}</strong>
+            <span>{{ $t('home.heatmap.commits') }}</span>
+          </div>
+          <div class="heatmap-metric">
+            <span>{{ $t('home.heatmap.activeDays') }}</span>
+            <strong class="kawaru-text-75">{{ activeDays }}</strong>
+          </div>
+        </template>
         <div class="heatmap-metric">
-          <span>{{ $t('home.heatmap.total') }}</span>
-          <strong class="kawaru-text-75">{{ total }}</strong>
-          <span>{{ $t('home.heatmap.commits') }}</span>
-        </div>
-        <div class="heatmap-metric">
-          <span>{{ $t('home.heatmap.activeDays') }}</span>
-          <strong class="kawaru-text-75">{{ activeDays }}</strong>
+          <span>{{ $t('home.heatmap.branch') }}</span>
+          <span class="badge badge-primary h-[1.7em] px-[0.7em] font-mono kawaru-text-81">
+            {{ branch }}
+          </span>
         </div>
       </footer>
     </div>

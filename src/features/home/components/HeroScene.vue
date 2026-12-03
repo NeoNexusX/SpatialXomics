@@ -58,13 +58,17 @@ const { pre: namePre, x: nameX, post: namePost } = getBrandParts()
       >
         {{ $t('home.hero.lead') }}
       </p>
-      <div v-stagger="{ delay: 0.5, y: 16 }" class="hero-action">
+      <div v-stagger="{ delay: 0.5, y: 16 }" class="hero-actions">
         <RouterLink
           to="/register"
-          class="btn btn-primary h-auto min-h-0 gap-2 rounded-full border-none px-7 py-3.5 kawaru-text-95 font-semibold shadow-none"
+          class="btn btn-primary hero-action kawaru-text-95 border-transparent"
         >
           {{ $t('home.actions.join') }}
-          <SvgIcon type="chevron_right" class="h-[1.1em] w-[1.1em]" />
+          <SvgIcon type="chevron_right" class="size-[1.1em] max-[360px]:hidden" />
+        </RouterLink>
+        <RouterLink to="/datasets" class="btn hero-action hero-action--datasets kawaru-text-95">
+          {{ $t('home.actions.viewData') }}
+          <SvgIcon type="circle_stack" class="size-[1.1em] max-[360px]:hidden" />
         </RouterLink>
       </div>
     </div>
@@ -132,9 +136,32 @@ const { pre: namePre, x: nameX, post: namePost } = getBrandParts()
   max-width: 34em;
   text-wrap: balance;
 }
-.hero-action {
+.hero-actions {
+  display: flex;
   flex: none;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.625rem;
+}
+.hero-action {
+  height: auto;
+  min-height: 0;
+  gap: 0.5rem;
+  border-radius: 9999px;
+  padding: 0.875rem clamp(0.75rem, 3vw, 1.75rem);
+  white-space: nowrap;
+  box-shadow: none;
+  outline-color: var(--color-base-content);
   pointer-events: auto;
+}
+.hero-action--datasets {
+  --btn-color: #c5e7ff;
+  --btn-fg: #163752;
+  --btn-border: #517ba5;
+}
+[data-theme='dark'] .hero-action--datasets {
+  --btn-color: #accfff;
+  --btn-border: transparent;
 }
 @media (max-width: 639px) {
   .hero-footer {
