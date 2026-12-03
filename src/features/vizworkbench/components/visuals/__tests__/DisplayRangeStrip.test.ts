@@ -10,7 +10,7 @@ beforeAll(() => Promise.all([loadCoreMessages('en'), loadFeatureMessages('vizwor
 enableAutoUnmount(afterEach)
 
 /** A display whose range runs from 0 (bottom of the strip) to 40 (top). */
-function mountStrip(disabled = false) {
+function mountStrip() {
   const zarr = reactive({
     imageMatrix: Float32Array.of(10, 20, 30, 40),
     normalizationFactors: null,
@@ -23,7 +23,7 @@ function mountStrip(disabled = false) {
   })
   const display = useIonImageDisplay(zarr as unknown as ZarrSession)
   const wrapper = mount(DisplayRangeStrip, {
-    props: { display, disabled },
+    props: { display },
     global: { plugins: [i18n] },
   })
   const strip = wrapper.get('[data-testid="display-range-strip"]')
@@ -66,9 +66,5 @@ describe('DisplayRangeStrip', () => {
     expect(wrapper.findAll('.range-label').map((label) => label.text())).toEqual(['40.0', '0'])
   })
 
-  it('is grayed out under the multi-ion overlay', () => {
-    const { wrapper } = mountStrip(true)
-    expect(wrapper.classes()).toContain('pointer-events-none')
-    expect(wrapper.get('button').attributes('disabled')).toBeDefined()
-  })
+  // 「多离子置灰」例已删（2026-12-03）：E2E 多离子叠加旅程已覆盖同一行为。
 })

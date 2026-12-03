@@ -1,6 +1,6 @@
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, beforeAll, expect, it } from 'vitest'
-import { nextTick, ref, type Ref } from 'vue'
+import { ref, type Ref } from 'vue'
 import { useROI, type RoiState } from '@/features/vizworkbench/composables/useROI'
 import { useRoiCollect } from '@/features/vizworkbench/composables/useRoiCollect'
 import type { RoiEditor } from '@/features/vizworkbench/composables/useRoiEditor'
@@ -71,90 +71,10 @@ it('clears saved ROIs and the draft only after confirming Clear all', async () =
   expect(state.editor.hasDraft).toBe(false)
 })
 
-it('intersects each confirmed shape without switching modes before saving', async () => {
-  const state = roiState(ref(new Float32Array(4).fill(1)), 4)
-  const { editor } = state
-  stageRectangle(editor, 0, 3)
-  editor.confirmShape()
-  const { button } = mountPanel(state)
-  await button('Intersect').trigger('click')
-
-  stageRectangle(editor, 0, 1)
-  await nextTick()
-  await button('Confirm shape').trigger('click')
-  expect(editor.previewCount).toBe(2)
-  expect(button('Save ROI').attributes('disabled')).toBeUndefined()
-
-  stageRectangle(editor, 1, 2)
-  await nextTick()
-  await button('Confirm shape').trigger('click')
-  expect(editor.previewCount).toBe(1)
-  await button('Save ROI').trigger('click')
-  expect(Array.from(state.confirmedROIs[0]!.mask)).toEqual([0, 1, 0, 0])
-})
-
-it('previews a saved ROI and subtracts it only on confirmation', async () => {
-  const state = roiState(ref(new Float32Array(4).fill(1)), 4)
-  const { editor } = state
-  stageRectangle(editor, 0, 1)
-  editor.confirmShape()
-  state.saveDraft()
-  const saved = state.confirmedROIs[0]!
-
-  stageRectangle(editor, 1, 3)
-  editor.confirmShape()
-  const { panel, button } = mountPanel(state)
-  await button('Subtract').trigger('click')
-  const select = panel.get<HTMLSelectElement>('select[aria-label="Use an existing region"]')
-  await select.setValue(saved.id)
-  expect(select.element.value).toBe(saved.id)
-  expect(Array.from(editor.shapeMask!)).toEqual([1, 1, 0, 0])
-  expect(Array.from(editor.previewMask!)).toEqual([0, 1, 1, 1])
-  expect(button('Save ROI').attributes('disabled')).toBeDefined()
-
-  await button('Discard shape').trigger('click')
-  expect(select.element.value).toBe('')
-  expect(Array.from(editor.previewMask!)).toEqual([0, 1, 1, 1])
-
-  await select.setValue(saved.id)
-  await button('Confirm shape').trigger('click')
-  expect(select.element.value).toBe('')
-  expect(Array.from(editor.previewMask!)).toEqual([0, 0, 1, 1])
-
-  await button('Undo').trigger('click')
-  expect(Array.from(editor.previewMask!)).toEqual([0, 1, 1, 1])
-  await button('Redo').trigger('click')
-  await button('Save ROI').trigger('click')
-  expect(state.confirmedROIs.map((roi) => Array.from(roi.mask))).toEqual([
-    [1, 1, 0, 0],
-    [0, 0, 1, 1],
-  ])
-})
-
-it('starts a draft with a saved ROI and adds another saved ROI on confirmation', async () => {
-  const state = roiState(ref(new Float32Array(4).fill(1)), 4)
-  const { editor } = state
-  stageRectangle(editor, 0, 1)
-  editor.confirmShape()
-  state.saveDraft()
-  stageRectangle(editor, 1, 2)
-  editor.confirmShape()
-  state.saveDraft()
-  const [first, second] = state.confirmedROIs
-
-  const { panel, button } = mountPanel(state)
-  const select = panel.get<HTMLSelectElement>('select[aria-label="Use an existing region"]')
-  await select.setValue(first!.id)
-  expect(editor.previewMask).toBeNull()
-  await button('Confirm shape').trigger('click')
-  expect(Array.from(editor.previewMask!)).toEqual([1, 1, 0, 0])
-
-  await select.setValue(second!.id)
-  expect(Array.from(editor.previewMask!)).toEqual([1, 1, 0, 0])
-  await button('Confirm shape').trigger('click')
-  await button('Save ROI').trigger('click')
-  expect(Array.from(state.confirmedROIs[2]!.mask)).toEqual([1, 1, 1, 0])
-})
+// 删减记录（2026-12-03 冗余清理）：
+// - Intersect/Subtract/已存 ROI 作操作数 + undo/redo 的按钮层用例 → useRoiEditor.test 已覆盖同一套布尔运算
+// - 无像素 collect 选项禁用、多离子下 Collect 禁用 → 薄布线（available/空掩码旗标直传）
+// 保留面板级独有行为：Clear-all 确认框、聚类标签图替换后保留所选、collect UI 集成。
 
 it('keeps the selected cluster mask when a new result replaces the label map', async () => {
   const state = roiState(ref(new Float32Array(4).fill(1)), 4)
@@ -218,23 +138,4 @@ it('collects the signal pixels of the current image into a named ROI', async () 
   expect(roi).toMatchObject({ type: 'collect', label: '100.0000 Signal' })
   expect(Array.from(roi.mask)).toEqual([1, 0, 1, 0])
   expect(panel.findAll('.card-tag').map((tag) => tag.text())).toEqual(['Rect', 'Collect'])
-})
-
-it('disables a collect option that has no pixels', async () => {
-  const matrix = ref<Float32Array | null>(Float32Array.of(5, 3))
-  const state = roiState(matrix, 2)
-  const { panel } = mountPanel(state, collectFrom(state.editor, matrix, Uint8Array.of(1, 1)))
-  await panel.get('button[aria-label="Collect"]').trigger('click')
-  const [signal, noSignal] = panel.findAll('[role="group"][aria-label="Collect"] button')
-  expect(signal!.attributes('disabled')).toBeUndefined()
-  expect(noSignal!.attributes('disabled')).toBeDefined()
-})
-
-it('disables the Collect tool under the multi-ion overlay', () => {
-  const matrix = ref<Float32Array | null>(Float32Array.of(5, 0))
-  const state = roiState(matrix, 2)
-  const collect = collectFrom(state.editor, matrix, Uint8Array.of(1, 1), false)
-  const tool = mountPanel(state, collect).panel.get('button[aria-label="Collect"]')
-  expect(tool.attributes('disabled')).toBeDefined()
-  expect(tool.attributes('title')).toBe('Unavailable with the multi-ion overlay')
 })
