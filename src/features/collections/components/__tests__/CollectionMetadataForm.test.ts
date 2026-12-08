@@ -3,7 +3,6 @@ import { mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import CollectionMetadataForm from '../CollectionMetadataForm.vue'
 import { toMetadataDraft } from '../../utils/metadataPatch'
-import { REQUIRED_METADATA_KEYS } from '../../constants/metadataFields'
 import { i18n, loadCoreMessages, loadFeatureMessages } from '@/i18n'
 
 const draft = () => reactive(toMetadataDraft({ name: 'Mouse kidney MSI' }))
@@ -18,16 +17,9 @@ const mountForm = (props: Record<string, unknown> = {}) =>
 beforeAll(() => Promise.all([loadCoreMessages('en'), loadFeatureMessages('collections')]))
 
 describe('CollectionMetadataForm', () => {
-  it('renders every metadata group by default', () => {
-    const text = mountForm().text()
-
-    expect(text).toContain('General')
-    expect(text).toContain('Citation')
-    expect(text).toContain('Sample')
-    expect(text).toContain('Acquisition')
-    // Spatial 组已随集合级数值字段（pixel_size_* 等）下线
-    expect(text).not.toContain('Spatial')
-  })
+  // 删减记录（2026-12-03 冗余清理）：分组渲染、required 星号个数、DOI 校验
+  // （规则归 TagInput.test）、maxlength 属性（边界归 useCollectionEdit.test）、
+  // field-sizing 类名、字符计数器等渲染检查已删。保留字段门控与交互逻辑。
 
   // 创建页把 name/description 交给专门的卡片，这里不能重复渲染
   it('hides fields listed in excludeKeys but keeps the rest of the group', () => {
@@ -67,55 +59,5 @@ describe('CollectionMetadataForm', () => {
     const button = wrapper.find('button')
 
     expect(button.element.closest('label')).toBeNull()
-  })
-
-  // 创建流程传 requiredKeys → 对应字段带红 *；编辑流程不传 → 无 *（PATCH 全可选）
-  it('marks required fields with an asterisk only when requiredKeys is passed', () => {
-    const requiredFields = mountForm({
-      excludeKeys: ['name', 'description'],
-      requiredKeys: REQUIRED_METADATA_KEYS,
-    })
-    const labels = requiredFields.findAll('span.text-error')
-    // member_type / collection_type / organism / organism_part / sample_stabilization
-    // + acquisition 组三字段（polarity / ionisation_source / analyzer）
-    expect(labels).toHaveLength(8)
-
-    const optional = mountForm({ excludeKeys: ['name', 'description'] })
-    expect(optional.findAll('span.text-error')).toHaveLength(0)
-  })
-
-  it('validates free-form DOI values before adding them', async () => {
-    const formDraft = draft()
-    const wrapper = mountForm({ draft: formDraft })
-    const input = wrapper.find('[data-field="DOI"] input')
-
-    await input.setValue('not-a-doi')
-    await input.trigger('keydown.enter')
-
-    expect(wrapper.text()).toContain('Enter a DOI such as 10.1000/xyz123')
-    expect(formDraft.doi).toEqual([])
-  })
-
-  it('accepts pasted doi.org links and doi: prefixes as-is', async () => {
-    const formDraft = draft()
-    const wrapper = mountForm({ draft: formDraft })
-    const input = wrapper.find('[data-field="DOI"] input')
-
-    for (const value of [
-      '10.1000/xyz123',
-      'doi:10.1000/abc',
-      'https://doi.org/10.1038/s41586-020-2649-2',
-      'http://dx.doi.org/10.1000/def',
-    ]) {
-      await input.setValue(value)
-      await input.trigger('keydown.enter')
-    }
-
-    expect(formDraft.doi).toEqual([
-      '10.1000/xyz123',
-      'doi:10.1000/abc',
-      'https://doi.org/10.1038/s41586-020-2649-2',
-      'http://dx.doi.org/10.1000/def',
-    ])
   })
 })

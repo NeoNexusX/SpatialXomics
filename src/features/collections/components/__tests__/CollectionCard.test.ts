@@ -157,49 +157,9 @@ describe('CollectionCard cover fallbacks', () => {
 })
 
 describe('CollectionCard info (left column)', () => {
-  it.each([
-    'doi:10.1000/abc',
-    'doi.org/10.1000/abc',
-    'http://dx.doi.org/10.1000/abc',
-  ])('resolves accepted DOI input %s without duplicating its prefix', (doi) => {
-    const wrapper = mountCard({ collection: collection({ doi: [doi] }) })
-    const link = wrapper.get('a[href="https://doi.org/10.1000/abc"]')
-    expect(link.text()).toContain(doi)
-  })
-
-  it('renders title, DOI link and journal', () => {
-    const wrapper = mountCard()
-
-    expect(wrapper.text()).toContain('Human kidney MALDI imaging atlas')
-    expect(wrapper.find('a[href="https://doi.org/10.1038/s41586-024-00001-x"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('Nature Methods')
-  })
-
-  it('falls back to a dash for the Title row when the title is missing', () => {
-    const wrapper = mountCard({ collection: collection({ title: null }) })
-
-    expect(wrapper.text()).toContain('Title')
-    expect(wrapper.text()).not.toContain('Human kidney MALDI imaging atlas')
-  })
-
-  it('never renders the description', () => {
-    const wrapper = mountCard({ collection: collection({ description: 'Curated mouse atlas.' }) })
-
-    expect(wrapper.text()).not.toContain('Curated mouse atlas.')
-  })
-
-  it('renders the access entry as an external link', () => {
-    const wrapper = mountCard()
-
-    const link = wrapper.get('a[href="https://example.org/access"]')
-    expect(link.attributes('target')).toBe('_blank')
-    expect(link.attributes('rel')).toContain('noopener')
-    expect(link.text()).toContain('https://example.org/access')
-    // Access 只在中栏左列出现一次
-    expect(
-      wrapper.findAll('a').filter((a) => a.text().includes('https://example.org/access')),
-    ).toHaveLength(1)
-  })
+  // 删减记录（2026-12-03 冗余清理）：DOI 输入归一（同输入集在 TagInput/表单层
+  // 已测）、title/journal/Creator 等纯渲染检查、单字段占位符（右列综合占位用例
+  // 覆盖）已删。保留有条件逻辑的用例。
 
   it('renders a non-URL access entry without an href', () => {
     const wrapper = mountCard({ collection: collection({ access: ['On request'] }) })
@@ -207,36 +167,9 @@ describe('CollectionCard info (left column)', () => {
     const entry = wrapper.findAll('a').find((a) => a.text().includes('On request'))!
     expect(entry.attributes('href')).toBeUndefined()
   })
-
-  it('keeps the Access row with an em dash when the field is empty', () => {
-    const wrapper = mountCard({ collection: collection({ access: [] }) })
-
-    expect(wrapper.text()).toContain('Access')
-    expect(wrapper.findAll('a').some((a) => a.text().includes('Access'))).toBe(false)
-  })
-
-  it('shows Creator / Created / Updated in the upper container', () => {
-    const wrapper = mountCard()
-
-    expect(wrapper.text()).toContain('Creator')
-    expect(wrapper.text()).toContain('lyk')
-    expect(wrapper.text()).toContain('Created')
-    expect(wrapper.text()).toContain('Updated')
-    // createdAt 为 null 时占位 —
-    expect(wrapper.text()).toContain('—')
-  })
 })
 
 describe('CollectionCard info (right column)', () => {
-  it('always shows the three field names, empty ones included', () => {
-    const wrapper = mountCard()
-
-    for (const label of ['Organism', 'Organism Part', 'Ionisation Source']) {
-      expect(wrapper.text()).toContain(label)
-    }
-    expect(wrapper.text()).toContain('MALDI')
-  })
-
   it('caps each field at three values and tucks the rest into the trailing ellipsis', () => {
     const wrapper = mountCard({
       collection: collection({
@@ -265,13 +198,6 @@ describe('CollectionCard info (right column)', () => {
     })
 
     expect(wrapper.text()).toContain('Rat')
-    expect(wrapper.find('button[aria-label^="More metadata"]').exists()).toBe(false)
-    expect(wrapper.find('[popover]').exists()).toBe(false)
-  })
-
-  it('hides the ellipsis button when no field overflows', () => {
-    const wrapper = mountCard()
-
     expect(wrapper.find('button[aria-label^="More metadata"]').exists()).toBe(false)
     expect(wrapper.find('[popover]').exists()).toBe(false)
   })
@@ -324,31 +250,11 @@ describe('CollectionCard info (right column)', () => {
 })
 
 describe('CollectionCard ownership & actions', () => {
-  it('labels own collections as My Collection', () => {
-    const text = mountCard({ isMine: true }).text()
-
-    expect(text).toContain('My Collection')
-    expect(text).not.toContain('Public Collection')
-  })
-
-  it("labels other people's collections as Public Collection", () => {
-    const text = mountCard({ isMine: false }).text()
-
-    expect(text).toContain('Public Collection')
-    expect(text).not.toContain('My Collection')
-  })
-
   it('shows the Share button only when publicId exists', () => {
     expect(
       mountCard({ collection: collection({ publicId: 'aB3xK9mQ2rT7wY1z' }) }).text(),
     ).toContain('Share')
     expect(mountCard({ collection: collection({ publicId: '' }) }).text()).not.toContain('Share')
-  })
-
-  it('renders the dataset count with singular/plural label', () => {
-    expect(mountCard({ collection: collection({ memberCount: 1 }) }).text()).toContain('1')
-    expect(mountCard({ collection: collection({ memberCount: 1 }) }).text()).toContain('dataset')
-    expect(mountCard({ collection: collection({ memberCount: 3 }) }).text()).toContain('datasets')
   })
 
   it('shows Delete only when canEdit', () => {

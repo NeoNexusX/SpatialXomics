@@ -65,5 +65,6 @@ const { active, enhanced } = useCardStack(
   position: absolute;
   inset: 0 0 auto;
   height: 100%;
+  container: distribution-stack / size;
 }
 </style>

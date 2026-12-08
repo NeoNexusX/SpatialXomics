@@ -224,8 +224,8 @@ test.describe.serial('Peak Alignment journey', { tag: '@chromium-only' }, () => 
 
     // 明确选中 Peak Alignment，而不是"点最后一个方法"——随机数据集下最后一个方法未必是 align。
     // profile 数据要先选中 Peak Picking 才会暴露 Peak Alignment；centroid+continuous 则根本不支持 align。
-    // 定位方式：align 组的唯一方法 label 是 "Python Backend"（见 usePreprocessingMethods.ts align 组）。
-    const alignMethod = page.locator('details[open] label').filter({ hasText: 'Python Backend' })
+    // 定位方式：align 组的唯一方法 label 是 "Default"（见 usePreprocessingMethods.ts align 组）。
+    const alignMethod = page.locator('details[open] label').filter({ hasText: 'Default' })
     if ((await alignMethod.count()) === 0) {
       const pickMethod = page.locator('details[open] label').filter({ hasText: 'Standard Peak Detection' })
       if ((await pickMethod.count()) > 0) {
@@ -275,6 +275,12 @@ test.describe.serial('Peak Alignment journey', { tag: '@chromium-only' }, () => 
     await expect(page.getByText(/peaks/)).toBeVisible()
 
     // 右侧信息栏元数据（zarr 加载可能较慢）
+    const toolbox = page.getByRole('button', { name: 'Toolbox', exact: true })
+    await expect(toolbox).toHaveAttribute('aria-expanded', 'false')
+    await toolbox.click()
+    const info = page.getByRole('button', { name: 'Info', exact: true })
+    await expect(info).toHaveAttribute('aria-expanded', 'false')
+    await info.click()
     await expect(page.getByText('Polarity')).toBeVisible({ timeout: 10_000 })
     await expect(page.getByText('Analyzer')).toBeVisible({ timeout: 10_000 })
     await expect(page.getByText('Ionisation Source')).toBeVisible({ timeout: 10_000 })
@@ -324,16 +330,35 @@ test.describe.serial('Peak Alignment journey', { tag: '@chromium-only' }, () => 
     const completedRow = await completedProcessRow(page)
     await completedRow.getByRole('button', { name: 'View' }).click()
     await expect(page).toHaveURL(/\/vizworkbench/)
+    // 只等「Loading ion image」消失不够：首帧还没挂出加载文案时它会立即通过。
+    // 叠加通道复用 zarr store，必须等图像真正加载完成、选中 m/z 已渲染，
+    // 否则 Add m/z 可能仍处于 disabled（ready=false）而卡到动作超时。
+    await expect(page.getByTestId('ion-image-section')).toHaveAttribute('data-loading', 'false', {
+      timeout: 60_000,
+    })
+    await expect(page.getByTestId('selected-mz')).toBeVisible({ timeout: 60_000 })
     await expect(page.getByText(/^Loading ion image/)).not.toBeVisible({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Toolbox', exact: true }).click()
 
-    // Gamma 滑块（Visualization 区，min/max 组合在页面唯一）；Display Range 的
-    // Max/Min 两个输入框：按区头按钮的下一个兄弟节点（CollapsibleSection 的
-    // 内容 div）收窄，避免误中其它面板的 input
-    const gammaSlider = page.locator('input[type="range"][min="0.5"][max="1.5"]')
-    const displayRangeInputs = page
-      .getByRole('button', { name: 'Display range' })
-      .locator('xpath=following-sibling::div[1]')
-      .locator('input')
+    const overlayToggle = page.getByRole('button', { name: 'Multi-ion overlay', exact: true })
+    const overlayHelp = page.getByRole('button', { name: 'About Multi-ion overlay', exact: true })
+    await overlayHelp.click()
+    // Popover 内容沿用了触发按钮的可访问名称（SectionHelp 的 aria-label 是
+    // "About {label}"），不是标题文字本身。
+    const helpText = page.getByRole('dialog', { name: 'About Multi-ion overlay', exact: true })
+    await expect(helpText).toContainText('Each channel is normalized on its own range')
+    await expect(overlayToggle).toHaveAttribute('aria-expanded', 'false')
+    await page.keyboard.press('Escape')
+    await expect(helpText).toBeHidden()
+    await overlayToggle.click()
+
+    // Max/Min 文本框位于 Intensity 标题后面的区块中。
+    const gammaSlider = page.getByRole('slider', { name: 'Gamma' })
+    const intensityToggle = page.getByRole('button', { name: 'Intensity', exact: true })
+    await expect(intensityToggle).toHaveAttribute('aria-expanded', 'false')
+    await intensityToggle.click()
+    const intensityId = await intensityToggle.getAttribute('aria-controls')
+    const displayRangeInputs = page.locator(`#${intensityId} input[type="text"]`)
     await expect(gammaSlider).toBeVisible()
     await expect(displayRangeInputs).toHaveCount(2)
 
@@ -344,7 +369,14 @@ test.describe.serial('Peak Alignment journey', { tag: '@chromium-only' }, () => 
 
     // 打开 Overlay mode，把当前选中的 m/z 加为第一个通道
     await page.locator('label:has-text("Overlay mode")').locator('input').check()
-    await page.getByRole('button', { name: /^Add m\/z / }).click()
+    const addChannel = page.getByRole('button', { name: /^Add m\/z / })
+    await expect(addChannel).toBeEnabled({ timeout: 30_000 })
+    await addChannel.click()
+    // 先确认通道真的进了列表，再等矩阵加载后的置灰状态；否则失败时只会看到
+    // Gamma 仍是 enabled，无法区分「没加上」和「加载没完成」。
+    await expect(page.getByRole('button', { name: /^Remove channel m\/z / })).toBeVisible({
+      timeout: 30_000,
+    })
 
     // 通道矩阵加载完成后 overlayActive 生效 → Gamma / Display Range 置灰
     // （矩阵是按 m/z 拉的离子图数据，给足等待）

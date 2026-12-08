@@ -91,16 +91,9 @@ afterEach(() => {
 })
 
 describe('useDatabaseList', () => {
-  it('fetches the first page on mount (default page size 50) and fills the meta', async () => {
-    const api = await freshApi()
-    await flushPromises()
-    expect(api.pageSize.value).toBe(50)
-    expect(api.pageSizeOptions).toEqual([50, 100])
-    expect(api.rows.value).toHaveLength(25)
-    expect(api.meta.total_records).toBe(25)
-    expect(api.meta.total_pages).toBe(1)
-    expect(api.error.value).toBe('')
-  })
+  // 删减记录（2026-12-03 冗余清理）：挂载拉首页、关键词搜索、Origin 筛选、
+  // 失败错误态已删——E2E database.spec 覆盖同一用户旅程。保留 E2E 看不见的
+  // 语义：未登录不拉取、页码越界钳制、换每页条数回第 1 页。
 
   it('does not fetch while logged out', async () => {
     authStorage.clearAuthData()
@@ -133,51 +126,5 @@ describe('useDatabaseList', () => {
     await flushPromises()
     expect(api.currentPage.value).toBe(1)
     expect(api.meta.total_pages).toBe(5) // ceil(25/6)
-  })
-
-  it('resets to page 1 on search and applies the keyword', async () => {
-    const api = await freshApi()
-    await flushPromises()
-    api.changeSize(10)
-    await flushPromises()
-    api.goToPage(3)
-    await flushPromises()
-    api.keyword.value = 'HMDB000005'
-    api.handleSearch()
-    await flushPromises()
-    expect(api.currentPage.value).toBe(1)
-    expect(api.rows.value).toHaveLength(1)
-    expect(api.rows.value[0]!.id).toBe('HMDB000005')
-    // 清空关键词恢复全量
-    api.resetSearch()
-    await flushPromises()
-    expect(api.meta.total_records).toBe(25)
-  })
-
-  it('applies filter controls on search and resetSearch clears the whole form', async () => {
-    const api = await freshApi()
-    await flushPromises()
-    expect(api.filtersActive.value).toBe(false)
-
-    api.setFilter('origin', 'exogenous')
-    api.handleSearch()
-    await flushPromises()
-    // 25 行里 Origin 交替：偶数行 endogenous（13），奇数行 exogenous（12）
-    expect(api.meta.total_records).toBe(12)
-    expect(api.filtersActive.value).toBe(true)
-
-    api.resetSearch()
-    await flushPromises()
-    expect(api.meta.total_records).toBe(25)
-    expect(api.filtersActive.value).toBe(false)
-  })
-
-  it('records the error and clears loading when the fetch fails', async () => {
-    dataset.failAll = true
-    const api = await freshApi()
-    await flushPromises()
-    expect(api.error.value).toBeTruthy()
-    expect(api.loading.value).toBe(false)
-    expect(api.rows.value).toHaveLength(0)
   })
 })

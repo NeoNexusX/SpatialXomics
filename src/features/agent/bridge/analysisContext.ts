@@ -20,6 +20,7 @@ import {
 } from '@/services/zarr/zarrSharedState'
 import type {
   AnnotationPanelState,
+  AnnotationRankRange,
   AnnotationRow,
   AnnotationScoreWeights,
   DatasetInfo,
@@ -32,7 +33,7 @@ import type {
   SpectrumPeak,
   UmapSummary,
 } from './analysisTypes'
-import { rankWindowMeta } from './analysisTypes'
+import { annotationRankRangeMeta, rankWindowMeta } from './analysisTypes'
 
 /** 大矩阵统计采样像素数（等距抽样后排序取分位数） */
 const STATS_SAMPLE_PIXELS = 10000
@@ -76,6 +77,9 @@ export interface AnalysisContextProviders {
     weights?: AnnotationScoreWeights
     panel?: () => Omit<AnnotationPanelState, 'rows'> | null
     panelRows?: () => AnnotationRow[] | null
+    /** id:rank 顺序指纹；空间评分补全可能改 rank，rank 选择器据此失效。
+     *  行还没加载出来时返回 undefined——空签名不是「顺序」，不该被记为基线。 */
+    orderSignature?: () => number | undefined
   } | null
   /** UMAP 降维/聚类任务状态与栅格概要（不含逐点 embedding——量大且 LLM 用不上） */
   umap?: () => {
@@ -137,6 +141,7 @@ export function buildAnalysisSelection() {
     kmeansK: providers.kmeans?.()?.k,
     pixel: pixel ? { index: pixel.pixelIndex, x: pixel.x, y: pixel.y } : undefined,
     annotationWeights: providers.annotations?.()?.weights,
+    annotationOrder: providers.annotations?.()?.orderSignature?.(),
   }
 }
 
@@ -192,14 +197,12 @@ export function buildIonImageStats(ion = getSelectedIon()): IonImageStats | unde
   const total = width * height
   if (!Number.isSafeInteger(total) || total <= 0 || matrix.length !== total) return undefined
   let max = -Infinity
-  let min = Infinity
   let sum = 0
   let nonzero = 0
 
   for (let i = 0; i < total; i++) {
     const v = Number.isFinite(matrix[i]) ? matrix[i]! : 0
     if (v > max) max = v
-    if (v < min) min = v
     if (v !== 0) {
       sum += v
       nonzero++
@@ -243,10 +246,7 @@ export function buildIonImageStats(ion = getSelectedIon()): IonImageStats | unde
     tolerance: ion.tolerance,
     max,
     mean,
-    min,
     nonzeroRatio,
-    p50: pct(50),
-    p90: pct(90),
     p99: pct(99),
     hotspots,
   }
@@ -316,7 +316,11 @@ export function buildKmeansState():
   }
   return {
     k: p.k,
-    clusters: p.clusterSizes.map((count, id) => ({ id, color: [0, 0, 0] as [number, number, number], count })),
+    clusters: p.clusterSizes.map((count, id) => ({
+      id,
+      color: [0, 0, 0] as [number, number, number],
+      count,
+    })),
     selectedIds: p.selectedIds,
     labelsAvailable: p.clusterSizes.length > 0,
     computing: false,
@@ -384,7 +388,9 @@ export function buildPixelSpectrumPeakWindow(
   offset: number,
   limit: number,
   ps: PixelSpectrum | null = pixelSpectrum.value,
-): { pixel: { index: number; x: number; y: number }; window: RankWindow; peaks: SpectrumPeak[] } | undefined {
+):
+  | { pixel: { index: number; x: number; y: number }; window: RankWindow; peaks: SpectrumPeak[] }
+  | undefined {
   if (!ps || ps.intensity.length === 0) return undefined
   // 完整降序排名（不受 top-20 内部 cap 限制——offset 需要到达任意 rank）
   const all = computeAllSpectrumPeaks(ps.mz, ps.intensity)
@@ -456,22 +462,22 @@ function computeAllSpectrumPeaks(
 // ---- 注释段 ----
 
 /**
- * 注释行的任意 rank 窗口（决策 2/7）：全量 ions 按 rank 升序稳定排序后按零基
- * offset/limit 切片，与表格当前筛选/排序解耦。offset 可达任意 rank；limit 只有
- * 单页安全 cap，绝不能先截前 N 再分页。
+ * 注释行的任意 rank 区间（决策 2/7）：全量 ions 按 rank 升序稳定排序后按 1 基闭区间
+ * rankFrom/rankTo 切片，与表格当前筛选/排序解耦。起点可达任意 rank；区间只有单页
+ * 安全 cap，绝不能先截前 N 再分页。
  */
 export function getAnnotationWindow(
-  offset: number,
-  limit: number,
-): { window: RankWindow; rows: AnnotationRow[] } | undefined {
+  rankFrom: number,
+  rankTo: number,
+): { window: AnnotationRankRange; rows: AnnotationRow[] } | undefined {
   const annotation = providers.annotations?.()
   if (!annotation) return undefined
   const rows = annotation.panelRows?.() ?? annotation.rows()
   const sorted = [...rows].sort((a, b) => a.rank - b.rank)
   const total = sorted.length
-  const start = Math.min(offset, total)
-  const page = sorted.slice(start, Math.min(start + limit, total))
-  return { window: rankWindowMeta(total, offset, limit, page.length), rows: page }
+  const start = Math.min(rankFrom - 1, total)
+  const page = sorted.slice(start, Math.min(rankTo, total))
+  return { window: annotationRankRangeMeta(total, rankFrom, rankTo, page.length), rows: page }
 }
 
 /** 注释面板状态头（get_annotation / get_page.annotation 用）；归一化权重并入面板头。 */
@@ -496,17 +502,27 @@ export function hasAnnotationContext(): boolean {
  */
 const SOURCE_FILE_EXCLUDED_KEYS = new Set([
   'raw',
-  'publicId', 'public_id',
-  'imagePath', 'image_path',
-  'hashMd5', 'file_verify_code',
-  'sizeBytes', 'size',
-  'storageType', 'storage_type',
-  'isPublic', 'is_public',
-  'submitTime', 'uploaded_at',
-  'submitter', 'first_uploaded_by',
+  'publicId',
+  'public_id',
+  'imagePath',
+  'image_path',
+  'hashMd5',
+  'file_verify_code',
+  'sizeBytes',
+  'size',
+  'storageType',
+  'storage_type',
+  'isPublic',
+  'is_public',
+  'submitTime',
+  'uploaded_at',
+  'submitter',
+  'first_uploaded_by',
   'institution',
-  'defaultRunId', 'default_run_id',
-  'runStatus', 'run_status',
+  'defaultRunId',
+  'default_run_id',
+  'runStatus',
+  'run_status',
   'status', // 上传状态：面板不显示
 ])
 
@@ -555,7 +571,9 @@ export function buildPageHeader(): { datasetName: string; status: string } | und
 }
 
 /** get_ion 的完整离子视图：优先 provider 的 view（含显示参数/通道/ROI），缺省退化为选中 + 统计。 */
-export function buildIonState(): { view: IonView; matrix: Float32Array; width: number; height: number } | undefined {
+export function buildIonState():
+  | { view: IonView; matrix: Float32Array; width: number; height: number }
+  | undefined {
   const ion = providers.selectedIon?.()
   if (!ion) return undefined
   const stats = buildIonImageStats(ion)

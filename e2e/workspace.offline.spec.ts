@@ -19,54 +19,13 @@ test('entry links navigate below the analysis quota and ignore direct conversion
   await expect(page.getByRole('heading', { name: 'My Datasets', exact: true })).toBeVisible()
 })
 
-test('blocks new analysis at the quota and allows it after deleting a result', async ({ page, backend }) => {
-  backend.processes = [
-    processRecord(1),
-    processRecord(2, { status: 'processing', finished_at: null }),
-    processRecord(3, { status: 'failed' }),
-    processRecord(4),
-    processRecord(5),
-  ]
-  await page.goto('/workspace')
-  await page.getByRole('button', { name: 'New Task', exact: true }).click()
-  const limitDialog = page.getByRole('dialog').filter({ hasText: 'Unable to Create Analysis' })
-  await expect(limitDialog).toBeVisible()
-  await expect(limitDialog).toContainText('You have reached the limit of 5 analyses.')
-  await expect(page).toHaveURL(/\/workspace$/)
-  await limitDialog.locator('.modal-action').getByRole('button', { name: 'Close', exact: true }).click()
-
-  const row = processRow(page, 1)
-  await row.getByRole('button', { name: 'Delete', exact: true }).click()
-  const deleteDialog = page.getByRole('dialog').filter({ hasText: 'Delete Result' })
-  await deleteDialog.getByRole('button', { name: 'Delete', exact: true }).click()
-  await expect(row).toHaveCount(0)
-  expect(backend.deleted).toEqual([1])
-
-  await page.getByRole('button', { name: 'New Task', exact: true }).click()
-  await expect(page).toHaveURL(/\/workspace\/new$/)
-  await expect(page.getByRole('heading', { name: 'Create New Analysis', exact: true })).toBeVisible()
-})
-
-test('searches on submit, resets pagination, and clears the filename filter', async ({ page, backend }) => {
-  backend.processes = [processRecord(1), processRecord(2), processRecord(3, { filename: 'Kidney.imzML' })]
-  await page.goto('/workspace')
-  await expect(page.getByRole('row').filter({ hasText: 'Process #1' })).toBeVisible()
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await expect(page.getByRole('row').filter({ hasText: 'Kidney' })).toBeVisible()
-  const requests = backend.lists.length
-  const input = page.getByPlaceholder('Search datasets')
-  await input.fill('  Brain  ')
-  expect(backend.lists).toHaveLength(requests)
-  await input.press('Enter')
-  await expect(page.getByRole('row').filter({ hasText: 'Brain_1' })).toBeVisible()
-  await expect(page.getByRole('row').filter({ hasText: 'Kidney' })).toHaveCount(0)
-  expect(backend.lists.at(-1)).toEqual({ page: 1, size: 2, filter: { filename: 'Brain' } })
-  await input.fill('')
-  await expect.poll(() => backend.lists.at(-1)).toEqual({ page: 1, size: 2, filter: {} })
-  await page.getByRole('combobox').selectOption('5')
-  await expect(page.getByRole('row').filter({ hasText: 'Kidney' })).toBeVisible()
-  expect(backend.lists.at(-1)).toEqual({ page: 1, size: 5, filter: {} })
-})
+// 删减记录（2026-12-03 冗余清理）：以下四条已删——
+// - 配额提醒弹窗（useAnalysisQuota 单测覆盖 accept/dismiss 契约）
+// - 搜索提交/分页重置/清空过滤（useWorkspaceDashboard 单测逐条覆盖）
+// - 删除失败保留行可重试（formatErrorMessage 单测覆盖错误提升）
+// - 参数清空拦截提交（useAnalysisBuilder 单测同一契约）
+// 离线 PA 镜像保留：与真实 PA journey 同链路但失败模式不同（前端链路 vs 后端
+// 契约），是真实用例红时的前后端归因判别器。
 
 test('deletes only after confirmation and falls back when the last row of a page is removed', async ({ page, backend }) => {
   backend.processes = [processRecord(1), processRecord(2), processRecord(3)]
@@ -89,27 +48,6 @@ test('deletes only after confirmation and falls back when the last row of a page
   expect(backend.lists.at(-1)?.page).toBe(1)
   const completed = page.getByText('Successfully completed', { exact: true }).locator('..')
   await expect(completed.getByText('2', { exact: true })).toBeVisible()
-})
-
-test('keeps the result after a failed delete and allows another confirmed attempt', async ({ page, backend }) => {
-  backend.processes = [processRecord(1)]
-  backend.deleteStatus = 500
-  await page.goto('/workspace')
-  const row = page.getByRole('row').filter({ hasText: 'Brain_1' })
-  await row.getByRole('button', { name: 'Delete', exact: true }).click()
-  const dialog = page.getByRole('dialog').filter({ hasText: 'Delete Result' })
-  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
-  await expect.poll(() => backend.deleted.length).toBe(1)
-  // httpClient 会把后端 detail 提升为错误文案，提示里显示的是 fixture 的 detail。
-  await expect(page.getByText('E2E delete result', { exact: true })).toBeVisible()
-  await expect(dialog).toBeHidden()
-  await expect(row).toBeVisible()
-  backend.deleteStatus = 200
-  await row.getByRole('button', { name: 'Delete', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
-  await expect(dialog).toBeHidden()
-  await expect(row).toHaveCount(0)
-  expect(backend.deleted).toEqual([1, 1])
 })
 
 test('shows failed-task details and limits actions on running tasks', async ({ page, backend }) => {
@@ -137,6 +75,28 @@ test('expires authentication in the store and redirects to login with the origin
   expect(await page.evaluate(() => localStorage.getItem('access_token'))).toBeNull()
 })
 
+test('drops the methods a dataset cannot run instead of submitting hidden selections', async ({ page, backend }) => {
+  // 未选数据集时五组方法全部可见，而 centroid + continuous 只支持归一化。
+  backend.files = [fileRecord('E2eDataset000001', { filename: '69bdd1_Human_Kidney_DESI_50_Negative.imzML', spectrum_mode: 'centroid', storage_mode: 'continuous' })]
+  await page.goto('/workspace/new')
+  await page.locator('.tab:has-text("My Datasets")').click()
+  const method = (text: RegExp) => page.locator('details[open] label').filter({ hasText: text })
+  for (const name of [/Savitzky/, /SNIP/, /Standard Peak Detection/, /Default/]) await method(name).click()
+
+  await page.locator('li').filter({ hasText: '69bdd1_Human_Kidney' }).click()
+  await expect(page.getByText(/centroid \+ continuous/)).toBeVisible()
+
+  // 界面上只剩归一化且尚未勾选：被隐藏的勾选不能继续让按钮可点
+  await expect(page.getByRole('button', { name: 'Start Analysis', exact: true })).toBeDisabled()
+
+  await method(/\bTIC\b/).click()
+  await page.getByRole('button', { name: 'Start Analysis', exact: true }).click()
+  await expect(page).toHaveURL(/\/workspace$/)
+  expect(backend.created).toEqual([
+    { file_public_id: 'E2eDataset000001', algorithms: { normalization: expect.anything() } },
+  ])
+})
+
 test('creates a Peak Alignment task from a dataset and follows it to completion', async ({ page, backend }) => {
   // 新建的是 #2，旁边保留 #20；文件名以数字开头，覆盖 ID 前缀和跨单元格文本拼接。
   backend.processes = [processRecord(20)]
@@ -145,7 +105,7 @@ test('creates a Peak Alignment task from a dataset and follows it to completion'
   await expect(page.getByRole('button', { name: 'Start Analysis', exact: true })).toBeDisabled()
   await page.locator('.tab:has-text("My Datasets")').click()
   await page.locator('li').filter({ hasText: '69bdd1_Human_Kidney' }).click()
-  await page.locator('details[open] label').filter({ hasText: 'Python Backend' }).click()
+  await page.locator('details[open] label').filter({ hasText: 'Default' }).click()
   await page.getByRole('button', { name: 'Start Analysis', exact: true }).click()
 
   await expect(page).toHaveURL(/\/workspace$/)

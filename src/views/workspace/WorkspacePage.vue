@@ -121,17 +121,6 @@
         </p>
       </div>
     </ConfirmDialog>
-
-    <!-- Analysis quota limit -->
-    <ConfirmDialog
-      :open="isLimitDialogOpen"
-      :title="$t('workspace.dashboard.analysisLimitTitle')"
-      :message="$t('workspace.dashboard.analysisLimitMessage', { limit })"
-      :confirm-label="$t('common.action.close')"
-      hide-cancel
-      @confirm="isLimitDialogOpen = false"
-      @cancel="isLimitDialogOpen = false"
-    />
   </div>
 </template>
 
@@ -196,17 +185,12 @@ function onDeleteClick(id: string) {
   deleteConfirm.open(id)
 }
 
-// ---- 新建分析前的配额检查 ----
-// 非直转任务达到上限时留在工作台并提示清理，放行才进入创建页。
-// 数量在点击时实时查询，删除任务后再次点击立即生效。
-const { checking, limit, check } = useAnalysisQuota()
-const isLimitDialogOpen = ref(false)
+// ---- 新建分析前的数量检查 ----
+// 检查在 /workspace/new 的路由守卫里，工作台按钮和导航栏入口共用；
+// 这里只反映检查中的 loading 状态，达到数量时的提醒框挂在全局（App.vue）。
+const { checking } = useAnalysisQuota()
 
-async function onNewTask() {
-  if (await check()) {
-    router.push({ name: 'NewAnalysis' })
-  } else {
-    isLimitDialogOpen.value = true
-  }
+function onNewTask() {
+  void router.push({ name: 'NewAnalysis' })
 }
 </script>

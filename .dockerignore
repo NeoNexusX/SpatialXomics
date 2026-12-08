@@ -16,3 +16,5 @@ playwright-report/
 coverage/
 .playwright-cli/
 output/
+# 宣传动效子项目，镜像里用不到（含自己的 node_modules 和渲染出的视频）
+motion/

@@ -32,7 +32,7 @@
       "quotaLimits": "Quota Limits",
       "maxFileCount": "Max File Count",
       "maxStorage": "Max Storage (GB)",
-      "maxProcessing": "Max Processing (GB)",
+      "maxProcessing": "Max Processing Count",
       "maxDownloads": "Max Downloads",
       "saveQuota": "Save Quota",
       "mustBeNumber": "Must be a number ≥ 1",

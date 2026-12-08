@@ -2,6 +2,7 @@
   "home": {
     "actions": {
       "join": "立即加入",
+      "viewData": "查看数据",
       "datasets": "查看数据集"
     },
     "hero": {
@@ -50,6 +51,7 @@
       "summary": "提交活跃度概览",
       "total": "总计：",
       "activeDays": "活跃天数：",
+      "branch": "分支：",
       "commits": "次提交",
       "rateLimited": "GitHub API 达到限流（剩余 {remaining} 次），将在 {time} 重置",
       "unknownTime": "未知时间",

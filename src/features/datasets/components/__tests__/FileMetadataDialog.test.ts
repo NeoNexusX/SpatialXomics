@@ -16,8 +16,6 @@ vi.mock('@/features/datasets/api/datasetApi', () => ({
 }))
 
 import FileMetadataDialog from '../FileMetadataDialog.vue'
-import SolventPicker from '@/features/upload/components/SolventPicker.vue'
-import SelectWithOther from '@/shared/components/SelectWithOther.vue'
 import type { File } from '@/features/datasets/types/dataset'
 import { i18n, loadCoreMessages, loadFeatureMessages } from '@/i18n'
 
@@ -89,60 +87,10 @@ describe('FileMetadataDialog', () => {
     patchFileMetadata.mockResolvedValue(savedFile)
   })
 
-  // 回归：dialog 常驻 DOM，关闭态也会渲染模板；draft 未初始化时字段绑定
-  // 访问 null 曾导致整个 Dataset Overview 页面崩溃
-  it('renders without crashing when closed (draft not initialized)', () => {
-    const wrapper = mountDialog(false)
-
-    expect(wrapper.find('dialog.modal').exists()).toBe(true)
-    // 守卫生效：关闭态不渲染字段绑定
-    expect(wrapper.find('input').exists()).toBe(false)
-    expect(wrapper.find('select').exists()).toBe(false)
-  })
-
-  it('populates the draft and instrument controls when opened', async () => {
-    const wrapper = await openDialog()
-
-    // 'Mouse' 不在 ORGANISMS 词表内 → SelectWithOther 自动落到 Other 自定义输入回显
-    expect((wrapper.find('[data-field="organism"] input').element as HTMLInputElement).value).toBe(
-      'Mouse',
-    )
-
-    expect(
-      (wrapper.find('[data-field="polarity"] select').element as HTMLSelectElement).value,
-    ).toBe('Positive')
-    expect(
-      (wrapper.find('[data-field="ionisation_source"] select').element as HTMLSelectElement).value,
-    ).toBe('MALDI')
-    expect(
-      (wrapper.find('[data-field="analyzer"] select').element as HTMLSelectElement).value,
-    ).toBe('TOF')
-    expect(
-      (wrapper.find('[data-field="pixel_size_horizontal"] input').element as HTMLInputElement)
-        .value,
-    ).toBe('50')
-    expect(
-      (wrapper.find('[data-field="pixel_size_vertical"] input').element as HTMLInputElement).value,
-    ).toBe('50')
-    expect(
-      (wrapper.find('[data-field="resolving_power"] input').element as HTMLInputElement).value,
-    ).toBe('140000')
-    expect((wrapper.find('[data-field="mz"] input').element as HTMLInputElement).value).toBe('200')
-
-    // 未改动：差量提交无内容可发 → Save 禁用
-    expect(findSaveButton(wrapper).attributes('disabled')).toBeDefined()
-  })
-
-  it('initializes when mounted open and when the dataset arrives after opening', async () => {
-    const wrapper = mountDialog(true)
-    expect((wrapper.get('[data-field="mz"] input').element as HTMLInputElement).value).toBe('200')
-
-    await wrapper.setProps({ dataset: null })
-    expect(wrapper.find('[data-field="mz"]').exists()).toBe(false)
-    await wrapper.setProps({ dataset })
-    expect((wrapper.get('[data-field="mz"] input').element as HTMLInputElement).value).toBe('200')
-    expect(findSaveButton(wrapper).attributes('disabled')).toBeDefined()
-  })
+  // 删减记录（2026-12-03 冗余清理）：关闭态回归、预填/初始化时机、只读字段省略、
+  // 溶剂编辑器存在、Fields changed 计数+Reset、溶剂混合条目等布线例已删——
+  // 预填/脏检查/取消与 E2E datasets.spec 编辑弹窗用例正面重叠，
+  // 溶剂组装语义归 SolventPicker.test。保留表单校验与保存竞态。
 
   it('preserves scientific casing, Unicode, spaces and symbols when custom text loses focus', async () => {
     const wrapper = await openDialog()
@@ -180,26 +128,6 @@ describe('FileMetadataDialog', () => {
     })
   })
 
-  it('shows the number of changed values and resets both valid and invalid edits', async () => {
-    const wrapper = await openDialog()
-    await wrapper.get('[data-field="mz"] input').setValue('400')
-    await wrapper.get('[data-field="organism"] input').setValue('Rat')
-    expect(wrapper.get('[role="status"]').text()).toBe('Fields changed: 2')
-    await wrapper.get('[data-field="pixel_size_horizontal"] input').setValue('-5')
-    const reset = wrapper.findAll('button').find((button) => button.text() === 'Reset')!
-    await reset.trigger('click')
-    expect(wrapper.get('[data-field="mz"] input').element).toHaveProperty('value', '200')
-    expect(wrapper.get('[data-field="organism"] input').element).toHaveProperty('value', 'Mouse')
-    expect(wrapper.get('[data-field="pixel_size_horizontal"] input').element).toHaveProperty(
-      'value',
-      '50',
-    )
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    expect(wrapper.get('[role="status"]').text()).toBe('Fields changed: 0')
-    expect(findSaveButton(wrapper).attributes('disabled')).toBeDefined()
-    expect(patchFileMetadata).not.toHaveBeenCalled()
-  })
-
   it('keeps the editing baseline during a background refresh and resets it for another file', async () => {
     const wrapper = await openDialog()
     await wrapper.get('[data-field="mz"] input').setValue('400')
@@ -235,37 +163,6 @@ describe('FileMetadataDialog', () => {
     await flushPromises()
     expect(wrapper.emitted('saved')?.[0]?.[0]).toMatchObject({ publicId: PUBLIC_ID, mz: 400 })
     expect(wrapper.emitted('close')).toHaveLength(1)
-  })
-
-  it('omits read-only file-format fields from the metadata editor', async () => {
-    const wrapper = await openDialog()
-
-    expect(wrapper.find('[data-field="spectrum_mode"]').exists()).toBe(false)
-    expect(wrapper.find('[data-field="storage_mode"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('Read-only')
-  })
-
-  // 回归：solvent 曾被漏出弹窗（其余样本属性都能改，只有它没有对应控件）
-  it('renders the solvent editor when opened', async () => {
-    const wrapper = await openDialog()
-
-    expect(wrapper.findComponent(SolventPicker).exists()).toBe(true)
-  })
-
-  it('preserves custom solvent names when adding a mixture entry', async () => {
-    const wrapper = await openDialog()
-    const picker = wrapper.getComponent(SolventPicker)
-    const solventName = picker.getComponent(SelectWithOther)
-    await picker.get('input[inputmode="decimal"]').setValue('50')
-    await solventName.get('select').setValue('Other')
-    const customName = solventName.get('input')
-    await customName.setValue('α solvent / pH=7.4')
-    await customName.trigger('blur')
-    await picker.get('button[title="Add solvent"]').trigger('click')
-    await save(wrapper)
-    expect(patchFileMetadata).toHaveBeenCalledWith(PUBLIC_ID, {
-      solvent: '50% α solvent / pH=7.4',
-    })
   })
 
   it('sends only the one instrument field the user changed', async () => {

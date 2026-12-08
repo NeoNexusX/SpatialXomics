@@ -2,6 +2,7 @@
   "home": {
     "actions": {
       "join": "Join to start",
+      "viewData": "View Data",
       "datasets": "View Datasets"
     },
     "hero": {
@@ -50,6 +51,7 @@
       "summary": "Commit activity summary",
       "total": "Total:",
       "activeDays": "Active days:",
+      "branch": "Branch:",
       "commits": "commits",
       "rateLimited": "GitHub API rate limited (remaining {remaining}), resets at {time}",
       "unknownTime": "unknown time",

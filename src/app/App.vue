@@ -9,6 +9,8 @@
     <main class="flex-1 w-full relative flex flex-col">
       <router-view></router-view>
       <ToastContainer />
+      <!-- 新建分析的数量提醒：由路由守卫触发，入口不限于工作台页面，所以挂在全局。 -->
+      <AnalysisLimitDialog />
     </main>
   </div>
 </template>
@@ -17,6 +19,7 @@
 import { shallowRef } from 'vue'
 import Navbar from './components/Navbar.vue'
 import ToastContainer from '@/shared/components/ToastContainer.vue'
+import AnalysisLimitDialog from '@/features/workspace/dashboard/components/AnalysisLimitDialog.vue'
 
 const navbarHeight = shallowRef(0)
 </script>

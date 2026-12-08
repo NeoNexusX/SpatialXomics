@@ -56,6 +56,8 @@ export default defineConfigWithVueTs(
     'docs/.vitepress/cache/**',
     'docs/.vitepress/dist/**',
     'dist-docs/**',
+    // 宣传动效子项目：浏览器 <script> 之间共享全局函数，有自己的依赖和约定
+    'motion/**',
   ]),
 
   pluginVue.configs['flat/essential'],

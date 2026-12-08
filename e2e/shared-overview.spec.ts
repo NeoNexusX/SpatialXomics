@@ -49,21 +49,8 @@ test.describe('Shared Dataset Overview — signed out', () => {
     await expect(page.getByText('Invalid share link')).toHaveCount(0)
   })
 
-  test('sends the visitor back to the public dataset list', async ({ page, request }) => {
-    const file = await firstPublicFile(request)
-    if (!file) {
-      test.skip(true, 'No public dataset available on this backend')
-      return
-    }
-
-    await page.goto(`/s/${file.publicId}`)
-    await expect(page.locator('.skeleton')).toHaveCount(0, { timeout: 15_000 })
-
-    await page.getByRole('button', { name: 'Back to Public Datasets' }).click()
-
-    await expect(page).toHaveURL(/\/datasets/)
-    await expect(page.locator('h1:has-text("Public Datasets")')).toBeVisible()
-  })
+  // 「Back to Public Datasets」返回用例已删（2026-12-03）：与 datasets.spec
+  // overview 的 Back 断言同链路同文案。
 })
 
 test.describe('Shared Dataset Overview — signed in', () => {
