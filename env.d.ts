@@ -3,6 +3,8 @@
 interface ImportMetaEnv {
   readonly VITE_API_BASE: string
   readonly VITE_BACKEND_URL: string
+  /** RefDB 同源代理目标，仅开发服务器读取 */
+  readonly VITE_REFDB_URL?: string
   readonly VITE_OSS_ENDPOINT: string
   /** LLM 中转站基地址（提供 /v1/messages，末尾 /v1 可省略，不要带 /messages） */
   readonly VITE_LLM_PROXY_URL: string

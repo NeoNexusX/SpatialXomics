@@ -1,5 +1,5 @@
 /**
- * 化学与代谢物信息只读工具集：PubChem、ChEBI 与 HMDB Wayback 档案查询。
+ * 化学与代谢物信息只读工具集：PubChem、ChEBI 与 SXO RefDB HMDB XML 快照查询。
  * 文献工具见 tool-literature；KEGG 系列见 tool-kegg。
  * 结果按预算分页，完整证据可从会话存档取回；上游错误由 ToolRuntime 回喂模型。
  */
@@ -470,7 +470,7 @@ export function apply(ctx: Context) {
   )
 
   /**
-   * hmdb_lookup —— HMDB 代谢物查询（Internet Archive Wayback 官方 XML 档案）。
+   * sxo_hmdb_lookup —— HMDB 代谢物查询（Kawaru RefDB XML 快照）。
    *
    * 作用：ID 模式按 accession 读归档 XML 的完整档案：update_date、主名/同义词、
    * IUPAC 与传统 IUPAC 名、分子式与精确/平均质量、SMILES/InChI/InChIKey、
@@ -481,9 +481,8 @@ export function apply(ctx: Context) {
    * 以及 External Links 的全部 `*_id`；输出行统一使用 HMDB 代谢物页面的字段标签
    * （Common Name / Traditional Name / InChI Identifier / KEGG Compound ID 等），
    * 附规范 page 与快照时间；档案 XML 经同源中继
-   * /hmdb-archive/<id>.xml 取回（服务端跟随 Wayback 2id_ 重定向），绕开归档站
-   * 缺失的 CORS 头；网络/中继失败固定降级为链接模式（给 page+archive 链接，不脑补）。
-   * m/z 检索改用 kegg_mass_search。批量：一次传 ids。
+   * /sxo-refdb/hmdb/metabolites/<id>/xml 取回（同源固定 RefDB 代理），失败降级为链接模式（不脑补）。
+   * m/z 检索改用 sxo_kegg_mass_search 或官方 kegg_mass_search。批量：一次传 ids，按输入窗口分页。
    *
    * 参数：
    * - ids (string[], 必填)：HMDB accession（如 "HMDB0003502"），逐个串行取（≤25）
@@ -491,23 +490,15 @@ export function apply(ctx: Context) {
    */
   ctx.tools.register(
     defineTool({
-      name: 'hmdb_lookup',
+      name: 'sxo_hmdb_lookup',
       timeoutMs: 120_000,
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       category: 'biology',
       description:
-        'Look up HMDB metabolites by accession in archived official XML via the Internet Archive Wayback ' +
-        'Machine. Returns the recorded profile — Record Information, Metabolite Identification, chemical ' +
-        'taxonomy, Role terms, biological properties, normal concentrations and external links — with the ' +
-        'canonical HMDB page and archive snapshot time. Pathway lines carry the KEGG map id, so membership ' +
-        'can be checked with kegg_pathway(membersOf=[...]) and the map image fetched with ' +
-        'kegg_pathway(ids=[...], withImage=true) without guessing a map from its name. Lines carry the HMDB ' +
-        'metabolite page labels so they map straight to the page. Query by accession only; name-based candidate ' +
-        'discovery is not part of this tool. Archive XML is fetched through the application same-origin relay ' +
-        '(the archive sends no browser CORS headers); on network/relay failure the tool degrades to link-only ' +
-        'output and never invents HMDB data. For m/z candidate search use kegg_mass_search instead. BATCHING: ' +
-        'use "ids" in ONE call; send only 2–3 accessions per call because each archive fetch can take up to ' +
-        '20 s (a transient gateway error retries once, so one accession can take ~42 s) under a 70 s soft deadline.',
+        'Look up HMDB metabolites by accession in the SXO RefDB snapshot (2021-10-24), replacing the old Wayback relay. ' +
+        'Returns the XML-derived profile — Record Information, Metabolite Identification, chemical taxonomy, Role terms, biological properties, normal concentrations and external links — with the canonical HMDB page and RefDB endpoint. ' +
+        'Pathway lines carry the KEGG map id when recorded, so membership can be checked with sxo_kegg_pathway and its map image fetched with withImage=true. ' +
+        'Query by accession only; name/formula/m/z candidate discovery is not supported. The same-origin /sxo-refdb/ proxy returns application/xml, not JSON. On failure, return links without inventing HMDB data. BATCHING: use "ids" in one call; inputs are paged by offset/limit and each failure is isolated.',
       parameters: {
         ...batchPageParameters,
         offset: {
@@ -535,16 +526,6 @@ export function apply(ctx: Context) {
           throw new Error('Provide "ids" (HMDB accession)')
         }
         const items = ids.map((id) => ({ kind: 'id' as const, value: id }))
-        // 70s soft budget inside the 120s tool timeout via renderBatch's
-        // deadline: items that would start past it are left for the next page
-        // (nextOffset footer) instead of being degraded in place — a degraded
-        // id rendered as "done" would be skipped forever when the model
-        // follows the footer. The 50s margin must cover the WORST single item,
-        // which since the bounded retry is pace + 20s + backoff + pace + 20s
-        // ≈ 42s (plus queue contention from concurrent calls). At 90s an item
-        // starting just under the deadline could run past 120s, and the runtime
-        // timeout would discard every profile already rendered in the page.
-        const deadline = Date.now() + 70_000
         return renderBatch(
           items,
           (item) => item.value,
@@ -552,7 +533,6 @@ export function apply(ctx: Context) {
           {
             ...args,
             ...EVIDENCE_BATCH_BUDGET,
-            deadline,
             session: exec.session,
             signal: exec.signal,
           },
