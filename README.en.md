@@ -136,7 +136,7 @@ The assistant runs in the browser and answers analysis questions about the datas
 
 ### Panel and Behavior
 
-- Open it after signing in from pages with a navigation ball (home, visualization). The panel can be moved and resized; closing it neither destroys the runtime nor aborts a running turn.
+- Open it after signing in from pages with a navigation ball (home, visualization). The panel can be moved and resized, and the header adjusts its text size (saved locally); closing it neither destroys the runtime nor aborts a running turn.
 - On a dataset page, a question captures the selected ion, pixel, clustering, and annotation weights at submit time as this turn's analysis context. Later page changes are not used by that turn.
 - Sessions are stored per dataset in browser OPFS. A session open in another tab is read-only; when OPFS is unavailable the app falls back to in-memory sessions and warns that a refresh loses them.
 - Oversized tool results are archived first (4,000 characters by default, 12,000 for evidence tools) and the model can read them back by offset. When context nears the window limit, older history is compacted while the UI keeps the original messages.
@@ -151,30 +151,32 @@ The assistant runs in the browser and answers analysis questions about the datas
 
 ### Tool Catalog
 
-Tools are registered by Cordis plugins: 9 domains, 30 tools. Page tools page through rank windows (default rank 1–10, page cap 25); the model continues with the returned cursor.
+Tools are registered by Cordis plugins: 11 domains, 39 tools. Page tools page through rank windows (default rank 1–10, page cap 25); the model continues with the returned cursor.
 
 | Domain plugin | Tools | Purpose |
 |---|---|---|
 | `tool-page-context` | `get_page`, `get_dataset`, `get_ion`, `get_annotation`, `get_kmeans`, `get_umap`, `get_mean_spectrum_top_peaks`, `get_pixel_spectrum` | Page snapshot, dataset info, selected-ion view, annotation rows (window and exact modes), clustering and UMAP, spectrum peaks, pixel spectra |
 | `tool-ion-image` | `get_ion_image_by_ranks`, `get_ion_image_by_mzs` | Ion heatmaps for annotation panel ranks or explicit m/z values; up to 4 separate images, more as a montage |
-| `tool-knowledge` | `pubchem_compound_lookup`, `pubchem_formula_search`, `chebi_lookup`, `hmdb_lookup` | Chemical identity checks; HMDB reads official records from Wayback-archived XML |
+| `tool-knowledge` | `pubchem_compound_lookup`, `pubchem_formula_search`, `chebi_lookup`, `sxo_hmdb_lookup` | Chemical identity checks; HMDB reads SXO RefDB snapshot XML |
 | `tool-kegg` | `kegg_find`, `kegg_compound`, `kegg_pathway`, `kegg_pathway_annotations`, `kegg_mass_search` | Live KEGG REST queries, no local index; pathway annotation scan covers every loaded annotation row |
+| `tool-sxo-kegg` | `sxo_kegg_search`, `sxo_kegg_compound`, `sxo_kegg_pathway`, `sxo_kegg_reaction`, `sxo_kegg_tree`, `sxo_kegg_link`, `sxo_kegg_mass_search`, `sxo_kegg_pathway_reverse_search` | SXO RefDB KEGG JSON snapshot; per-entry details, bounded BRITE tree and graded pathway scans |
 | `tool-literature` | `pubmed_search`, `europepmc_search` | Literature search |
 | `tool-web-search` | `web_search` | Exa web search (anonymous allowance or `VITE_EXA_API_KEY`) |
 | `tool-backend-api` | `list_files`, `list_my_files`, `get_file_metadata`, `list_my_processes`, `get_user_quota` | Files, jobs, and quota queries |
 | `tool-archive` | `read_archived_result` | Read back a truncated archived result by offset |
 | `tool-skill` | `skill` | Load a bundled skill's instructions on demand |
+| `tool-ask-user` | `ask_user_question` | Suspend a tool call to ask for a confirmation, choice or missing detail; not an authorization |
 
 External queries use same-origin relays; custom hosting must provide them too:
 
 | Path | Upstream | Limits |
 |---|---|---|
 | `/kegg-rest/` | `https://rest.kegg.jp/` | 3 requests/s shared across the site, `burst=10`, GET only |
-| `/hmdb-archive/` | HMDB metabolite XML on `https://web.archive.org` | 2 requests/s, only path-safe `HMDB` accessions |
+| `/sxo-refdb/` | HMDB XML, KEGG JSON and pathway PNGs at `https://sxo.neonexus.top/refdb/` | 5 requests/s, `burst=10`, GET only; dev target via `VITE_REFDB_URL` |
 
-Each KEGG tool call makes at most one upstream request. `kegg_find` accepts multiple ANDed keywords in one `query`. Compound and pathway details accept 1–10 IDs per call. The agent submits additional IDs in separate calls. `kegg_pathway(membersOf=[...])` retrieves compound IDs for multiple pathways in one request. `kegg_mass_search` searches one observed m/z and one specified adduct per call.
+Each live official KEGG tool call makes at most one upstream request. `kegg_find` accepts multiple ANDed keywords in one `query`. Compound and pathway details accept 1–10 IDs per call. The agent submits additional IDs in separate calls. `kegg_pathway(membersOf=[...])` retrieves compound IDs for multiple pathways in one request. `kegg_mass_search` searches one observed m/z and one specified adduct per call. Prefer `sxo_kegg_*` by default; fall back to `kegg_*` only on a snapshot miss, unavailability, or when current official data is specifically required — do not query both sources for the same fact.
 
-The HMDB archive sends no browser CORS headers, so XML must come through `/hmdb-archive/`; when the relay fails the tool degrades to link-only output instead of inventing data.
+HMDB and SXO KEGG use the Kawaru RefDB snapshot through `/sxo-refdb/`: HMDB returns XML, KEGG text returns JSON and pathway maps return PNG. The new KEGG is a versioned snapshot, not a live official mirror; details are fetched individually, search has no total, and annotation scans use member cursors.
 
 ### Bundled Skills
 
@@ -208,7 +210,7 @@ Skills are prompt-level workflows, not separate processes; the model reads a ski
 
 - `docker/Dockerfile` is a multi-stage build: `node:22-alpine` runs `npm ci`, `npm run build`, and `npm run docs:build`; `dist/` and `dist-docs/` are copied into an nginx image with the docs served under `/docs/`.
 - `docker/entrypoint.sh` substitutes the runtime `BACKEND_HOST` / `BACKEND_PORT` (default `host.docker.internal:8000`) with `envsubst`, validates the configuration, and starts nginx; without the brotli module it falls back to `gzip_static`.
-- nginx handles static-asset caching and precompressed `.gz` / `.br` files, the `/api/` reverse proxy (10 GB request body, 300 s timeouts), the `/kegg-rest/` and `/hmdb-archive/` relays, the Vue Router history fallback, and a separate fallback for the `/docs/` site.
+- nginx handles static-asset caching and precompressed `.gz` / `.br` files, the `/api/` reverse proxy (10 GB request body, 300 s timeouts), the `/kegg-rest/` and `/sxo-refdb/` relays, the Vue Router history fallback, and a separate fallback for the `/docs/` site.
 - Production builds run `node scripts/apply-prod-config.mjs` first to merge production config overrides (`deploy-main.yml` already does this).
 - Branch flow: `test` runs checks and tests; pushes to `dev` build an image tagged with the commit SHA and deploy to the development server; pushes to `main` build and deploy production with the `latest` tag.
 

@@ -10,18 +10,23 @@
  *   并附上模型请求里对应的内容块形态
  *
  * 页面类工具前先 `page.goto('/vizworkbench')`，它们读的是该页的 zarr 共享状态与
- * 实例 provider 注册表；外部库/文献/文件工具走真实网络与 /kegg-rest、/hmdb-archive、
+ * 实例 provider 注册表；外部库/文献/文件工具走真实网络与 /kegg-rest、/sxo-refdb、
  * /api 代理（离线夹具提供后端与 LLM，不发真实模型请求）。
  *
  * 运行（先起 dev server，端口用 E2E_PORT 指定；CAPTURE_OUT 同时是启用开关和输出目录）：
  *   CAPTURE_OUT=tools-output npx playwright test tools.offline --project=offline-chromium
  * 不设置 CAPTURE_OUT 时本文件被 playwright.config.ts 的 testIgnore 排除，不参与任何回归。
+ * 只验证 SXO RefDB 外部工具（不跑页面类工具；CAPTURE_OUT 仍需设置）：
+ *   CAPTURE_SXO_ONLY=1 CAPTURE_OUT=tools-output E2E_PORT=5183 npx playwright test tools.offline --project=offline-chromium
+ * 短路径不写 tools-output/tool-outputs.json，成功以控制台 verified 行为准。
  */
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from './fixtures/offline.js'
 
 const OUT = process.env.CAPTURE_OUT || 'tools-output'
+/** 只验证外部库工具的短路径：不注入页面数据集，不受既有 get_ion 夹具问题影响。 */
+const SXO_ONLY = process.env.CAPTURE_SXO_ONLY === '1'
 
 interface CapturedImage {
   label?: string
@@ -152,10 +157,10 @@ function buildDocument(captures: Capture[], pageState: Record<string, unknown>) 
       '所有以 __ 开头的键都是本文件的注释；不带 __ 的 model.text / args / error 是工具输出的真实内容。',
     ],
     __howTheseOutputsWereProduced: [
-      '真实前端（vite dev server）+ Chromium，装配助手的真实插件组合 baseBundle（30 个工具），对每个工具调用真实的 ctx.tools.execute 管线。',
+      '真实前端（vite dev server）+ Chromium，装配助手的真实插件组合 baseBundle（38 个工具），对每个列出的工具调用真实的 ctx.tools.execute 管线（sxo_kegg_pathway_reverse_search 需要完整注释上下文，见单测；ask_user_question 走 agent.offline.spec.ts）。',
       '管线顺序：validateArgs → tools/pre-execute 闸门 → 超时包裹 → execute → output.render → 字符上限截断 → agent/tool-result waterfall（tool-archive 写全文存档、必要时替换为截断桩）→ 工具消息 → 发请求前附件还原。',
       '页面类工具：数据由一份确定性示例数据集注入 vizworkbench 的 zarr 共享状态与实例 provider 注册表；工具代码、注册表、canvas 渲染、字符预算与截断链路都是真实的。',
-      '外部工具：真实网络（PubChem / ChEBI-OLS4 / KEGG 经 /kegg-rest 代理（含通路图 PNG）/ HMDB 经 /hmdb-archive 代理 / PubMed / Europe PMC / Exa）；后端与 LLM 用 e2e 离线夹具，不发真实模型请求。',
+      '外部工具：真实网络（PubChem / ChEBI-OLS4 / KEGG 经 /kegg-rest 代理（含通路图 PNG）/ HMDB 经 /sxo-refdb 代理 / PubMed / Europe PMC / Exa）；后端与 LLM 用 e2e 离线夹具，不发真实模型请求。',
       '失败与超时只在真实发生时记录（本轮 Europe PMC 有一次真实 15s 超时），不人为构造。',
     ],
     __whyImages: [
@@ -255,7 +260,7 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
   // 页面类工具需要一块连续模式数据：注入一份确定性的小数据集（64×48、80 个 m/z 的
   // 高斯斑点离子，mean spectrum 取 3 个显著峰），并注册页面在真实边栏里会注册的那组
   // provider —— 形状与字段都走生产类型，不是为工具定制的数据。
-  await page.evaluate(async () => {
+  if (!SXO_ONLY) await page.evaluate(async () => {
     const zarr = await import('/src/services/zarr/zarrSharedState.ts')
     const providers = await import('/src/features/agent/bridge/analysisContext.ts')
 
@@ -617,7 +622,7 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
   if (!dom.includes('get_page')) throw new Error(`Agent not bootstrapped: ${dom.join(', ')}`)
 
   // 页面上下文与实际可读像素：先读共享 zarr 状态（不含大矩阵）
-  await page.evaluate(async () => {
+  if (!SXO_ONLY) await page.evaluate(async () => {
     const zarr = await import('/src/services/zarr/zarrSharedState.ts')
     const cap = (globalThis as unknown as { __cap: Record<string, unknown> }).__cap
     cap.state = () => {
@@ -808,7 +813,7 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
     note: '这些页面类是经 page.evaluate 注入的确定性问题实例：工具代码、注册表、渲染与截断链路都是真实的，只有数据是注入的。',
   }
   // 提问时绑定：turn/start 事件里的捕获离子 —— get_page / get_ion 与离子图容差默认值依赖它
-  await page.evaluate(() => {
+  if (!SXO_ONLY) await page.evaluate(() => {
     const cap = (globalThis as unknown as { __cap: { session: { events: unknown[] } } }).__cap
     cap.session.events.push({
       type: 'turn/start',
@@ -826,9 +831,10 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
     get_mean_spectrum_top_peaks: '均值谱按强度降序的默认窗口（仅 continuous 模式）。',
   }
   for (const tool of Object.keys(pageNotes)) {
-    await capture({ id: tool, group: 'page', tool, note: pageNotes[tool], args: {} })
+    if (!SXO_ONLY) await capture({ id: tool, group: 'page', tool, note: pageNotes[tool], args: {} })
   }
 
+  if (!SXO_ONLY) {
   // 像素谱：显式按采集坐标读（不改动页面选择）
   const pixel = await page.evaluate(() =>
     (globalThis as unknown as { __cap: { pixel: () => { x: number; y: number } } }).__cap.pixel(),
@@ -887,6 +893,7 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
             ],
       args: {},
     })
+  }
   }
 
   // ---- 化学/生物/文献/文件：真实网络 ----
@@ -992,11 +999,82 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
     {
       id: 'hmdb',
       group: 'biology',
-      tool: 'hmdb_lookup',
+      tool: 'sxo_hmdb_lookup',
       args: { ids: ['HMDB0000122'] },
       note: [
-        'HMDB 归档 XML 档案，输出按 HMDB 页面的分区标签逐行给出（Record Information / Metabolite Identification / Taxonomy / Role / Biological Properties / Concentrations / External Links）。',
-        'description 按句界截断到 1000 字符；最后四行 page/snapshot/archive/source 是工具自己的出处标注。',
+        'Kawaru RefDB HMDB XML 快照，按 HMDB 页面的分区标签逐行输出（Record Information / Metabolite Identification / Taxonomy / Role / Biological Properties / Concentrations / External Links）。',
+        'description 按句界截断到 1000 字符；page/refdb/source 是工具自己的出处标注。',
+      ],
+    },
+    {
+      id: 'sxo-kegg-search',
+      group: 'biology',
+      tool: 'sxo_kegg_search',
+      args: { collection: 'compounds', query: 'glucose phosphate', limit: 3 },
+      note: [
+        '默认 KEGG 来源：SXO RefDB 的 JSON 快照。空白关键词转 + 做 AND，返回 {entries, offset, limit} 派生的窗口。',
+        '快照没有 total；满页时给出 nextOffset/hasMore，只表示可能还有下一页。',
+      ],
+    },
+    {
+      id: 'sxo-kegg-compound',
+      group: 'biology',
+      tool: 'sxo_kegg_compound',
+      args: { ids: ['C00031'] },
+      note: [
+        '逐条取快照条目（没有官方 10-id get 批量），输出名称、分子式、精确/分子质量、通路与反应链接和 BRITE 路径。',
+        '快照没有 DBLINKS/HMDB 交叉引用字段，不能声称有 HMDB 精确匹配。',
+      ],
+    },
+    {
+      id: 'sxo-kegg-pathway',
+      group: 'biology',
+      tool: 'sxo_kegg_pathway',
+      args: { ids: ['map00010'] },
+      note: ['快照通路详情：class、description、成员化合物与反应，只接受 map 编号。'],
+    },
+    {
+      id: 'sxo-kegg-pathway-image',
+      group: 'biology',
+      tool: 'sxo_kegg_pathway',
+      args: { ids: ['map00010'], withImage: true },
+      note: [
+        'withImage=true 仅允许一个 id 且无分页，附快照里存的通路 PNG（校验 PNG 头与 ≤2MB）。',
+        '图是通路示意图，不是定量证据。',
+      ],
+    },
+    {
+      id: 'sxo-kegg-reaction',
+      group: 'biology',
+      tool: 'sxo_kegg_reaction',
+      args: { ids: ['R00010'] },
+      note: ['旧官方工具没有反应详情；快照返回 definition、equation、remark/comment 及关联化合物/通路。'],
+    },
+    {
+      id: 'sxo-kegg-tree',
+      group: 'biology',
+      tool: 'sxo_kegg_tree',
+      args: { entryId: 'br08001' },
+      note: [
+        '先读 BRITE 元数据再读 /tree，返回节点/条目计数与有界树预览。',
+        'truncated=true 时只是预览；完整结果走 read_archived_result。',
+      ],
+    },
+    {
+      id: 'sxo-kegg-link',
+      group: 'biology',
+      tool: 'sxo_kegg_link',
+      args: { collection: 'compounds', entryId: 'C00031', target: 'pathways' },
+      note: ['单条目的显式关联查询，返回 source/target 对；没有物种库、模块和聚糖。'],
+    },
+    {
+      id: 'sxo-kegg-mass',
+      group: 'biology',
+      tool: 'sxo_kegg_mass_search',
+      args: { mz: 181.0707, adduct: '[M+H]+', ppm: 10, limit: 3 },
+      note: [
+        '默认质量候选检索：观测 m/z + 指定加合物换算中性精确质量区间，按 |Δppm| 排序。',
+        '最多扫描 2000 条快照条目；complete=false 时结果是下界，要缩小范围再说总数。',
       ],
     },
     {
@@ -1077,13 +1155,19 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
       ],
     },
   ]
-  for (const entry of external) await capture(entry)
+  for (const entry of external) {
+    if (SXO_ONLY && !entry.tool.startsWith('sxo_')) continue
+    const result = await capture(entry)
+    if (SXO_ONLY && result.isError) throw new Error(`${entry.id}: ${result.error ?? result.content}`)
+    if (SXO_ONLY) console.log(`verified ${entry.tool}: ${result.content.length} chars`)
+  }
 
   // ---- 系统类：读存档（先制造一次被截断的结果）+ 加载技能 ----
+  if (!SXO_ONLY) {
   const batch = await capture({
     id: 'hmdb-batch',
     group: 'biology',
-    tool: 'hmdb_lookup',
+    tool: 'sxo_hmdb_lookup',
     args: { ids: ['HMDB0000122', 'HMDB0000123'], limit: 2 },
     note: [
       '批量 id（ids）：两项各取一次归档 XML，按输入顺序用「### id」分节拼接；整个批次一个 tool_result。',
@@ -1120,6 +1204,7 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
       ],
     })
   }
+  }
 
   const committed = [...captures]
   // 页面类工具都必须真的拿到数据（否则抓到的是「不可用」提示，不是模型实际会看到的输出）
@@ -1127,9 +1212,12 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
     if (entry.error || /is not available|unavailable/i.test(entry.model?.text ?? ''))
       throw new Error(`${entry.id} captured an unavailable-data placeholder: ${entry.model?.text}`)
 
-  await writeFile(
-    join(OUT, 'tool-outputs.json'),
-    JSON.stringify(buildDocument(committed, pageContext), null, 2),
-  )
-  console.log(`captured ${committed.length} tool outputs -> ${join(OUT, 'tool-outputs.json')}`)
+  if (SXO_ONLY) console.log(`captured ${committed.length} verified SXO RefDB tools`)
+  else {
+    await writeFile(
+      join(OUT, 'tool-outputs.json'),
+      JSON.stringify(buildDocument(committed, pageContext), null, 2),
+    )
+    console.log(`captured ${committed.length} tool outputs -> ${join(OUT, 'tool-outputs.json')}`)
+  }
 })

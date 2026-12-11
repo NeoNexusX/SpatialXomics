@@ -136,7 +136,7 @@ npm run dev:app   # 只启动 SPA
 
 ### 面板与能力
 
-- 登录后在首页、数据集可视化等带导航球的页面打开；面板可拖动、缩放，关闭面板不会销毁运行时或中止正在执行的轮次。
+- 登录后在首页、数据集可视化等带导航球的页面打开；面板可拖动、缩放，标题栏可调面板字号（保存在本机）；关闭面板不会销毁运行时或中止正在执行的轮次。
 - 在数据集页提问时，助手捕获提交时刻的选中离子、像素、聚类与注释权重作为本轮分析上下文；页面选择之后再变，本轮不会使用新选择。
 - 会话按数据集分组保存在浏览器 OPFS；同一会话在另一标签页打开时为只读，OPFS 不可用时降级为内存会话并提示刷新会丢失记录。
 - 工具完整结果超过预算时先存档（默认 4,000 字符，证据类 12,000），模型可再按 offset 读回全文；对话历史接近上下文上限时自动压缩，界面仍保留原文。
@@ -151,30 +151,32 @@ npm run dev:app   # 只启动 SPA
 
 ### 工具目录
 
-工具由 Cordis 插件注册，共 9 个领域、30 个工具；页面类工具支持排名窗口翻页（默认 1–10，页上限 25，模型按返回的游标续页）。
+工具由 Cordis 插件注册，共 11 个领域、39 个工具；页面类工具支持排名窗口翻页（默认 1–10，页上限 25，模型按返回的游标续页）。
 
 | 领域插件 | 工具 | 说明 |
 |---|---|---|
 | `tool-page-context` | `get_page`、`get_dataset`、`get_ion`、`get_annotation`、`get_kmeans`、`get_umap`、`get_mean_spectrum_top_peaks`、`get_pixel_spectrum` | 页面快照、数据集信息、离子视图、注释行（窗口/精确两种模式）、聚类与 UMAP、谱峰与像素谱 |
 | `tool-ion-image` | `get_ion_image_by_ranks`、`get_ion_image_by_mzs` | 按注释面板 rank 或显式 m/z 出热图，1–4 张独立出图，更多拼 montage |
-| `tool-knowledge` | `pubchem_compound_lookup`、`pubchem_formula_search`、`chebi_lookup`、`hmdb_lookup` | 化学身份核验；HMDB 读 Wayback 归档 XML 的官方条目 |
+| `tool-knowledge` | `pubchem_compound_lookup`、`pubchem_formula_search`、`chebi_lookup`、`sxo_hmdb_lookup` | 化学身份核验；HMDB 读取 SXO RefDB 快照 XML |
 | `tool-kegg` | `kegg_find`、`kegg_compound`、`kegg_pathway`、`kegg_pathway_annotations`、`kegg_mass_search` | 运行时查询 KEGG 官方 REST API，无本地索引；通路注释扫描覆盖全部已加载注释行 |
+| `tool-sxo-kegg` | `sxo_kegg_search`、`sxo_kegg_compound`、`sxo_kegg_pathway`、`sxo_kegg_reaction`、`sxo_kegg_tree`、`sxo_kegg_link`、`sxo_kegg_mass_search`、`sxo_kegg_pathway_reverse_search` | 查询 SXO RefDB 的 KEGG JSON 快照；详情逐条获取，BRITE 树分页/摘要展示，反查保留证据分级 |
 | `tool-literature` | `pubmed_search`、`europepmc_search` | 文献检索 |
 | `tool-web-search` | `web_search` | Exa 联网搜索（匿名额度或 `VITE_EXA_API_KEY`） |
 | `tool-backend-api` | `list_files`、`list_my_files`、`get_file_metadata`、`list_my_processes`、`get_user_quota` | 文件、任务与配额查询 |
 | `tool-archive` | `read_archived_result` | 按 offset 读回被截断的存档结果 |
 | `tool-skill` | `skill` | 按需加载内置技能正文 |
+| `tool-ask-user` | `ask_user_question` | 在需要确认、选择或补充信息时挂起工具调用并提问；不是授权 |
 
 外部查询走同源中继，自定义托管需要一并配置转发：
 
 | 路径 | 上游 | 限制 |
 |---|---|---|
 | `/kegg-rest/` | `https://rest.kegg.jp/` | 全站共享 3 次/秒，`burst=10`，仅 GET |
-| `/hmdb-archive/` | `https://web.archive.org` 的 HMDB 代谢物 XML | 2 次/秒，仅允许 `HMDB` 开头的条目路径 |
+| `/sxo-refdb/` | `https://sxo.neonexus.top/refdb/` 的 HMDB XML、KEGG JSON 与通路 PNG | 5 次/秒，`burst=10`，仅 GET；由 `VITE_REFDB_URL` 配置开发代理 |
 
-每次 KEGG 工具调用最多发一个上游请求。`kegg_find` 的一个 `query` 可以包含多个按 AND 匹配的关键词。化合物和通路详情每次接受 1–10 个 ID，更多 ID 由 Agent 分次提交。`kegg_pathway(membersOf=[...])` 一次取得多个通路的成员编号，`kegg_mass_search` 每次查询一个 m/z 和一个指定加合物。
+每次官方 KEGG 工具调用最多发一个上游请求。`kegg_find` 的一个 `query` 可以包含多个按 AND 匹配的关键词。化合物和通路详情每次接受 1–10 个 ID，更多 ID 由 Agent 分次提交。`kegg_pathway(membersOf=[...])` 一次取得多个通路的成员编号，`kegg_mass_search` 每次查询一个 m/z 和一个指定加合物。默认优先用 `sxo_kegg_*`；只在快照查无条目、接口不可用或确需官方最新数据时回退 `kegg_*`，不要对同一事实重复查两套来源。
 
-HMDB 归档站不返回浏览器所需的 CORS 头，因此 XML 必须经 `/hmdb-archive/` 取回，中继失败时工具降级为只给链接，不编造数据。
+HMDB 与 SXO KEGG 经 `/sxo-refdb/` 访问 Kawaru RefDB；HMDB 返回 XML，KEGG 文本返回 JSON，通路图返回 PNG。新 KEGG 是版本化快照而非实时官方镜像，详情逐条请求、搜索无总条数；反查按成员页和游标返回。
 
 ### 内置技能
 
@@ -208,7 +210,7 @@ HMDB 归档站不返回浏览器所需的 CORS 头，因此 XML 必须经 `/hmdb
 
 - `docker/Dockerfile` 为多阶段构建：`node:22-alpine` 内 `npm ci`、`npm run build`、`npm run docs:build`，产物 `dist/` 与 `dist-docs/` 复制到 nginx 镜像，文档挂在 `/docs/`。
 - `docker/entrypoint.sh` 用 `envsubst` 把模板里的 `BACKEND_HOST` / `BACKEND_PORT` 替换为运行时值（默认 `host.docker.internal:8000`），校验配置后启动 nginx；缺少 brotli 模块时自动降级为 `gzip_static`。
-- nginx 同时负责：静态资源长缓存与预压缩产物（`.gz` / `.br`）、`/api/` 反向代理（10 GB 请求体、300 s 超时）、`/kegg-rest/` 与 `/hmdb-archive/` 中继、Vue Router history fallback，以及 `/docs/` 文档站独立 fallback。
+- nginx 同时负责：静态资源长缓存与预压缩产物（`.gz` / `.br`）、`/api/` 反向代理（10 GB 请求体、300 s 超时）、`/kegg-rest/` 与 `/sxo-refdb/` 中继、Vue Router history fallback，以及 `/docs/` 文档站独立 fallback。
 - 正式构建前执行 `node scripts/apply-prod-config.mjs` 合并正式配置覆盖（`deploy-main.yml` 已接入）。
 - 分支流程：`test` 分支跑检查与测试；推送到 `dev` 构建镜像（tag 为 commit SHA）并部署开发服务器；推送到 `main` 构建并部署正式环境（tag 为 `latest`）。
 

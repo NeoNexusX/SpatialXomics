@@ -241,6 +241,10 @@
         "outputUsed": "Output"
       },
       "retrySave": "Retry saving",
+      "textScale": {
+        "increase": "Increase text size",
+        "decrease": "Decrease text size"
+      },
       "compactNow": "Compact context",
       "compactionFailed": "Context compaction did not complete · {reason}",
       "compactionNoProgress": "This compaction did not reduce the context",
