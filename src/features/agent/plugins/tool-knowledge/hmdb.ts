@@ -1,4 +1,5 @@
-/** Archived HMDB metabolite profiles fetched by accession. */
+/** HMDB metabolite XML from the SXO RefDB snapshot. */
+import { refdbUrl, refdbXml } from '../tool-sxo-kegg'
 
 /** Chemical taxonomy as recorded under <taxonomy>. */
 export interface HmdbTaxonomy {
@@ -67,8 +68,8 @@ export interface HmdbPathway {
 
 export function normalizeHmdbId(value: string): string {
   const id = value.trim().toUpperCase()
-  if (!/^HMDB\d{5,}$/.test(id)) {
-    throw new Error(`Invalid HMDB id "${value}"; expected HMDB followed by at least five digits`)
+  if (!/^HMDB(?:\d{5}|\d{7})$/.test(id)) {
+    throw new Error(`Invalid HMDB id "${value}"; expected HMDB followed by five or seven digits`)
   }
   return id
 }
@@ -77,14 +78,8 @@ export function hmdbPage(id: string): string {
   return `https://hmdb.ca/metabolites/${id}`
 }
 
-export function hmdbArchive(id: string): string {
-  return `https://web.archive.org/web/2id_/${hmdbPage(id)}.xml`
-}
-
-/** Same-origin relay endpoint; the server follows Wayback's 2id_ redirect. */
-export function hmdbArchiveRequest(id: string): string {
-  // Mirror kegg.ts: respect a non-root deployment base instead of assuming "/".
-  return `${import.meta.env.BASE_URL}hmdb-archive/${normalizeHmdbId(id)}.xml`
+export function hmdbRefdbRequest(id: string): string {
+  return `hmdb/metabolites/${normalizeHmdbId(id)}/xml`
 }
 
 function child(parent: Element, tag: string): Element | undefined {
@@ -92,7 +87,14 @@ function child(parent: Element, tag: string): Element | undefined {
 }
 
 function text(parent: Element, tag: string): string | undefined {
-  return child(parent, tag)?.textContent?.trim() || undefined
+  const value = child(parent, tag)?.textContent?.trim() || undefined
+  // Read the leaf primary accession, not the nested secondary-accession history.
+  if (tag === 'accession') {
+    return Array.from(parent.children)
+      .find((element) => element.tagName === tag && element.children.length === 0)
+      ?.textContent?.trim() || undefined
+  }
+  return value
 }
 
 function unique(values: (string | undefined)[]): string[] {
@@ -175,10 +177,13 @@ function collectOntologyLeaves(element: Element, into: string[]): void {
  */
 export function parseHmdbXml(source: string): HmdbProfile {
   const xml = new DOMParser().parseFromString(source, 'text/xml')
-  if (xml.querySelector('parsererror') || xml.documentElement.tagName !== 'metabolite') {
-    throw new Error('Invalid HMDB XML: expected a metabolite document')
-  }
-  const root = xml.documentElement
+  const root =
+    xml.documentElement.localName === 'hmdb'
+      ? Array.from(xml.documentElement.children).find((element) => element.localName === 'metabolite')
+      : xml.documentElement.localName === 'metabolite'
+        ? xml.documentElement
+        : undefined
+  if (!root) throw new Error('Invalid HMDB XML: expected a metabolite document')
   const accession = text(root, 'accession')
   const name = text(root, 'name')
   if (!accession || !name) throw new Error('Invalid HMDB XML: missing accession or primary name')
@@ -364,8 +369,7 @@ function formatConcentration(entry: HmdbConcentration): string {
   return `- ${entry.biospecimen}${details ? `: ${details}` : ''}${reference ? ` | ${reference}` : ''}`
 }
 
-export function formatHmdbProfile(profile: HmdbProfile, archiveUrl: string): string {
-  const snapshot = /\/web\/(\d{14})id_\//.exec(archiveUrl)?.[1] ?? 'unknown'
+export function formatHmdbProfile(profile: HmdbProfile): string {
   // Field labels follow the HMDB metabolite page (Record Information /
   // Metabolite Identification / Chemical Taxonomy / Biological Properties /
   // Normal Concentrations / External Links), not the XML tag names, so the
@@ -413,128 +417,26 @@ export function formatHmdbProfile(profile: HmdbProfile, archiveUrl: string): str
   for (const link of profile.externalLinks) lines.push(`${link.label}: ${link.value}`)
   lines.push(
     `page: ${hmdbPage(profile.accession)}`,
-    `snapshot: ${snapshot}`,
-    `archive: ${archiveUrl}`,
-    'source: HMDB metabolite XML via Internet Archive Wayback Machine',
+    `refdb: ${refdbUrl(hmdbRefdbRequest(profile.accession))}`,
+    'source: SXO RefDB (Kawaru HMDB snapshot; version 2021-10-24)',
   )
   return lines.filter((line): line is string => !!line).join('\n')
 }
 
-function archiveUrlFromResponse(id: string, response: Response): string {
-  let snapshot: string | undefined
-  try {
-    snapshot =
-      new URL(response.url, 'https://massvision.invalid').searchParams.get('snapshot') ?? undefined
-  } catch {
-    // A malformed/empty response URL falls through to the Memento header.
-  }
-  if (!snapshot) {
-    const mementoDate = response.headers.get('memento-datetime')
-    const date = mementoDate ? new Date(mementoDate) : undefined
-    if (date && !Number.isNaN(date.getTime())) {
-      snapshot = date.toISOString().slice(0, 19).replace(/[-:T]/g, '')
-    }
-  }
-  return snapshot && /^\d{14}$/.test(snapshot)
-    ? `https://web.archive.org/web/${snapshot}id_/${hmdbPage(id)}.xml`
-    : hmdbArchive(id)
-}
-
-function hmdbLinkFallback(id: string, detail: string): string {
-  return [
-    `accession: ${id}`,
-    'Archive content could not be retrieved (network/relay); no HMDB data has been retrieved.',
-    `page: ${hmdbPage(id)}`,
-    `archive: ${hmdbArchive(id)}`,
-    `You can cite or open these links, or give them to the user. Network detail: ${detail}`,
-  ].join('\n')
-}
-
-// The production relay rate-limits /hmdb-archive at 2r/s burst=4 (nginx
-// limit_req). Sequential items must also SPACE themselves: when Wayback
-// answers fast (<500ms), unspaced back-to-back requests exhaust the burst
-// bucket and healthy ids start seeing 429 → silent link degradation.
-// One shared chain: parallel hmdb_lookup invocations space out together.
-let hmdbQueue: Promise<void> = Promise.resolve()
-function waitFor(milliseconds: number, signal?: AbortSignal): Promise<void> {
-  signal?.throwIfAborted()
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(done, milliseconds)
-    function cleanup(): void {
-      clearTimeout(timer)
-      signal?.removeEventListener('abort', onAbort)
-    }
-    function done(): void {
-      cleanup()
-      resolve()
-    }
-    function onAbort(): void {
-      cleanup()
-      reject(signal?.reason)
-    }
-    signal?.addEventListener('abort', onAbort, { once: true })
-  })
-}
-
-function paceHmdbRequests(signal?: AbortSignal): Promise<void> {
-  const ready = hmdbQueue.then(() => waitFor(500, signal))
-  hmdbQueue = ready.catch(() => {})
-  return ready
-}
-
-const HMDB_TIMEOUT_MS = 20_000
-const HMDB_RETRYABLE_STATUSES = new Set([429, 503, 504])
-
 export async function hmdbLookupById(value: string, signal?: AbortSignal): Promise<string> {
   const id = normalizeHmdbId(value)
-  let response: Response | undefined
-  let body = ''
-  let lastError: unknown
-
-  // Queue time must not consume the upstream request timeout. Retry only
-  // explicit transient gateway/rate-limit statuses, not redirect-contract 502s.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await paceHmdbRequests(signal)
-    signal?.throwIfAborted()
-    const timeout = AbortSignal.timeout(HMDB_TIMEOUT_MS)
-    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
-    try {
-      response = await fetch(hmdbArchiveRequest(id), {
-        signal: requestSignal,
-        headers: { Accept: 'application/xml, text/xml' },
-      })
-      body = await response.text()
-    } catch (error) {
-      signal?.throwIfAborted()
-      lastError = error
-      break
-    }
-    signal?.throwIfAborted()
-    if (!HMDB_RETRYABLE_STATUSES.has(response.status) || attempt === 1) break
-    await waitFor(response.status === 429 ? 1000 : 250, signal)
-    signal?.throwIfAborted()
-  }
-
-  if (!response) {
-    return hmdbLinkFallback(
-      id,
-      `network/timeout error: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
-    )
-  }
-  if (response.status === 404) return `No archived snapshot for ${id}`
-  if (!response.ok) {
-    const category = response.status === 429 ? 'rate limited' : `HTTP ${response.status}`
-    return hmdbLinkFallback(id, `${category} from the HMDB Wayback relay after bounded retry`)
-  }
+  const path = hmdbRefdbRequest(id)
   try {
-    return formatHmdbProfile(parseHmdbXml(body), archiveUrlFromResponse(id, response))
+    return formatHmdbProfile(parseHmdbXml(await refdbXml(path, signal)))
   } catch (error) {
     signal?.throwIfAborted()
-    // A 200 with a non-XML body (misrouted relay answering with the SPA page,
-    // captive portal) is a relay failure, not a profile: degrade honestly.
-    return hmdbLinkFallback(
-      id,
-      `not readable HMDB XML from the relay (HTTP ${response.status}): ${error instanceof Error ? error.message : String(error)}; no HMDB data has been retrieved`,
-    )
+    const detail = error instanceof Error ? error.message : String(error)
+    return [
+      `accession: ${id}`,
+      'HMDB content could not be retrieved from SXO RefDB; no HMDB profile was retrieved.',
+      `page: ${hmdbPage(id)}`,
+      `refdb: ${refdbUrl(path)}`,
+      `You can cite or open these links, or give them to the user. Error detail: ${detail}`,
+    ].join('\n')
   }
 }

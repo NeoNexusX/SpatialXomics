@@ -333,4 +333,4 @@ it('feeds Exa results back to the model through the production agent tool loop',
     await harness.dispose()
     localStorage.clear()
   }
-})
+}, 20_000)

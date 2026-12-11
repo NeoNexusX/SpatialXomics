@@ -3,8 +3,9 @@
  * 助手悬浮窗的外壳：只管位置、尺寸和开关。
  * Navbar 静态引用它，所以这里不引用助手的其他代码，聊天和连接设置都在异步 chunk 里。
  */
-import { defineAsyncComponent, h, onMounted, watch } from 'vue'
+import { defineAsyncComponent, h, onMounted, watch, watchEffect } from 'vue'
 import { t } from '@/i18n'
+import { useAgentTextScale } from '../composables/useAgentTextScale'
 import { useFloatingWindow, type ResizeDirection } from '../composables/useFloatingWindow'
 
 const show = defineModel<boolean>('show', { default: false })
@@ -38,6 +39,14 @@ const AgentWorkspace = defineAsyncComponent({
 })
 
 const { panelStyle, fitToViewport, startDrag, startResize } = useFloatingWindow()
+
+// 面板字号比例写到 <html> 上：弹层都 Teleport 到 body，写在面板上够不到它们。
+// 作用范围由 .agent-scope 收口（见 assets/shadcn-bridge.css），全站其他文字不受影响。
+const { scale: textScale } = useAgentTextScale()
+
+watchEffect(() => {
+  document.documentElement.style.setProperty('--agent-text-scale', String(textScale.value))
+})
 
 const RESIZE_HANDLES: { direction: ResizeDirection; position: string }[] = [
   { direction: 'n', position: 'top-0 left-2 right-2 h-1.5 cursor-n-resize' },

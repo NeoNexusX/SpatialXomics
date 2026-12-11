@@ -418,9 +418,12 @@ export function apply(ctx: Context) {
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       category: 'biology',
       description:
-        'Search KEGG compound or reference pathway entries with one query. Multiple keywords in the same ' +
-        'string use DBGET AND semantics and return one result set. Call separately for independent searches. ' +
-        'Returns candidate ids, names and a result window. Verify compound identity with kegg_compound.',
+        'FALLBACK live official KEGG search. Prefer sxo_kegg_search and the SXO snapshot first; use this ' +
+        'when that source misses the needed entry, is unavailable, or current official data is specifically ' +
+        'required. Do not routinely query both sources. Search compound or reference pathway entries with ' +
+        'one query. Multiple keywords in the same string use DBGET AND semantics and return one result set. ' +
+        'Call separately for independent searches. Returns candidate ids, names and a result window. Verify ' +
+        'compound identity with kegg_compound.',
       parameters: {
         query: {
           type: 'string',
@@ -449,10 +452,11 @@ export function apply(ctx: Context) {
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       category: 'biology',
       description:
-        'Read official KEGG compound entries for identity checking. One get request accepts 1–10 compound ids ' +
-        'in "ids". Returns names, FORMULA, PATHWAY links and official entry links. Judge identity from the ' +
-        'returned record as a whole, not formula alone; library masses and cross-reference id lists are not ' +
-        'returned because they add no independent identity evidence for annotation review.',
+        'FALLBACK live official KEGG compound entries for identity checking. Prefer sxo_kegg_compound; use this after a snapshot ' +
+        'miss/unavailability or when current official data is specifically required. One get request accepts ' +
+        '1–10 compound ids in "ids". Returns names, FORMULA, PATHWAY links and official entry links. Judge ' +
+        'identity from the returned record as a whole, not formula alone; library masses and cross-reference ' +
+        'id lists are not returned because they add no independent identity evidence for annotation review.',
       parameters: {
         ids: {
           type: 'array',
@@ -476,12 +480,13 @@ export function apply(ctx: Context) {
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       category: 'biology',
       description:
-        'Use id or ids for pathway names, classes and description excerpts (one get request, 1–10 map ids). ' +
-        'Add withImage=true with exactly one map id to attach that KEGG pathway map as a PNG image, so you ' +
-        'can see where the compound sits in the map; the image is a diagram, not quantitative evidence. ' +
-        'Use membersOf for member compound ids grouped by pathway (one official REST link request for all ' +
-        'supplied maps). Use offset and limit to page each member list independently. Use kegg_compound for ' +
-        'member names or formulas. Reference map ids only.',
+        'FALLBACK live official KEGG pathway details. Prefer sxo_kegg_pathway first; use this on a snapshot ' +
+        'miss/unavailability or when current official data is specifically required. Use id or ids for pathway ' +
+        'names, classes and description excerpts (one get request, 1–10 map ids). Add withImage=true with ' +
+        'exactly one map id to attach that KEGG pathway map as a PNG image, so you can see where the compound ' +
+        'sits in the map; the image is a diagram, not quantitative evidence. Use membersOf for member compound ' +
+        'ids grouped by pathway (one official REST link request for all supplied maps). Use offset and limit to ' +
+        'page each member list independently. Use kegg_compound for member names or formulas. Reference map ids only.',
       parameters: {
         id: {
           type: 'string',
@@ -578,13 +583,16 @@ export function apply(ctx: Context) {
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       category: 'biology',
       description:
-        'Reverse pathway scan: given a KEGG reference pathway that a molecule belongs to, search EVERY loaded ' +
-        'annotation row for other members of that pathway, not only the reviewed/top rank window. Resolves pathway ' +
-        'member names, formulas and HMDB cross-references, then reports matched panel ranks, distinct member counts ' +
-        'and coverage. Formula-only hits are ambiguous candidates and counted separately. Use this to answer whether ' +
-        'a pathway is represented by many annotations; it is descriptive co-membership, not enrichment or activity. ' +
-        'Large pathways are scanned in pages: when scanComplete is false the counts are LOWER BOUNDS, and you must ' +
-        'call again with memberOffset=nextMemberOffset and union member ids across pages before reporting a total.',
+        'FALLBACK live official reverse pathway scan. Prefer sxo_kegg_pathway_reverse_search first; use this ' +
+        'when that source is unavailable or its membership records are incomplete and current official data ' +
+        'is needed. A completed zero-match snapshot scan is a valid result, not a fallback trigger. Given a ' +
+        'KEGG reference pathway that a molecule belongs to, search EVERY loaded annotation row for other ' +
+        'members of that pathway, not only the reviewed/top rank window. Resolves pathway member names, ' +
+        'formulas and HMDB cross-references, then reports matched panel ranks, distinct member counts and ' +
+        'coverage. Formula-only hits are ambiguous candidates and counted separately. Descriptive ' +
+        'co-membership, not enrichment or activity. Large pathways are scanned in pages: when scanComplete ' +
+        'is false the counts are LOWER BOUNDS; call again with memberOffset=nextMemberOffset and union ' +
+        'member ids across pages before reporting a total.',
       parameters: {
         pathwayId: {
           type: 'string',
@@ -610,10 +618,12 @@ export function apply(ctx: Context) {
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       category: 'biology',
       description:
-        'Search KEGG compound for small-molecule candidates using one observed m/z and one explicit adduct ' +
-        'consistent with the acquisition polarity. Each call searches one neutral exact-mass range and ranks ' +
-        'hits by absolute Δppm. Returns compound ids, exact masses and signed mass errors. Use kegg_compound ' +
-        'for names and formulas. Test a different m/z or adduct in a separate call. For lipid annotation use the annotation library.',
+        'FALLBACK live official KEGG mass search. Prefer sxo_kegg_mass_search first; use this after a snapshot ' +
+        'miss/unavailability or when current official data is specifically required. Search small-molecule ' +
+        'candidates using one observed m/z and one explicit adduct consistent with acquisition polarity. ' +
+        'Each call searches one neutral exact-mass range and ranks hits by absolute Δppm. Returns compound ' +
+        'ids, exact masses and signed mass errors. Use kegg_compound for names and formulas. Test a different ' +
+        'm/z or adduct in a separate call. For lipid annotation use the annotation library.',
       parameters: {
         mz: { type: 'number', required: true, description: 'One observed positive m/z value.' },
         adduct: {

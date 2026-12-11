@@ -20,6 +20,8 @@ export const STORAGE_KEYS = {
   agentConnection: 'assistant_connection',
   agentModelCatalog: 'assistant_model_catalog',
   agentModelLimits: 'assistant_model_limits_v1',
+  /** 助手面板的字号比例（百分比整数），见 features/agent/composables/useAgentTextScale.ts */
+  agentTextScale: 'assistant_text_scale',
   /** 注释面板的容差 / 加合物开关 / 极性「前缀」；实际键为 前缀 + runId（见 vizworkbench/composables/useAnnotation.ts） */
   annotationSettings: 'annotation-settings:',
 } as const

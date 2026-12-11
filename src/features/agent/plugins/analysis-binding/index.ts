@@ -121,7 +121,8 @@ Use these identities for analysis. Live page state may have changed.`,
       binding.selection &&
       (toolName?.startsWith('get_annotation') ||
         toolName === 'get_ion_image_by_ranks' ||
-        toolName === 'kegg_pathway_annotations')
+        toolName === 'kegg_pathway_annotations' ||
+        toolName === 'sxo_kegg_pathway_reverse_search')
     ) {
       if (
         JSON.stringify(selection.annotationWeights) !==

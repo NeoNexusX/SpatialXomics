@@ -124,13 +124,10 @@ const HMDB_XML = `
 function archiveResponse(body: string, status = 200): Response {
   const response = new Response(body, {
     status,
-    headers: {
-      'Content-Type': 'application/xml',
-      'Memento-Datetime': 'Mon, 22 Jul 2024 19:54:39 GMT',
-    },
+    headers: { 'Content-Type': 'application/xml' },
   })
   Object.defineProperty(response, 'url', {
-    value: 'http://localhost:5173/hmdb-archive/HMDB0003502.xml?snapshot=20240722195439',
+    value: 'http://localhost:5173/sxo-refdb/hmdb/metabolites/HMDB0003502/xml',
   })
   return response
 }
@@ -591,10 +588,10 @@ it('propagates cancellation during optional PubChem synonyms rather than returni
   await expect(result).rejects.toBe(reason)
 })
 
-describe('hmdb_lookup archived profiles', () => {
+describe('sxo_hmdb_lookup archived profiles', () => {
   it('parses required and optional XML fields and reports the canonical page and snapshot', async () => {
     const fetcher = vi.fn(async (url: string) => {
-      expect(url).toBe('/hmdb-archive/HMDB0003502.xml')
+      expect(url).toBe('/sxo-refdb/hmdb/metabolites/HMDB0003502/xml')
       return archiveResponse(HMDB_XML)
     })
     vi.stubGlobal('fetch', fetcher)
@@ -639,11 +636,14 @@ describe('hmdb_lookup archived profiles', () => {
     expect(out).not.toContain('pubchem_id:')
     expect(out).not.toContain('pubchem_compound_id:')
     expect(out).toContain('page: https://hmdb.ca/metabolites/HMDB0003502')
-    expect(out).toContain(
-      'archive: https://web.archive.org/web/20240722195439id_/https://hmdb.ca/metabolites/HMDB0003502.xml',
-    )
-    expect(out).toContain('snapshot: 20240722195439')
+    expect(out).toContain('refdb: /sxo-refdb/hmdb/metabolites/HMDB0003502/xml')
+    expect(out).toContain('source: SXO RefDB (Kawaru HMDB snapshot; version 2021-10-24)')
     expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('accepts the RefDB <hmdb> namespace wrapper and keeps primary accession separate from secondary ids', () => {
+    const wrapped = `<hmdb xmlns="http://www.hmdb.ca">${HMDB_XML.replace('<accession>HMDB0003502</accession>', '<accession>HMDB0003502</accession><secondary_accessions><accession>HMDB03502</accession></secondary_accessions>')}</hmdb>`
+    expect(parseHmdbXml(wrapped).accession).toBe('HMDB0003502')
   })
 
   it('caps variable-length fields and reports omitted counts', () => {
@@ -651,19 +651,19 @@ describe('hmdb_lookup archived profiles', () => {
     profile.synonyms = Array.from({ length: 12 }, (_, i) => `synonym ${i}`)
     profile.tissues = Array.from({ length: 13 }, (_, i) => `tissue ${i}`)
     profile.roles = Array.from({ length: 14 }, (_, i) => `role ${i}`)
-    const out = formatHmdbProfile(profile, 'https://archive.example/snapshot')
+    const out = formatHmdbProfile(profile)
     expect(out).toContain('Synonyms (12):')
     expect(out).toContain('… +2 more')
     expect(out).toContain('Tissue Locations (13):')
     expect(out).toContain('Role (14):')
-    expect(out).toContain('snapshot: unknown')
+    expect(out).toContain('source: SXO RefDB')
   })
 
   it('truncates the description at a sentence boundary near the 1000-character cap', () => {
     const profile = parseHmdbXml(HMDB_XML)
     const sentence = 'This metabolite participates in a well described pathway. '
     profile.description = sentence.repeat(30).trim() // 31 sentences ≈ 2010 chars
-    const out = formatHmdbProfile(profile, 'https://archive.example/snapshot')
+    const out = formatHmdbProfile(profile)
     const description = /^Description: (.+)$/m.exec(out)![1]!
     expect(description.endsWith(' …')).toBe(true)
     const body = description.slice(0, -2)
@@ -676,36 +676,26 @@ describe('hmdb_lookup archived profiles', () => {
     expect(truncateDescription('x'.repeat(1200))).toBe('x'.repeat(1000))
   })
 
-  it('retries transient rate-limit and gateway statuses once, but not the relay redirect-contract 502', async () => {
+  it('does not retry RefDB HTTP errors or convert them into fake profile data', async () => {
     const fetcher = vi.fn()
-      .mockResolvedValueOnce(archiveResponse('busy', 503))
+      .mockResolvedValueOnce(archiveResponse('{"detail":"Reference database is not loaded"}', 503))
       .mockResolvedValueOnce(archiveResponse(HMDB_XML))
     vi.stubGlobal('fetch', fetcher)
     const out = await hmdbLookupById('HMDB0003502')
-    expect(out).toContain('Common Name: Example metabolite')
-    expect(fetcher).toHaveBeenCalledTimes(2)
-
-    fetcher.mockReset().mockResolvedValue(archiveResponse('bad redirect', 502))
-    const fallback = await hmdbLookupById('HMDB0003502')
-    expect(fallback).toContain('HTTP 502 from the HMDB Wayback relay after bounded retry')
+    expect(out).toContain('no HMDB profile was retrieved')
+    expect(out).toContain('HTTP 503')
+    expect(out).not.toContain('Common Name: Example metabolite')
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
-  it('allows cancellation while an HMDB request waits in the shared pacing queue', async () => {
+  it('cancels an in-flight RefDB request instead of returning link-only success', async () => {
     const controller = new AbortController()
-    let releaseFirst!: (response: Response) => void
-    const fetcher = vi.fn()
-      .mockImplementationOnce(() => new Promise<Response>((resolve) => { releaseFirst = resolve }))
-      .mockResolvedValue(archiveResponse(HMDB_XML))
-    vi.stubGlobal('fetch', fetcher)
-    const first = hmdbLookupById('HMDB0003502')
-    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce())
-    const queued = hmdbLookupById('HMDB0003503', controller.signal)
-    controller.abort(new Error('cancel queued request'))
-    await expect(queued).rejects.toThrow('cancel queued request')
-    releaseFirst(archiveResponse(HMDB_XML))
-    await expect(first).resolves.toContain('Common Name: Example metabolite')
-    expect(fetcher).toHaveBeenCalledOnce()
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true })
+    })))
+    const first = hmdbLookupById('HMDB0003502', controller.signal)
+    controller.abort(new Error('cancel request'))
+    await expect(first).rejects.toThrow('cancel request')
   })
 
   it('returns the fixed 404 message and does not block later batch items', async () => {
@@ -719,14 +709,14 @@ describe('hmdb_lookup archived profiles', () => {
     try {
       const result = await ctx.tools.execute({
         callId: 'hmdb-batch',
-        name: 'hmdb_lookup',
+        name: 'sxo_hmdb_lookup',
         arguments: { ids: ['HMDB0000001', 'HMDB0003502'] },
         signal: new AbortController().signal,
       })
       expect(result.isError).toBe(false)
-      expect(result.content).toContain('No archived snapshot for HMDB0000001')
+      expect(result.content).toContain('HTTP 404')
       expect(result.content).toContain('Common Name: Example metabolite')
-      expect(calls).toEqual(['/hmdb-archive/HMDB0000001.xml', '/hmdb-archive/HMDB0003502.xml'])
+      expect(calls).toEqual(['/sxo-refdb/hmdb/metabolites/HMDB0000001/xml', '/sxo-refdb/hmdb/metabolites/HMDB0003502/xml'])
     } finally {
       await ctx.fiber.dispose()
     }
@@ -738,13 +728,9 @@ describe('hmdb_lookup archived profiles', () => {
       vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))),
     )
     const out = await hmdbLookupById('HMDB0003502')
-    expect(out).toContain(
-      'Archive content could not be retrieved (network/relay); no HMDB data has been retrieved.',
-    )
+    expect(out).toContain('HMDB content could not be retrieved from SXO RefDB; no HMDB profile was retrieved.')
     expect(out).toContain('page: https://hmdb.ca/metabolites/HMDB0003502')
-    expect(out).toContain(
-      'archive: https://web.archive.org/web/2id_/https://hmdb.ca/metabolites/HMDB0003502.xml',
-    )
+    expect(out).toContain('refdb: /sxo-refdb/hmdb/metabolites/HMDB0003502/xml')
     expect(out).not.toContain('Chemical Formula:')
     expect(out).not.toContain('snapshot: 20')
   })
@@ -755,14 +741,10 @@ describe('hmdb_lookup archived profiles', () => {
       vi.fn(async () => archiveResponse('unavailable', status)),
     )
     const out = await hmdbLookupById('HMDB0003502')
-    expect(out).toContain(
-      'Archive content could not be retrieved (network/relay); no HMDB data has been retrieved.',
-    )
+    expect(out).toContain('HMDB content could not be retrieved from SXO RefDB; no HMDB profile was retrieved.')
     expect(out).toContain('page: https://hmdb.ca/metabolites/HMDB0003502')
-    expect(out).toContain(
-      'archive: https://web.archive.org/web/2id_/https://hmdb.ca/metabolites/HMDB0003502.xml',
-    )
-    expect(out).toContain(`Network detail: HTTP ${status} from the HMDB Wayback relay`)
+    expect(out).toContain('refdb: /sxo-refdb/hmdb/metabolites/HMDB0003502/xml')
+    expect(out).toContain(`Error detail: SXO RefDB HTTP ${status}`)
     expect(out).not.toContain('Chemical Formula:')
   })
 
@@ -777,8 +759,8 @@ describe('hmdb_lookup archived profiles', () => {
       vi.fn(async () => archiveResponse('unavailable', 403)),
     )
     let out = await hmdbLookupById('HMDB0003502')
-    expect(out).toContain('no HMDB data has been retrieved.')
-    expect(out).toContain('Network detail: HTTP 403 from the HMDB Wayback relay')
+    expect(out).toContain('no HMDB profile was retrieved.')
+    expect(out).toContain('Error detail: SXO RefDB HTTP 403')
     expect(out).toContain('page: https://hmdb.ca/metabolites/HMDB0003502')
     // A 200 answering with the SPA index.html (misrouted relay) degrades the same way.
     vi.stubGlobal(
@@ -786,12 +768,10 @@ describe('hmdb_lookup archived profiles', () => {
       vi.fn(async () => archiveResponse('<html><body>SPA</body></html>')),
     )
     out = await hmdbLookupById('HMDB0003502')
-    expect(out).toContain('no HMDB data has been retrieved.')
-    expect(out).toContain('not readable HMDB XML')
+    expect(out).toContain('no HMDB profile was retrieved.')
+    expect(out).toContain('Invalid HMDB XML')
     expect(out).toContain('page: https://hmdb.ca/metabolites/HMDB0003502')
-    expect(out).toContain(
-      'archive: https://web.archive.org/web/2id_/https://hmdb.ca/metabolites/HMDB0003502.xml',
-    )
+    expect(out).toContain('refdb: /sxo-refdb/hmdb/metabolites/HMDB0003502/xml')
   })
 
   it('isolates one invalid accession in a batch instead of failing the whole call', async () => {
@@ -803,7 +783,7 @@ describe('hmdb_lookup archived profiles', () => {
     try {
       const result = await ctx.tools.execute({
         callId: 'hmdb-mixed-batch',
-        name: 'hmdb_lookup',
+        name: 'sxo_hmdb_lookup',
         arguments: { ids: ['HMDB0003502', 'hmdb 123'] },
         signal: new AbortController().signal,
       })
@@ -815,41 +795,21 @@ describe('hmdb_lookup archived profiles', () => {
     }
   })
 
-  it('leaves budget-exhausted ids for the nextOffset footer instead of degrading them in place', async () => {
-    let fakeNow = 1_700_000_000_000
-    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => fakeNow)
+  it('continues input pagination without Wayback pacing or retry budget', async () => {
+    const fetcher = vi.fn(async () => archiveResponse(HMDB_XML))
+    vi.stubGlobal('fetch', fetcher)
+    const ctx = await makeKnowledgeContext()
     try {
-      const fetcher = vi.fn(async () => {
-        // After the first fetch returns, the 90s batch budget is spent.
-        fakeNow += 91_000
-        return archiveResponse(HMDB_XML)
+      const result = await ctx.tools.execute({
+        callId: 'hmdb-pagination', name: 'sxo_hmdb_lookup',
+        arguments: { ids: ['HMDB0003502', 'HMDB0000001'], limit: 1 },
+        signal: new AbortController().signal,
       })
-      vi.stubGlobal('fetch', fetcher)
-      const ctx = await makeKnowledgeContext()
-      try {
-        const result = await ctx.tools.execute({
-          callId: 'hmdb-time-budget',
-          name: 'hmdb_lookup',
-          arguments: { ids: ['HMDB0003502', 'HMDB0000001'], limit: 8 },
-          signal: new AbortController().signal,
-        })
-        expect(result.isError).toBe(false)
-        expect(result.content).toContain('Common Name: Example metabolite')
-        // The second id must NOT be rendered as done (degraded in place): it
-        // stays queryable via the footer so the model retries it with a fresh
-        // budget instead of skipping it forever.
-        expect(result.content).toContain(
-          '1 inputs not started: the batch time budget was exhausted',
-        )
-        expect(result.content).toContain('nextOffset=1')
-        expect(result.content).not.toContain('HMDB0000001 |')
-        expect(fetcher).toHaveBeenCalledTimes(1)
-      } finally {
-        await ctx.fiber.dispose()
-      }
-    } finally {
-      nowSpy.mockRestore()
-    }
+      expect(result.isError).toBe(false)
+      expect(result.content).toContain('Common Name: Example metabolite')
+      expect(result.content).toContain('1 more; nextOffset=1')
+      expect(fetcher).toHaveBeenCalledTimes(1)
+    } finally { await ctx.fiber.dispose() }
   })
 
   it('preserves caller cancellation instead of converting it to link-only success', async () => {
@@ -874,7 +834,7 @@ describe('hmdb_lookup archived profiles', () => {
 it('exposes only accession-based HMDB parameters and validates empty input', async () => {
   const ctx = await makeKnowledgeContext()
   try {
-    const tool = ctx.tools.list().find((item) => item.name === 'hmdb_lookup')!
+    const tool = ctx.tools.list().find((item) => item.name === 'sxo_hmdb_lookup')!
     expect(Object.keys(tool.parameters.properties)).toEqual(
       expect.arrayContaining(['ids', 'offset', 'limit']),
     )
@@ -892,7 +852,7 @@ it('exposes only accession-based HMDB parameters and validates empty input', asy
     }
     const result = await ctx.tools.execute({
       callId: 'hmdb-empty',
-      name: 'hmdb_lookup',
+      name: 'sxo_hmdb_lookup',
       arguments: {},
       signal: new AbortController().signal,
     })

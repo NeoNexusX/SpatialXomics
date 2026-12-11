@@ -241,6 +241,10 @@
         "outputUsed": "输出"
       },
       "retrySave": "重试保存",
+      "textScale": {
+        "increase": "放大字号",
+        "decrease": "缩小字号"
+      },
       "compactNow": "压缩上下文",
       "compactionFailed": "上下文压缩未完成 · {reason}",
       "compactionNoProgress": "此次压缩未缩减上下文",

@@ -101,7 +101,18 @@
   --radius: 0.5rem;
 
   /* 把 Tailwind 原生字号接到全局档位：text-sm → 75（正文），text-xs → 62（元信息）。
-     text-base 只有 Input 在小屏用，与正文同档。 */
+     text-base 只有 Input 在小屏用，与正文同档。
+
+     面板字号整体缩放：--agent-text-scale 由 FloatingAgent 写到 <html> 上
+     （弹层都 Teleport 到 body，写在面板元素上够不到它们），默认 1。
+     --kawaru-fs 只在 :root 声明的约束在这里按局部重挂接放宽——规则锁在 .agent-scope 内，
+     全站其他文字仍读 :root 原值；档位公式不变，面板内每一处仍然只缩放一次。 */
+  --kawaru-fs: calc(var(--kawaru-fs-base) * var(--agent-text-scale, 1));
+
+  /* 标题栏右簇按钮用的字号：text-xs 的大小，不随面板缩放。320px 宽的标题栏里，
+     按钮被放大后会把最右边的关闭按钮挤出面板。 */
+  --agent-fixed-q: calc(var(--kawaru-fs-base) * 0.625);
+
   --text-xs: calc(var(--kawaru-fs) * 0.625);
   --text-xs--line-height: 1.4;
   --text-sm: calc(var(--kawaru-fs) * 0.75);
