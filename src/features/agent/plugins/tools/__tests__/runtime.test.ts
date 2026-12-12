@@ -142,6 +142,28 @@ describe('ToolRuntime', () => {
     })
   })
 
+  it('appends a tool timeoutHint to the timeout error the model sees', async () => {
+    const ctx = await setup()
+    ctx.tools.register(
+      defineTool({
+        name: 'slow',
+        description: '',
+        parameters: {},
+        timeoutMs: 10,
+        timeoutHint: 'The load continues in the background; call again.',
+        execute: () => new Promise<never>(() => {}),
+      }),
+    )
+    const result = await ctx.tools.execute(call('slow', {}))
+    expect(result.error).toEqual({
+      message: 'tool call timed out after 10ms. The load continues in the background; call again.',
+      code: 'TOOL_TIMEOUT',
+    })
+    expect(result.content).toBe(
+      'Error: tool call timed out after 10ms. The load continues in the background; call again.',
+    )
+  })
+
   it('truncates a long result and keeps the full text for the archive', async () => {
     const ctx = await setup()
     ctx.tools.register(

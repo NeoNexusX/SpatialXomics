@@ -328,6 +328,14 @@ export function buildKmeansState():
   }
 }
 
+/**
+ * KMeans provider 是否已注册（页面带着分析上下文）。未注册 = 页面不对；已注册但没有
+ * 结果 = 本页还没跑过 KMeans——两者的引导语不同，别让用户去换页面。
+ */
+export function hasKmeansContext(): boolean {
+  return providers.kmeans != null
+}
+
 /** KMeans raster inputs for the optional transparent overlay attachment. */
 export function getKmeansOverlayData() {
   const p = providers.kmeans?.()

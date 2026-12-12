@@ -29,7 +29,9 @@ function bind(): void {
         if (next.sessionId !== snapshot.value.sessionId) visibleCount.value = MAX_UI_MESSAGES
         snapshot.value = next
       })
-      skillNames.value = ['annotation-review', 'msi-analysis'].filter((name) =>
+      // 快捷按钮暂只露出注释审查：msi-analysis 没认真调过。技能本身保留，模型仍可自行加载；
+      // 要恢复按钮把名字加回这个列表即可（文案与提示词都还在）。
+      skillNames.value = ['annotation-review'].filter((name) =>
         ctx.skills.catalog().some((skill) => skill.name === name),
       )
       await ctx.agent.ready()

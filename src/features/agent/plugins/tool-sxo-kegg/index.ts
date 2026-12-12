@@ -73,13 +73,20 @@ export function formatSxoEntry(entry: SxoEntry): string {
   return lines.join('\n')
 }
 
-async function batchEntries(ids: string[], collection: SxoCollection, signal: AbortSignal): Promise<string> {
+// page = 工具的 offset/limit（输入分页）。不传下去的话 schema 里声明的分页就是摆设：
+// limit=8 仍只出 5 条，模型按脚注带 offset 续取又会拿到同一批。
+async function batchEntries(
+  ids: string[],
+  collection: SxoCollection,
+  signal: AbortSignal,
+  page: { offset?: number; limit?: number } = {},
+): Promise<string> {
   if (!ids.length) throw new Error('Provide "ids"')
   const client = new SxoKeggClient(signal)
   const text = await renderBatch(ids, (id) => id, async (value) => {
     const entry = await client.entry(collection, value, true)
     return entry ? formatSxoEntry(entry) : `No ${collection} entry ${normalizeEntryId(value, collection)} exists in this SXO RefDB snapshot. This is a snapshot lookup miss, not biological absence.`
-  }, { ...EVIDENCE_BATCH_BUDGET, signal })
+  }, { ...page, ...EVIDENCE_BATCH_BUDGET, signal })
   return `${text}\n${await client.source()}`
 }
 
@@ -259,7 +266,7 @@ export function apply(ctx: Context) {
       name: tool, category: 'biology', timeoutMs: 60_000, maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       description: `DEFAULT ${collection} DETAIL SOURCE: use the SXO RefDB KEGG snapshot before live official KEGG. JSON-derived names, annotations and associations; each id is fetched individually (no official 10-id get batching). Supports prefix forms where appropriate. ${collection === 'compounds' ? 'Includes formula, exact/molecular mass, comments, pathway/reaction links and BRITE paths; no DBLINKS/HMDB cross-reference field is available.' : 'Includes names, definition, equation, remark, comment and linked compounds/pathways.'} Batch with ids (at most 25); a missing item does not discard other results. Fall back to the corresponding live official tool only on a snapshot miss/unavailability or when current official data is specifically required.`,
       parameters: { ids: { type: 'array', required: true, items: { type: 'string' }, maxItems: 25, description: '1–25 entry ids, fetched individually.' }, offset: { type: 'integer', description: 'Input start (default 0).' }, limit: { type: 'integer', description: 'Input page size (default 5, max 8).' } },
-      execute: (args, exec) => batchEntries(args.ids, collection, exec.signal),
+      execute: (args, exec) => batchEntries(args.ids, collection, exec.signal, args),
     }))
   }
 
@@ -269,7 +276,7 @@ export function apply(ctx: Context) {
     parameters: { ids: { type: 'array', required: true, items: { type: 'string' }, maxItems: 25, description: '1–25 reference map ids.' }, offset: { type: 'integer', description: 'Input start (default 0).' }, limit: { type: 'integer', description: 'Input page size (default 5, max 8).' }, withImage: { type: 'boolean', description: 'Attach one map PNG; requires exactly one id and no input pagination.' } },
     async execute(args, exec) {
       if (args.withImage && (args.ids.length !== 1 || args.offset !== undefined || args.limit !== undefined)) throw new Error('withImage requires exactly one id without offset/limit')
-      const text = await batchEntries(args.ids, 'pathways', exec.signal)
+      const text = await batchEntries(args.ids, 'pathways', exec.signal, args)
       if (!args.withImage) return text
       const map = normalizeEntryId(args.ids[0]!, 'pathways')
       const bytes = await new SxoKeggClient(exec.signal).pathwayImage(map)

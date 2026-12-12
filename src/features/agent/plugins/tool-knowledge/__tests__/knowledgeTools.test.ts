@@ -289,6 +289,25 @@ describe('pubchemLookupCompound', () => {
       await ctx.fiber.dispose()
     }
   })
+
+  it('tells the model when offset runs past the batch instead of returning an empty result', async () => {
+    const fetcher = vi.fn()
+    vi.stubGlobal('fetch', fetcher)
+    const ctx = await makeKnowledgeContext()
+    try {
+      const result = await ctx.tools.execute({
+        callId: 'pubchem-offset',
+        name: 'pubchem_compound_lookup',
+        arguments: { names: ['alpha', 'beta'], offset: 5 },
+        signal: new AbortController().signal,
+      })
+      expect(result.isError).toBe(false)
+      expect(result.content).toContain('offset 5 is out of range for the 2 inputs in this call')
+      expect(fetcher).not.toHaveBeenCalled()
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
 })
 
 /** Minimal PNG: signature + IHDR carrying width/height, padded past the header. */
