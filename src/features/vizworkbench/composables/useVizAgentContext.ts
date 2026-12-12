@@ -140,11 +140,15 @@ export function vizContextProviders(sources: VizContextSources): PageProviders {
           displayMin: display.displayMin,
           displayMax: display.displayMax,
         },
+        // display.imageInfo 的 nonZero/totalIon 算自当前显示的离子图（随选中离子变化），
+        // 不是数据集级覆盖率/总离子流；给助手的字段名要把这个作用域写明白。
         imageInfo: {
           pixels: present(imageInfo.pixels),
-          nonZero: present(imageInfo.nonZero),
-          totalIon: present(imageInfo.totalIon),
           pixelSize: meta.pixelSize || null,
+          displayedImage: {
+            nonZero: present(imageInfo.nonZero),
+            intensitySum: present(imageInfo.totalIon),
+          },
         },
       }
     },

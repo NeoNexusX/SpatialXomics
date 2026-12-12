@@ -48,6 +48,7 @@ import {
   getAnnotationPanelState,
   getAnnotationRows,
   hasAnnotationContext,
+  hasKmeansContext,
 } from '../../bridge/analysisContext'
 import {
   resolveRankWindow,
@@ -65,6 +66,11 @@ function renderPeaks(peaks: SpectrumPeak[]): string {
 /** guard：无数据时返回提示而不是抛错（模型可理解并告知用户） */
 function unavailable(what: string): string {
   return `${what} is not available in the current page context. Ask the user to open a result detail page and select an ion / enable annotations.`
+}
+
+/** guard：页面没问题、只是这一项还没算——引导用户去算，而不是换页面 */
+function notComputed(what: string, action: string): string {
+  return `${what} is unavailable because it has not been computed on this page yet. ${action}`
 }
 
 function jsonSafeValue(value: unknown): unknown {
@@ -473,7 +479,11 @@ export function apply(ctx: Context) {
                   sourceFile: null,
                   methods: [],
                   displayRange: null,
-                  imageInfo: { pixels: null, nonZero: null, totalIon: null, pixelSize: null },
+                  imageInfo: {
+                    pixels: null,
+                    pixelSize: null,
+                    displayedImage: { nonZero: null, intensitySum: null },
+                  },
                 }
               : null),
           kmeans: kmeans
@@ -567,7 +577,8 @@ export function apply(ctx: Context) {
    * get_dataset —— 右侧数据集信息面板整体（JSON）。
    *
    * 作用：zarr attrs（全键透传，后端新字段自动纳入）、采集元数据、源文件记录（剔除
-   * 技术/注册字段）、前处理方法、显示范围与图像统计。处理状态不在本工具（在
+   * 技术/注册字段）、前处理方法、显示范围与图像统计。图像统计属于页面当前显示的离子图
+   * （imageInfo.displayedImage），不是数据集级覆盖率。处理状态不在本工具（在
    * get_page.header）。datasetInfo provider 未注册（非 VizWorkbench 页面/测试桩）时
    * 回退 zarr 概览文本，两者皆无则返回 unavailable 引导语。
    *
@@ -581,8 +592,9 @@ export function apply(ctx: Context) {
       description:
         'Read the dataset info panel as JSON when the user asks about acquisition settings, source file, ' +
         'preprocessing or image statistics. Zarr attrs pass through as-is, so new backend fields appear ' +
-        'automatically; the source-file record omits technical/registration fields. Processing status is ' +
-        "NOT here — get it from get_page's header.",
+        'automatically; the source-file record omits technical/registration fields. imageInfo.displayedImage ' +
+        'describes the ion image currently shown on the page, not dataset-wide pixel coverage. Processing ' +
+        "status is NOT here — get it from get_page's header.",
       parameters: {},
       async execute() {
         const d = buildDatasetState()
@@ -878,6 +890,8 @@ export function apply(ctx: Context) {
    * 作用：k、簇颜色/像素数、选中簇、labels 是否可用、计算中状态、叠加可见性。附图
    * 为 KMeans 叠加 PNG：透明背景、未选中簇隐藏、最近邻放大（与导出按钮同一逻辑），
    * 带色图例（簇 id、像素数），图例只列可见簇（= 选中簇，与图像前景同一集合）。
+   * 没有结果时分两种引导：页面没注册分析上下文 → unavailable（去结果详情页）；
+   * 页面正常但本页没跑过 KMeans → notComputed（让用户启用 UMAP / KMeans 并运行）。
    *
    * 参数：
    * - withImage (boolean, 可选)：附带叠加图，默认 true
@@ -904,7 +918,14 @@ export function apply(ctx: Context) {
       timeoutMs: 60000,
       async execute(args) {
         const k = buildKmeansState()
-        if (!k) return unavailable('KMeans clustering')
+        if (!k) {
+          return hasKmeansContext()
+            ? notComputed(
+                'KMeans clustering',
+                'Ask the user to enable UMAP / KMeans and run KMeans clustering, then call this again.',
+              )
+            : unavailable('KMeans clustering')
+        }
         let images: import('../llm').ToolImage[] | undefined
         if (args.withImage !== false) {
           const data = getKmeansOverlayData()
@@ -1083,6 +1104,11 @@ export function apply(ctx: Context) {
    * （默认 true）每像素附一张全谱棒图 PNG（灰全谱 + 当前窗口峰高亮，>2000 峰按强度
    * 截断但保留高亮峰）。
    *
+   * 首次显式读取要先把像素谱（spectra 组、坐标、offsets）从存储拉下来，大数据集 +
+   * 慢网络下可超过一分钟：超时放到 180 s，超时后 chunk 下载仍在后台继续（不绑定工具
+   * 的中止信号），所以 timeoutHint 让模型原样再调一次（命中缓存即返回），而不是把该
+   * 像素记成读不到。
+   *
    * 参数：
    * - offset / limit (integer, 可选)：零基 rank 窗口，默认 0/10、limit cap 25
    * - withImage (boolean, 可选)：附全谱棒图，默认 true
@@ -1101,8 +1127,12 @@ export function apply(ctx: Context) {
         'pair in 1-based acquisition coordinates (explicit reads leave the page selection unchanged). Default ' +
         'window rank 1–10; offset reaches any rank. Each pixel returns its own JSON with window metadata. ' +
         'With withImage (default true) attaches one stick-spectrum PNG per pixel: full spectrum in gray with ' +
-        "the current window's peaks highlighted (plots cap at 2000 peaks but keep highlighted ones).",
-      timeoutMs: 60000,
+        "the current window's peaks highlighted (plots cap at 2000 peaks but keep highlighted ones). " +
+        'The first explicit read on a dataset loads pixel spectra from storage and can take over a minute.',
+      timeoutMs: 180_000,
+      timeoutHint:
+        'Pixel spectra are still loading from storage for this dataset and the load continues in the ' +
+        'background. Call get_pixel_spectrum again with the same arguments instead of treating the pixel as unreadable.',
       parameters: {
         offset: {
           type: 'integer',

@@ -70,6 +70,11 @@ export async function renderBatch<T>(
   let used = 0
   let next = offset
   let deadlineHit = false
+  // offset 越过本次输入的末尾（常见于换了输入数组却沿用上一页的 nextOffset）：明确告知，
+  // 空字符串会让模型以为工具出了问题。
+  if (paginateInputs && items.length > 0 && offset >= items.length) {
+    return `[offset ${Math.floor(options.offset ?? 0)} is out of range for the ${items.length} inputs in this call (valid: 0–${items.length - 1}); nothing was queried. offset counts into the array passed in this call; to continue an earlier page, repeat that earlier array with its nextOffset.]`
+  }
   for (let index = offset; index < Math.min(items.length, offset + limit); index++) {
     options.signal?.throwIfAborted()
     if (options.deadline != null && Date.now() > options.deadline && sections.length) {
