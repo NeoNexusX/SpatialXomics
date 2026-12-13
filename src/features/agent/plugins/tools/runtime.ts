@@ -212,7 +212,12 @@ export class ToolRuntime extends Service {
     } catch (error) {
       if (exec.signal.aborted) return toolError('tool call aborted', 'ABORTED')
       if (deadline.signal.aborted) {
-        return toolError(`tool call timed out after ${timeoutMs}ms`, 'TOOL_TIMEOUT')
+        return toolError(
+          def.timeoutHint
+            ? `tool call timed out after ${timeoutMs}ms. ${def.timeoutHint}`
+            : `tool call timed out after ${timeoutMs}ms`,
+          'TOOL_TIMEOUT',
+        )
       }
       return toolError(errorMessage(error), errorCode(error))
     } finally {

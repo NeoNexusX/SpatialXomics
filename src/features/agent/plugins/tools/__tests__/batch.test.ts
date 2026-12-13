@@ -59,4 +59,12 @@ describe('renderBatch（批量工具输出拼接）', () => {
     expect(second).not.toContain('result 13')
     expect(second).toContain('nextOffset=13')
   })
+
+  it('offset 越过输入末尾时给出明确提示，而不是空字符串', async () => {
+    const render = vi.fn((value: number) => `result ${value}`)
+    const out = await renderBatch([1, 2, 3], String, render, { offset: 3 })
+    expect(render).not.toHaveBeenCalled()
+    expect(out).toContain('offset 3 is out of range for the 3 inputs in this call')
+    expect(out).toContain('valid: 0–2')
+  })
 })

@@ -282,12 +282,15 @@ export interface DatasetInfo {
     displayMin: number
     displayMax: number
   } | null
-  /** 图像统计（'--' 占位转 null）+ 像素尺寸 */
+  /**
+   * 栅格尺寸、像素大小与当前显示离子图的统计（'--' 占位转 null）。
+   * displayedImage 随页面选中的离子变化（开启 TIC 归一化时是归一化后的和），不是数据集级的
+   * 像素覆盖率或总离子流——嵌一层就是为了不让模型把它读成后者。
+   */
   imageInfo: {
     pixels: string | null
-    nonZero: string | null
-    totalIon: string | null
     pixelSize: string | null
+    displayedImage: { nonZero: string | null; intensitySum: string | null }
   }
 }
 

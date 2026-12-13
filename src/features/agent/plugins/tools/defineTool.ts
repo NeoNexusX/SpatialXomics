@@ -56,6 +56,8 @@ export interface ToolDefinition {
   }
   /** 执行超时（ms），缺省 15000 */
   timeoutMs?: number
+  /** 超时错误后追加给模型的一句话（如「后台仍在加载，请再次调用」）；缺省不带 */
+  timeoutHint?: string
   /** 模型可见结果的字符上限，缺省 TOOL_RESULT_CHARS_DEFAULT */
   maxResultChars?: number
   execute(args: unknown, exec: ToolRunContext): Promise<unknown>
@@ -84,6 +86,11 @@ export interface DefineToolOptions<S extends ParameterSchemaSpec, V> {
   }
   /** 执行超时（ms），缺省 15000 */
   timeoutMs?: number
+  /**
+   * 超时错误后追加给模型的一句话。只给「超时 ≠ 读不到」的工具写：例如后台加载还在继续，
+   * 再次调用即可命中缓存。缺省不带。
+   */
+  timeoutHint?: string
   /**
    * 模型可见结果的字符上限，缺省 TOOL_RESULT_CHARS_DEFAULT。只给内容本身就该完整的工具调高
    * （如技能文档全文），被截断会让模型读不到后半段。
@@ -129,6 +136,7 @@ export function defineTool<const S extends ParameterSchemaSpec, V>(
         }
       : {}),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    ...(options.timeoutHint ? { timeoutHint: options.timeoutHint } : {}),
     ...(options.maxResultChars !== undefined ? { maxResultChars: options.maxResultChars } : {}),
     async execute(args, exec) {
       const violations = validateJsonSchemaValue(parameters, args, '')
