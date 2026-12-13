@@ -159,11 +159,24 @@ describe('vizContextProviders', () => {
       attrs: { name: 'kidney' },
       acquisition: { polarity: 'negative' },
       methods: ['tic'],
-      imageInfo: { pixels: null, nonZero: null, totalIon: null, pixelSize: null },
+      imageInfo: {
+        pixels: null,
+        pixelSize: null,
+        displayedImage: { nonZero: null, intensitySum: null },
+      },
     })
 
     const unnamed = sources({ meta: { datasetName: '', sourceFile: null } })
     expect(vizContextProviders(unnamed).datasetInfo()).toBeNull()
+  })
+
+  it('scopes imageInfo statistics to the displayed ion image, not to the dataset', () => {
+    metadataAttrsRef.value = { name: 'kidney' } as MetadataAttrs
+    expect(vizContextProviders(sources()).datasetInfo()?.imageInfo).toEqual({
+      pixels: '2 × 1',
+      pixelSize: '10 × 10 µm',
+      displayedImage: { nonZero: '100.0%', intensitySum: '3.00e+0' },
+    })
   })
 
   it('reports the page header', () => {

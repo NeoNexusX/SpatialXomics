@@ -103,6 +103,23 @@ function capturedTolerance(
   )
 }
 
+/**
+ * summaries 里一个目标的文本。显式 m/z 目标的标签就是 ion.label，不打印第二遍；
+ * 注释行目标的标签自带 rank（#1 Name [M+H]+ | #2 …），会和序号数字撞在一起（#1 #1 …），
+ * 用 ranks 点明后面的 #N 是注释面板的 rank，不是拼图序号。
+ */
+export function targetSummary(
+  panel: number,
+  label: string | undefined,
+  ion: { label: string; width: number; height: number },
+  stats: unknown,
+): string {
+  const rest = `; grid ${ion.width}×${ion.height}; stats ${JSON.stringify(stats)}`
+  return label && label !== ion.label
+    ? `#${panel} ranks ${label}\n${ion.label}${rest}`
+    : `#${panel} ${ion.label}${rest}`
+}
+
 async function renderIonTargets(
   targets: { mz: number; label?: string }[],
   tolerance: number | undefined,
@@ -117,9 +134,7 @@ async function renderIonTargets(
       const ion = await readIon(target.mz, tolerance, signal)
       const label = target.label ?? ion.label
       images.push({ ...ion, label, panel: index + 1 })
-      summaries.push(
-        `#${index + 1} ${label}\n${ion.label}; grid ${ion.width}×${ion.height}; stats ${JSON.stringify(buildIonImageStats(ion))}`,
-      )
+      summaries.push(targetSummary(index + 1, target.label, ion, buildIonImageStats(ion)))
     } catch (error) {
       signal.throwIfAborted()
       failures.push(`Image #${index + 1} (${target.mz}) unavailable: ${String(error)}`)

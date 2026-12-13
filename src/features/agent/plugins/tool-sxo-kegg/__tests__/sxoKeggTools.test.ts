@@ -89,6 +89,23 @@ describe('RefDB JSON client and tool registration', () => {
     } finally { await ctx.fiber.dispose() }
   })
 
+  it('applies the declared offset/limit to an id batch so the footer can be followed', async () => {
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(url)
+      return response(url.endsWith('/kegg') ? info : compound)
+    }))
+    const ctx = await makeContext()
+    try {
+      const ids = ['C00001', 'C00002', 'C00003', 'C00004', 'C00005', 'C00006', 'C00007']
+      const first = await ctx.tools.execute({ callId: 'ids-first', name: 'sxo_kegg_compound', arguments: { ids, limit: 4 }, signal: new AbortController().signal })
+      expect(first.content).toContain('[3 more; nextOffset=4; repeat the same query arrays with offset=4]')
+      const rest = await ctx.tools.execute({ callId: 'ids-rest', name: 'sxo_kegg_compound', arguments: { ids, limit: 4, offset: 4 }, signal: new AbortController().signal })
+      expect(rest.content).not.toContain('nextOffset')
+      expect(urls.filter((url) => /C\d{5}$/.test(url))).toHaveLength(7)
+    } finally { await ctx.fiber.dispose() }
+  })
+
   it('reports full pages as possible continuations, never an invented total', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => response(url.endsWith('/kegg') ? info : { entries: [{ id: 'C00031', name: 'Glucose' }], offset: 0, limit: 1 })))
     const page = await new SxoKeggClient().search('compounds', 'glucose', undefined, 0, 1)

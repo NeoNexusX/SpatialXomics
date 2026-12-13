@@ -410,7 +410,11 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
         },
         methods: ['baseline removal', 'peak picking (centroid)'],
         displayRange: { globalMin: 0, globalMax: 1620, displayMin: 0, displayMax: 900 },
-        imageInfo: { pixels: '3072', nonZero: '2901', totalIon: '1.2e6', pixelSize: '50 × 50 µm' },
+        imageInfo: {
+          pixels: '3072',
+          pixelSize: '50 × 50 µm',
+          displayedImage: { nonZero: '2901', intensitySum: '1.2e6' },
+        },
       }),
       selectedIon: () => {
         const mz = 744.5252
