@@ -24,11 +24,12 @@ export { loadIonMatrixByIndex, findClosestMzIndex } from '@/services/zarr/ionRea
 
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { getZarrUrl } from '@/services/zarr/api/zarrAccessApi'
-import { ZarrIncompatibleError, ZarrStore } from '@/services/zarr/zarrStore'
+import { MissingTicError, ZarrIncompatibleError, ZarrStore } from '@/services/zarr/zarrStore'
 import {
   // 共享状态收在 services 层（跨 feature API）：这里引入内部使用 + 转发导出
   store,
   setZarrStore,
+  setZarrSource,
   mzAxisRef,
   ionDims,
   dataModeRef,
@@ -155,9 +156,8 @@ async function loadTICImage(): Promise<void> {
   ticError.value = null
 
   try {
-    // Fast path: use pre-computed stats/tic if available.
-    // Fallback: compute TIC by summing all intensity chunks.
-    const matrix = (await requestStore.loadTIC()) ?? (await requestStore.computeTICImage())
+    // 只用 zarr 预存的 stats/tic：缺失时直接报错，不再扫描全部 intensity 自己算
+    const matrix = await requestStore.loadTIC()
     if (store !== requestStore) return
     ticMatrix.value = matrix
     ticLoading.value = false
@@ -165,7 +165,12 @@ async function loadTICImage(): Promise<void> {
     if (store !== requestStore) return
     console.error('[useZarrIonImage] loadTICImage failed:', e)
     ticLoading.value = false
-    ticError.value = e instanceof Error ? e.message : String(e)
+    ticError.value =
+      e instanceof MissingTicError
+        ? t('vizworkbench.ionImage.noTic')
+        : e instanceof Error
+          ? e.message
+          : String(e)
   }
 }
 
@@ -316,16 +321,11 @@ export function useZarrIonImage() {
       let promise = pending && pending.store === requestStore ? pending.promise : null
       if (!promise) {
         // 归一化因子只来自 zarr 预存的 stats/tic 矩阵（一个小数组请求），
-        // 不在前端扫描 intensity；旧数据没有 stats/tic 时直接报错。
+        // 不在前端扫描 intensity；旧数据没有 stats/tic 时 loadTIC 直接报错。
         // TIC：x / TIC[p]。
         // （RMS 归一化暂未提供：真·RMS（√(ΣI²/N)）无法从 ΣI 还原，
         //  等后端存了逐像素 RMS/平方和矩阵再加。）
-        const computeFactors = async () => {
-          const tic = await requestStore.loadTIC()
-          if (!tic) throw new Error('This dataset has no pre-computed TIC (stats/tic)')
-          return tic
-        }
-        promise = computeFactors()
+        promise = requestStore.loadTIC()
         const trackedPromise = promise.finally(() => {
           if (normalizationPending.get(mode)?.promise === trackedPromise) {
             normalizationPending.delete(mode)
@@ -344,7 +344,7 @@ export function useZarrIonImage() {
       if (store !== requestStore) return
       // 「旧数据没有预计算 TIC」是用户可懂的原因，单独说明；其余统一一句话
       normalizationError.value =
-        e instanceof Error && e.message.includes('no pre-computed TIC')
+        e instanceof MissingTicError
           ? t('vizworkbench.ionImage.noTic')
           : t('vizworkbench.ionImage.loadFailed')
       if (requestId !== normalizationRequestId) return
@@ -421,21 +421,19 @@ export function useZarrIonImage() {
     }
 
     try {
-      // 离子图 / m/z chunk 缓存取 ZARR_STORE；spectra 的缓存/并发走运行时 config.json
-      // 的 zarr 块（缺省 20 个 chunk ≈ 20MB / 16 并发）
+      // 并发上限、chunk 缓存容量、扫描窗口取运行时 config.json 的 zarr 块
+      // （缺省 128 并发 / 128 MB / 16）
       const zarrCfg = getConfig().zarr
-      const s = new ZarrStore(await getZarrUrl(runId), {
-        intensityChunkCacheSize: ZARR_STORE.intensityChunkCacheSize,
-        mzChunkCacheSize: ZARR_STORE.mzChunkCacheSize,
-        spectraChunkCacheSize: zarrCfg?.spectraChunkCacheSize,
-        spectraConcurrency: zarrCfg?.spectraConcurrency,
-      })
+      const zarrUrl = await getZarrUrl(runId)
       // 如果 await getZarrUrl 期间发生了 dispose/重新 init，直接放弃本次加载
-      if (!isCurrent()) {
-        s.dispose()
-        return
-      }
+      if (!isCurrent()) return
+      const s = new ZarrStore(zarrUrl, {
+        maxConcurrency: zarrCfg?.maxConcurrency,
+        chunkCacheMB: zarrCfg?.chunkCacheMB,
+        scanWindow: zarrCfg?.scanWindow,
+      })
       setZarrStore(s)
+      setZarrSource({ runId, url: zarrUrl })
       await s.init()
       // 如果 await 期间发生了 disposeZarrState()（用户离开页面）或重新 init()，放弃本次加载
       if (abortIfStale(s)) return

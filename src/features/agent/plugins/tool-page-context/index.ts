@@ -1175,15 +1175,8 @@ export function apply(ctx: Context) {
           if (args.x != null || args.y != null) {
             if (args.x == null || args.y == null || indices.length)
               throw new Error('Provide an x/y pair or pixel indices')
-            const coordinates = await requestStore.loadCoordinates()
+            const index = await requestStore.findPixelByXY(args.x, args.y)
             exec.signal.throwIfAborted()
-            let index = -1
-            for (let i = 0; i < coordinates.length; i += 3) {
-              if (coordinates[i] === args.x && coordinates[i + 1] === args.y) {
-                index = i / 3
-                break
-              }
-            }
             if (index < 0) throw new Error(`No acquired pixel at (${args.x}, ${args.y})`)
             indices = [index]
           }

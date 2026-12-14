@@ -17,7 +17,7 @@
     },
     "ionImage": {
       "title": "Image View",
-      "computingTic": "Computing TIC image, please wait a moment...",
+      "loadingTic": "Loading TIC image...",
       "loadingResult": "Loading result…",
       "loading": "Loading ion image, please wait a moment...",
       "noResult": "No result selected",
@@ -177,6 +177,9 @@
       "noAnnotationRun": "Run annotation first, then export annotated results",
       "noAnnotatedEnriched": "None of these differing ions are annotated",
       "scanning": "Scanning...",
+      "largeDownload": "This comparison needs to download about {size}. Continue?",
+      "continueDownload": "Continue",
+      "downloadSize": "≈ {size}",
       "compare": "Compare",
       "results": "Comparison results",
       "ionCount": "{count} ions",

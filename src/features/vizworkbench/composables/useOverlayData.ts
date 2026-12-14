@@ -1,5 +1,6 @@
 import { computed, reactive, ref, shallowRef, watch, onBeforeUnmount, type Ref } from 'vue'
 import { getZarrUrl } from '@/services/zarr/api/zarrAccessApi'
+import { currentZarrUrl } from '@/services/zarr/zarrSharedState'
 import { createClustering } from '@/services/clustering/api/clusteringApi'
 import type { ClusteringTaskResponse, UmapEmbedding } from '@/services/clustering/types/clustering'
 import { ClusteringZarrStore } from '@/services/clustering/clusteringZarrStore'
@@ -104,7 +105,8 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
   const umapAlpha = ref(255)
   const kmeansAlpha = ref(255)
 
-  let store: ClusteringZarrStore | null = null
+  let disposed = false
+  const loadingStores = new Set<ClusteringZarrStore>()
   let umapRgb: Uint8Array | null = null
   let umapEmbedding: UmapEmbedding | null = null
   let kmeansRequest = 0
@@ -204,8 +206,8 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
   /** Drop the cached zarr store + rasters and mark the data not-ready. */
   function clearCache() {
     stopPolling()
-    store?.dispose()
-    store = null
+    for (const store of loadingStores) store.dispose()
+    loadingStores.clear()
     umapRgb = null
     umapEmbedding = null
     kmeansResult.value = null
@@ -225,17 +227,29 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
    * the data is ready afterwards.
    */
   async function loadClusteringData(loadOpts: { silent?: boolean } = {}): Promise<boolean> {
+    if (disposed) return false
     // Cache hit: umap raster + dims.
     if (umapRgb && dims) return true
     overlayLoading.value = true
     if (!loadOpts.silent) overlayError.value = null
     try {
       // The UMAP group (analysis/umap) is embedded in the run's own zarr -
-      // same zarr_url as the algorithm data, no zarr_type parameter.
-      const s = new ClusteringZarrStore(await getZarrUrl(runId))
-      await s.init()
-      const umap = await s.loadUmap()
-      store = s
+      // same zarr_url as the algorithm data (reused when the ion-image session
+      // already fetched it), no zarr_type parameter.
+      const url = currentZarrUrl(runId) ?? (await getZarrUrl(runId))
+      if (disposed) return false
+      const s = new ClusteringZarrStore(url)
+      loadingStores.add(s)
+      let umap: Awaited<ReturnType<ClusteringZarrStore['loadUmap']>>
+      try {
+        await s.init()
+        if (disposed) return false
+        umap = await s.loadUmap()
+      } finally {
+        // The raster and embedding remain usable after releasing the shared reader.
+        if (loadingStores.delete(s)) s.dispose()
+      }
+      if (disposed) return false
       umapRgb = umap.image.data
       umapEmbedding = umap.embedding
       dims = { height: umap.image.height, width: umap.image.width }
@@ -246,6 +260,7 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
       preloadKmeans()
       return true
     } catch (e) {
+      if (disposed) return false
       if (!loadOpts.silent) {
         console.error('[useOverlayData] failed to load clustering data:', e)
         overlayError.value = e instanceof Error ? e.message : String(e)
@@ -258,7 +273,7 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
       // decode) must not throw away rasters that already loaded fine.
       return false
     } finally {
-      overlayLoading.value = false
+      overlayLoading.value = loadingStores.size > 0
     }
   }
 
@@ -269,6 +284,7 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
    * starts the 5s status polling.
    */
   async function applyTaskStatus(task: ClusteringTaskResponse) {
+    if (disposed) return
     const s = (task.clustering_status || '').toLowerCase()
     if (s === 'completed') {
       stopPolling()
@@ -545,6 +561,7 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
 
   // Release the clustering zarr store + cached rasters on unmount.
   onBeforeUnmount(() => {
+    disposed = true
     clearCache()
     overlayData.value = null
   })

@@ -240,16 +240,17 @@ interface FabConfig {
  */
 interface ZarrConfig {
   /**
-   * spectra 组 chunk 缓存上限（LRU，按 chunk 个数计，1 chunk ≈ 1MB，20 ≈ 20MB）。
-   * 只管本次会话内的复用（像素谱、调整区域后重新比较时重叠部分直接命中）；
-   * zarr 走 CDN 固定 URL，超出这里的 chunk 再次读取时通常由浏览器 HTTP 缓存命中。
+   * 整页 zarr 请求的并发上限（所有读取共用一个队列）。默认 128，与 CDN 每条
+   * HTTP/2 连接允许的流数一致；Chrome 单页约 1350 个挂起请求就会直接拒绝。
    */
-  spectraChunkCacheSize?: number
+  maxConcurrency?: number
   /**
-   * spectra 组并发下载窗口（同时在下载/解码的 chunk 数上限）。
-   * 1MB chunk 下 ~8 个即可打满常见带宽，16 含裕量；≥1Gbps 链路可到 24-32。
+   * 解码后 chunk 缓存的容量（MB，按字节淘汰）。只管本次打开页面内的复用
+   * （像素谱、离子图）；zarr 走 CDN 固定 URL，淘汰后再读通常由浏览器 HTTP 缓存命中。
    */
-  spectraConcurrency?: number
+  chunkCacheMB?: number
+  /** 区域比较扫描时同时预取的 chunk 数（下载与处理流水线的窗口） */
+  scanWindow?: number
 }
 
 /**
@@ -290,7 +291,7 @@ export interface AppConfig {
       backoff?: { initialDelayMs?: number; maxDelayMs?: number; jitterRatio?: number }
     }
   }
-  /** 云端 zarr 读取调优参数；缺省时用内置默认（20 个 chunk ≈ 20MB 缓存 / 16 并发） */
+  /** 云端 zarr 读取调优参数；缺省时用内置默认（128 并发 / 128 MB 缓存 / 扫描窗口 16） */
   zarr?: ZarrConfig
   /** OSS 直连域名等；缺省时回退内置默认（测试环境 bucket） */
   oss?: OssConfig
@@ -335,11 +336,10 @@ export async function loadConfig(): Promise<AppConfig> {
   }
   _config = (await res.json()) as AppConfig
   _config.zarr ??= {}
-  if (!Number.isInteger(_config.zarr.spectraChunkCacheSize) || _config.zarr.spectraChunkCacheSize! < 1) {
-    _config.zarr.spectraChunkCacheSize = 20
-  }
-  if (!Number.isInteger(_config.zarr.spectraConcurrency) || _config.zarr.spectraConcurrency! < 1) {
-    _config.zarr.spectraConcurrency = 16
+  const zarrDefaults = { maxConcurrency: 128, chunkCacheMB: 128, scanWindow: 16 } as const
+  for (const key of Object.keys(zarrDefaults) as (keyof typeof zarrDefaults)[]) {
+    const value = _config.zarr[key]
+    if (!Number.isInteger(value) || value! < 1) _config.zarr[key] = zarrDefaults[key]
   }
   _config.oss ??= {}
   // 缺省回退测试环境域名（测试服 bucket 已迁到香港 region），保证未配置 oss 块的旧配置行为不变

@@ -43,7 +43,7 @@ const imageTitle = computed(() => t('vizworkbench.ionImage.title'))
 
 /** 图像加载占位提示 */
 const processedPlaceholder = computed(() => {
-  if (props.zarr.dataMode === 'processed') return t('vizworkbench.ionImage.computingTic')
+  if (props.zarr.dataMode === 'processed') return t('vizworkbench.ionImage.loadingTic')
   if (props.zarr.dataMode === null) return t('vizworkbench.ionImage.loadingResult')
   return t('vizworkbench.ionImage.loading')
 })

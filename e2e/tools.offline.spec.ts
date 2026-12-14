@@ -309,6 +309,8 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
         }
         return coords
       },
+      findPixelByXY: async (x: number, y: number) =>
+        x >= 1 && x <= width && y >= 1 && y <= height ? (y - 1) * width + (x - 1) : -1,
     } as never)
     zarr.dataModeRef.value = 'continuous'
     zarr.ionDims.value = { width, height }

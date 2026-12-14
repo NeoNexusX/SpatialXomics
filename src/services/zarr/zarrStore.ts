@@ -13,7 +13,9 @@
  * Layout:
  *   <root>/zarr.json            — root attributes (format, spatial_shape, etc.)
  *   <root>/metadata/zarr.json   — semantic metadata
- *   <root>/axes/coordinates     — (n_pixels, 3) uint32, pixel coordinates
+ *   <root>/axes/coordinates     — (n_pixels, 3) uint32, pixel coordinates; row p of
+ *                                 spectra/ belongs to coordinates[p], but row order
+ *                                 says nothing about position in the image
  *   <root>/axes/mz              — shared m/z axis (continuous only)
  *   <root>/ion_image/zarr.json  — row_axis=ion + encoding=continuous
  *   <root>/spectra/zarr.json    — row_axis=pixel + encoding
@@ -23,32 +25,29 @@
  *   <root>/stats/mean_spectrum/ — optional, pre-computed mean spectrum
  *   <root>/stats/tic/           — optional, pre-computed TIC (both modes)
  *
- * The byte source is the run's zarr root URL (getZarrUrl, from
- * GET /processes/{run_id}/zarr), read over plain HTTP GET by zarrHttpClient.
- *
- * Chunk caching: intensity / m/z / spectra chunks each use their own LRU
- * cache (default 20 chunks each). In-flight request deduplication prevents
- * redundant requests for the same chunk.
- *
- * Supported codecs: gzip / zlib / deflate (native DecompressionStream),
- * zstd (via zstddec).
+ * All reads go through the run's shared ZarrReader (zarrita parses and decodes;
+ * requests share one page-wide queue; decoded chunks share one byte-budgeted
+ * cache). Offsets are read per chunk on demand and kept; see rowGroup.ts for
+ * row reads and regionStats.ts for region comparison.
  */
 
-import { LruCache } from '@/shared/utils/lruCache'
-import { createZarrHttpClient, ZarrFetchError } from './zarrHttpClient'
-import type { ZarrObjectSource } from './zarrHttpClient'
-import type {
-  DataMode,
-  RootAttrs,
-  DataAttrs,
-  MetadataAttrs,
-  PixelSpectrum,
-} from './types/zarr'
-import type { ZarrV3ArrayMetadata, ZarrV3GroupMetadata } from './types/zarrV3'
-import { assertV3Array, computeNDChunkKey } from './zarrMetadata'
-import { decodePayload } from './zarrDecode'
-import { normalizeDtype, bytesPerElement, makeTypedArray } from './zarrDtype'
-import { readFullArray } from './zarrReader'
+import { setZarrConcurrency } from './zarrFetch'
+import {
+  acquireZarrReader,
+  releaseZarrReader,
+  type NumericData,
+  type ZarrArray,
+  type ZarrGroup,
+  type ZarrReader,
+} from './zarrReader'
+import { RowGroup, toFloat32, toFloat64 } from './rowGroup'
+import {
+  computeRegionStats,
+  RegionStatsUnavailableError,
+  type RegionStats,
+  type RegionStatsOptions,
+} from './regionStats'
+import type { DataMode, RootAttrs, DataAttrs, MetadataAttrs, PixelSpectrum } from './types/zarr'
 
 // ---------- errors ----------
 
@@ -64,13 +63,48 @@ export class ZarrIncompatibleError extends Error {
   }
 }
 
-// ---------- main store ----------
+/** 没有预计算的 TIC（stats/tic 缺失，或长度与像素数对不上）。前端不再自行计算 TIC */
+export class MissingTicError extends Error {
+  readonly reason: 'missing' | 'length'
 
-/** 同时请求的 chunk 数：浏览器对同一 origin 的并发连接上限 */
-const CHUNK_BATCH_SIZE = 6
+  constructor(reason: 'missing' | 'length', message: string) {
+    super(message)
+    this.name = 'MissingTicError'
+    this.reason = reason
+  }
+}
+
+export {
+  RegionStatsUnavailableError,
+  RegionScanDeclinedError,
+  type ScanEstimate,
+} from './regionStats'
+
+// ---------- options / results ----------
+
+export interface ZarrStoreOptions {
+  /** 解码后 chunk 缓存的容量（MB），config.json 的 zarr.chunkCacheMB */
+  chunkCacheMB?: number
+  /** 整页请求的并发上限，config.json 的 zarr.maxConcurrency */
+  maxConcurrency?: number
+  /** 区域扫描同时预取的 chunk 数，config.json 的 zarr.scanWindow */
+  scanWindow?: number
+}
+
+export interface RegionComparisonOptions extends Omit<RegionStatsOptions, 'binning' | 'window'> {
+  /** processed 的 m/z 箱宽（Da）；continuous 按共享 m/z 轴的位置分箱，不用它 */
+  binWidth: number
+}
+
+export interface RegionComparisonData extends RegionStats {
+  /** 每个区域的像素（行）数 */
+  pixelCount: number[]
+}
+
+// ---------- helpers ----------
 
 /**
- * 只读一次的小数组：并发调用共用一个请求，失败后下次重试；
+ * 只读一次的数据：并发调用共用一次读取，失败后下次重读；
  * store 释放后，还在路上的结果不再留下。
  */
 class LoadOnce<T> {
@@ -101,36 +135,15 @@ class LoadOnce<T> {
 }
 
 /**
- * Fail fast on metadata we cannot decode: shape must be a non-empty list of
- * positive integers, chunk_shape must match its rank, and data_type must be
- * in the makeTypedArray whitelist (bytesPerElement throws otherwise). Without
- * this, a typo'd dtype surfaced far later as an empty typed array and a
- * transparent image with no error.
- */
-function assertSupportedDtype(meta: ZarrV3ArrayMetadata, label: string): void {
-  const shape = meta.shape
-  const chunkShape = meta.chunk_grid?.configuration?.chunk_shape
-  if (!Array.isArray(shape) || !shape.length || shape.some((s) => !Number.isInteger(s) || s < 0)) {
-    throw new Error(`[ZarrStore] ${label}: invalid shape ${JSON.stringify(shape)}`)
-  }
-  if (!Array.isArray(chunkShape) || chunkShape.length !== shape.length) {
-    throw new Error(
-      `[ZarrStore] ${label}: chunk_shape rank mismatch (shape ${shape.length}D vs chunk_shape ${JSON.stringify(chunkShape)})`,
-    )
-  }
-  bytesPerElement(meta.data_type) // throws on an unknown dtype
-}
-
-/**
  * Validate a data group's row_axis + encoding. A group that exists without
  * them is a hard error, and so is an unknown value — a writer bug (e.g.
  * encoding: "raw") used to slip through a truthiness check and make every
  * `_dataMode === 'continuous'/'processed'` test silently false, leaving a
  * blank result page with no error.
  */
-function dataGroupAttrs(path: string, meta: ZarrV3GroupMetadata): DataAttrs {
-  const rowAxis = meta.attributes?.row_axis
-  const encoding = meta.attributes?.encoding
+function dataGroupAttrs(path: string, group: ZarrGroup): DataAttrs {
+  const rowAxis = group.attrs?.row_axis
+  const encoding = group.attrs?.encoding
   if (!rowAxis || !encoding) {
     throw new Error(
       `[ZarrStore] ${path}/zarr.json missing required attributes (row_axis, encoding)`,
@@ -149,9 +162,9 @@ function dataGroupAttrs(path: string, meta: ZarrV3GroupMetadata): DataAttrs {
   return { row_axis: rowAxis, encoding }
 }
 
-/** 一个组 zarr.json 的读取结果：组不存在时 meta 为 null；读取出错时带上 error */
+/** 一个组 zarr.json 的读取结果：组不存在时 group 为 null；读取出错时带上 error */
 interface GroupRead {
-  meta: ZarrV3GroupMetadata | null
+  group: ZarrGroup | null
   error?: unknown
 }
 
@@ -171,101 +184,57 @@ function required<T>(read: Promise<T>): Promise<T | Error> {
   )
 }
 
+function asUint32(data: NumericData): Uint32Array {
+  return data instanceof Uint32Array ? data : Uint32Array.from(data as ArrayLike<number>)
+}
+
+// ---------- main store ----------
+
 export class ZarrStore {
-  private readonly zarrUrl: string
-  private readonly source: ZarrObjectSource
-  /** Main data group: ion_image/ when present (continuous only), else spectra/. */
-  private dataPath: 'ion_image' | 'spectra' = 'ion_image'
+  private readonly reader: ZarrReader
+  private readonly scanWindow: number
   private _disposed = false
 
-  // Mode detection
   private _dataMode: DataMode | null = null
   private _rowAxis: 'pixel' | 'ion' | null = null
-
-  // Root attributes
   private _spatialShape: [number, number] | null = null
-  private coordinateBase: number = 1
-
-  // Array metadata (zarr.json for each array)
-  private intensityMeta: ZarrV3ArrayMetadata | null = null
-  private offsetsMeta: ZarrV3ArrayMetadata | null = null
-  private dataMzMeta: ZarrV3ArrayMetadata | null = null
-  private axesMzMeta: ZarrV3ArrayMetadata | null = null
-  private coordinatesMeta: ZarrV3ArrayMetadata | null = null
-  private meanSpectrumMeta: ZarrV3ArrayMetadata | null = null
-  private ticMeta: ZarrV3ArrayMetadata | null = null
-  // spectra 组（像素主序 + continuous 编码；processed 的 spectra 是主数据组，这里保持 null）
-  private spectraIntensityMeta: ZarrV3ArrayMetadata | null = null
-  private spectraOffsetsMeta: ZarrV3ArrayMetadata | null = null
-
-  // Fully loaded small arrays (cached after first load)
-  private coordinates = new LoadOnce<Uint32Array>(() => this._disposed)
-  private acquiredRaster = new LoadOnce<Uint8Array>(() => this._disposed)
-  private mzAxis: Float64Array | null = null
-  private offsets = new LoadOnce<number[]>(() => this._disposed)
-  private spectraOffsets = new LoadOnce<number[]>(() => this._disposed)
-  private meanSpectrum: Float32Array | null = null
-
-  // Metadata attrs
+  private coordinateBase = 1
   private _metadataAttrs: MetadataAttrs | null = null
 
-  // Chunk caches for large 1D arrays
-  private intensityChunkCache: LruCache<number, Float32Array>
-  private mzChunkCache: LruCache<number, Float64Array>
-  // spectra 的 chunk 缓存必须独立——它的 chunk 边界与 ion_image 不同，
-  // 共用会污染（同一 chunkIndex 指向完全不同的数据）。
-  private spectraChunkCache: LruCache<number, Float32Array>
-  private inFlightIntensity = new Map<number, Promise<Float32Array>>()
-  private inFlightMz = new Map<number, Promise<Float64Array>>()
-  private inFlightSpectra = new Map<number, Promise<Float32Array>>()
-  /** spectra 并发下载窗口（同时在下载/解码的 chunk 上限），config.json 的 zarr.spectraConcurrency */
-  private spectraConcurrency: number
+  /** 主数据组：continuous 为 ion_image（离子主序），processed 为 spectra */
+  private main: RowGroup | null = null
+  /** 像素主序的谱：processed 就是主数据组；continuous 为 spectra 组（可能没有） */
+  private pixelRows: RowGroup | null = null
+  private coordinatesArray: ZarrArray | null = null
+  private axesMzArray: ZarrArray | null = null
+  private ticArray: ZarrArray | null = null
+  private meanSpectrumArray: ZarrArray | null = null
 
-  // Derived
-  private totalIntensityPoints: number = 0
-  private totalMzPoints: number = 0
+  private coordinates = new LoadOnce<Uint32Array>(() => this._disposed)
+  private pixelIndex = new LoadOnce<{ table: Int32Array; acquired: Uint8Array }>(
+    () => this._disposed,
+  )
+  private mzAxis = new LoadOnce<Float64Array>(() => this._disposed)
+  private meanSpectrum = new LoadOnce<Float32Array>(() => this._disposed)
 
-  constructor(
-    zarrUrl: string,
-    options: {
-      intensityChunkCacheSize?: number
-      mzChunkCacheSize?: number
-      spectraChunkCacheSize?: number
-      spectraConcurrency?: number
-    } = {},
-  ) {
-    this.zarrUrl = zarrUrl
-    this.source = createZarrHttpClient(zarrUrl)
-    this.intensityChunkCache = new LruCache<number, Float32Array>(
-      options.intensityChunkCacheSize ?? 20,
-    )
-    this.mzChunkCache = new LruCache<number, Float64Array>(options.mzChunkCacheSize ?? 20)
-    // spectra 缓存独立（chunk 边界与 ion_image 不同），1 chunk ≈ 1MB；
-    // 20 个 ≈ 20MB 内存上限。缓存大小与并发均可经 config.json 的 zarr 块配置。
-    // 内存 LRU 只管本次会话内的复用；跨会话的复用交给浏览器 HTTP 缓存（CDN 固定 URL）。
-    this.spectraChunkCache = new LruCache<number, Float32Array>(options.spectraChunkCacheSize ?? 20)
-    this.spectraConcurrency = Math.max(1, Math.floor(options.spectraConcurrency ?? 16))
+  constructor(zarrUrl: string, options: ZarrStoreOptions = {}) {
+    if (options.maxConcurrency) setZarrConcurrency(options.maxConcurrency)
+    this.reader = acquireZarrReader(zarrUrl, {
+      chunkCacheBytes: (options.chunkCacheMB ?? 128) * 1024 * 1024,
+    })
+    this.scanWindow = Math.max(1, Math.floor(options.scanWindow ?? 16))
   }
 
-  /**
-   * Release all cached data and mark the store as disposed.
-   * After calling this, the store should not be used again.
-   */
+  /** 释放缓存、取消请求；之后不能再用 */
   dispose(): void {
+    if (this._disposed) return
     this._disposed = true
-    this.intensityChunkCache.clear()
-    this.mzChunkCache.clear()
-    this.spectraChunkCache.clear()
-    this.inFlightIntensity.clear()
-    this.inFlightMz.clear()
-    this.inFlightSpectra.clear()
     this.coordinates.clear()
-    this.acquiredRaster.clear()
-    this.mzAxis = null
-    this.offsets.clear()
-    this.spectraOffsets.clear()
-    this.meanSpectrum = null
+    this.pixelIndex.clear()
+    this.mzAxis.clear()
+    this.meanSpectrum.clear()
     this._metadataAttrs = null
+    releaseZarrReader(this.reader)
   }
 
   // ========== public accessors ==========
@@ -289,33 +258,39 @@ export class ZarrStore {
     return this._metadataAttrs
   }
 
+  /** 是否预存了 stats/tic */
+  get hasTIC(): boolean {
+    return !!this.ticArray
+  }
+
+  /** continuous 数据是否带像素主序的 spectra 组（像素谱、区域比较要用） */
+  get hasSpectra(): boolean {
+    return this._dataMode === 'continuous' && !!this.pixelRows
+  }
+
   // ========== lifecycle ==========
 
   /**
-   * 初始化：读取根属性与数据组属性，判定数据模式（continuous / processed）和
-   * 行轴（pixel / ion），再并发读取各数组的元数据。
+   * 初始化：读根属性与数据组属性，判定数据模式（continuous / processed）和行轴，
+   * 再并发读各数组的元数据。
    *
    * 请求按依赖分三轮：根 zarr.json 与 spectra/zarr.json → ion_image/zarr.json
    * （仅 continuous）→ 全部数组元数据。CDN 不缓存 404、每个 404 都要回源，所以
    * 只请求按格式应当存在的对象：processed 不读 ion_image/ 和 stats/mean_spectrum。
    */
   async init(): Promise<void> {
-    // 1) 根 zarr.json 与 spectra/zarr.json 互不依赖，并发读取。spectra 读取出错先记下，
+    // 1) 根组与 spectra 组互不依赖，并发读取。spectra 读取出错先记下，
     //    是否致命要等主数据组确定后再看（见 resolveDataGroups）
-    const [rootZarrJson, spectraGroup] = await Promise.all([
-      this.readJson<ZarrV3GroupMetadata>('zarr.json'),
-      this.readGroup('spectra').then(
-        (meta): GroupRead => ({ meta }),
-        (error: unknown): GroupRead => ({ meta: null, error }),
+    const [rootGroup, spectraGroup] = await Promise.all([
+      this.reader.group(''),
+      this.reader.group('spectra').then(
+        (group): GroupRead => ({ group }),
+        (error: unknown): GroupRead => ({ group: null, error }),
       ),
     ])
-    if (rootZarrJson.zarr_format !== 3 || rootZarrJson.node_type !== 'group') {
-      throw new Error(
-        `[ZarrStore] unsupported root zarr format/node_type: ${rootZarrJson.zarr_format}/${rootZarrJson.node_type}`,
-      )
-    }
+    if (!rootGroup) throw new Error('[ZarrStore] root zarr.json not found')
 
-    const rootAttrs = rootZarrJson.attributes as unknown as RootAttrs | undefined
+    const rootAttrs = rootGroup.attrs as unknown as RootAttrs | undefined
     if (!rootAttrs?.format || !rootAttrs?.spatial_shape) {
       throw new Error(
         '[ZarrStore] root zarr.json missing required attributes (format, spatial_shape)',
@@ -327,95 +302,120 @@ export class ZarrStore {
 
     // 2) 主数据组 → 数据模式与行轴
     const { path, attrs, pixelSpectra } = await this.resolveDataGroups(spectraGroup)
-    this.dataPath = path
     this._rowAxis = attrs.row_axis
     this._dataMode = attrs.encoding
     const continuous = this._dataMode === 'continuous'
+    const mzPath = continuous ? 'axes/mz' : `${path}/mz`
 
-    // 3) 各数组的 zarr.json 互不依赖，全部并发拉取。主数据组的数组和模式对应的
-    //    m/z 数组缺失属致命错误；metadata、stats 和像素主序的 spectra 组为非致命，
-    //    缺失时对应功能不可用，用到时再报错
+    // 3) 各数组的元数据互不依赖，全部并发读取。主数据组的数组和模式对应的 m/z 数组
+    //    缺失属致命错误；metadata、stats 和像素主序的 spectra 组非致命，缺失时对应
+    //    功能不可用，用到时再报错。索引类数组（offsets、coordinates、axes、stats）
+    //    按 strict 打开：缺 chunk 直接报错
     const [
-      intensityMeta,
-      offsetsMeta,
-      coordinatesMeta,
-      mzMeta,
+      intensity,
+      offsets,
+      coordinates,
+      mz,
       metadataGroup,
-      meanSpectrumMeta,
-      ticMeta,
-      spectraIntensityMeta,
-      spectraOffsetsMeta,
+      meanSpectrum,
+      tic,
+      spectraIntensity,
+      spectraOffsets,
     ] = await Promise.all([
-      required(this.readArrayMeta(this.intensityPath)),
-      required(this.readArrayMeta(this.offsetsPath)),
-      required(this.readArrayMeta('axes/coordinates')),
-      // continuous 共用 axes/mz；processed 每个点自带 m/z（<data>/mz）
-      required(this.readArrayMeta(continuous ? 'axes/mz' : this.dataMzPath)),
-      optional(this.readJson<ZarrV3GroupMetadata>('metadata/zarr.json')),
+      required(this.reader.requireArray(`${path}/intensity`)),
+      required(this.reader.requireArray(`${path}/offsets`, { strict: true })),
+      required(this.reader.requireArray('axes/coordinates', { strict: true })),
+      required(this.reader.requireArray(mzPath, { strict: continuous })),
+      optional(this.reader.group('metadata')),
       // 平均谱依赖共享 m/z 轴，只有 continuous 有
-      continuous ? optional(this.readArrayMeta('stats/mean_spectrum')) : null,
-      // stats/tic 两种模式都可选：processed 的 TIC 图、continuous 的 TIC 归一化快路径
-      optional(this.readArrayMeta('stats/tic')),
-      pixelSpectra ? optional(this.readArrayMeta('spectra/intensity')) : null,
-      pixelSpectra ? optional(this.readArrayMeta('spectra/offsets')) : null,
+      continuous ? optional(this.reader.array('stats/mean_spectrum', { strict: true })) : null,
+      // stats/tic 两种模式都可选：processed 的 TIC 图、continuous 的 TIC 归一化
+      optional(this.reader.array('stats/tic', { strict: true })),
+      pixelSpectra && continuous ? optional(this.reader.array('spectra/intensity')) : null,
+      pixelSpectra && continuous
+        ? optional(this.reader.array('spectra/offsets', { strict: true }))
+        : null,
     ])
 
-    if (intensityMeta instanceof Error) throw intensityMeta
-    if (offsetsMeta instanceof Error) throw offsetsMeta
-    if (coordinatesMeta instanceof Error) throw coordinatesMeta
-    if (mzMeta instanceof Error) {
-      const mzPath = continuous ? 'axes/mz' : this.dataMzPath
+    if (intensity instanceof Error) throw intensity
+    if (offsets instanceof Error) throw offsets
+    if (coordinates instanceof Error) throw coordinates
+    if (mz instanceof Error) {
       throw new Error(`[ZarrStore] ${this._dataMode} mode requires ${mzPath} array`)
     }
-    this.intensityMeta = intensityMeta
-    this.offsetsMeta = offsetsMeta
-    this.coordinatesMeta = coordinatesMeta
-    this.totalIntensityPoints = intensityMeta.shape[0]!
-    if (continuous) {
-      this.axesMzMeta = mzMeta
-    } else {
-      this.dataMzMeta = mzMeta
-      this.totalMzPoints = mzMeta.shape[0]!
+    if (coordinates.shape.length !== 2 || coordinates.shape[1] !== 3) {
+      throw new Error(
+        `[ZarrStore] axes/coordinates: expected (n, 3), got (${coordinates.shape.join(', ')})`,
+      )
     }
 
-    if (metadataGroup?.attributes) {
-      this._metadataAttrs = metadataGroup.attributes as unknown as MetadataAttrs
+    this.coordinatesArray = coordinates
+    this.main = new RowGroup(this.reader, intensity, offsets, continuous ? null : mz)
+    if (continuous) {
+      this.axesMzArray = mz
+      if (spectraIntensity && spectraOffsets) {
+        this.pixelRows =
+          path === 'spectra'
+            ? this.main
+            : new RowGroup(this.reader, spectraIntensity, spectraOffsets, null)
+      }
+    } else {
+      this.pixelRows = this.main
     }
-    this.meanSpectrumMeta = meanSpectrumMeta
-    this.ticMeta = ticMeta
-    // 像素主序的 continuous spectra 组：两个数组都在才可用（像素谱、按谱的区域比较）
-    if (spectraIntensityMeta && spectraOffsetsMeta) {
-      this.spectraIntensityMeta = spectraIntensityMeta
-      this.spectraOffsetsMeta = spectraOffsetsMeta
+
+    if (metadataGroup?.attrs) {
+      this._metadataAttrs = metadataGroup.attrs as unknown as MetadataAttrs
     }
+    this.meanSpectrumArray = meanSpectrum
+    this.ticArray = tic
 
     if (import.meta.env.DEV) {
       console.table({
-        source: this.zarrUrl,
-        dataGroup: this.dataPath,
+        source: this.reader.url,
+        dataGroup: path,
         dataMode: this._dataMode,
         rowAxis: this._rowAxis,
         spatialShape: this._spatialShape.join('×'),
-        totalIntensityPoints: this.totalIntensityPoints.toLocaleString(),
-        intensityDtype: this.intensityMeta.data_type,
-        intensityChunkShape: this.intensityMeta.chunk_grid.configuration.chunk_shape.join(','),
-        codecs: (this.intensityMeta.codecs ?? []).map((c) => c.name).join(',') || '(none)',
-        hasMeanSpectrum: !!this.meanSpectrumMeta,
-        hasTIC: !!this.ticMeta,
+        totalIntensityPoints: intensity.shape[0]!.toLocaleString(),
+        intensityDtype: intensity.dtype,
+        intensityChunkShape: intensity.chunks.join(','),
+        offsetsChunkShape: offsets.chunks.join(','),
+        hasMeanSpectrum: !!this.meanSpectrumArray,
+        hasTIC: !!this.ticArray,
         hasSpectra: this.hasSpectra,
       })
     }
   }
 
-  // ========== data loading: common ==========
+  // ========== common data ==========
 
   /** Load pixel coordinates. Shape (n_pixels, 3), dtype uint32, one-based. */
   async loadCoordinates(): Promise<Uint32Array> {
-    const meta = this.coordinatesMeta
-    if (!meta && !this.coordinates.current) throw new Error('[ZarrStore] call init() first')
-    return this.coordinates.get(async () =>
-      new Uint32Array(await this.fetchArrayFull('axes/coordinates', meta!)),
-    )
+    const arr = this.coordinatesArray
+    if (!arr && !this.coordinates.current) throw new Error('[ZarrStore] call init() first')
+    return this.coordinates.get(async () => asUint32((await this.reader.readAll(arr!)).data))
+  }
+
+  /**
+   * 格子 → 行号表（H×W，-1 为没有数据）。同一格子有多行时取第一行，与原来
+   * 按坐标逐个比较时的取法一致。顺带生成已采集掩膜。
+   */
+  private loadPixelIndex(): Promise<{ table: Int32Array; acquired: Uint8Array }> {
+    return this.pixelIndex.get(async () => {
+      const coords = await this.loadCoordinates()
+      const [height, width] = this.spatialShape
+      const table = new Int32Array(height * width).fill(-1)
+      const acquired = new Uint8Array(height * width)
+      for (let p = 0; p < coords.length / 3; p++) {
+        const col = coords[p * 3]! - this.coordinateBase
+        const row = coords[p * 3 + 1]! - this.coordinateBase
+        if (row < 0 || row >= height || col < 0 || col >= width) continue
+        const cell = row * width + col
+        if (table[cell] === -1) table[cell] = p
+        acquired[cell] = 1
+      }
+      return { table, acquired }
+    })
   }
 
   /**
@@ -424,60 +424,59 @@ export class ZarrStore {
    * nothing was acquired, so only the coordinates tell the two apart.
    */
   async loadAcquiredRaster(): Promise<Uint8Array> {
-    return this.acquiredRaster.get(async () => {
-      const coords = await this.loadCoordinates()
-      const [height, width] = this.spatialShape
-      const raster = new Uint8Array(height * width)
-      for (let j = 0; j < coords.length / 3; j++) {
-        const col = coords[j * 3]! - this.coordinateBase
-        const row = coords[j * 3 + 1]! - this.coordinateBase
-        if (row >= 0 && row < height && col >= 0 && col < width) raster[row * width + col] = 1
-      }
-      return raster
-    })
+    return (await this.loadPixelIndex()).acquired
   }
 
-  /** Load shared m/z axis (continuous mode only). Returns null for processed mode. */
+  /**
+   * 点击的格子（0-based 列、行）→ 像素行号。点中的格子没有数据时，在
+   * tolerance 格以内找最近的像素（距离相同取行号小的）；都没有返回 -1。
+   */
+  async findPixelByPosition(col: number, row: number, tolerance: number = 1.5): Promise<number> {
+    const { table } = await this.loadPixelIndex()
+    const [height, width] = this.spatialShape
+    const reach = Math.floor(tolerance)
+    let best = -1
+    let bestDist = Infinity
+    for (let dy = -reach; dy <= reach; dy++) {
+      for (let dx = -reach; dx <= reach; dx++) {
+        const r = row + dy
+        const c = col + dx
+        if (r < 0 || r >= height || c < 0 || c >= width) continue
+        const p = table[r * width + c]!
+        if (p < 0) continue
+        const dist = Math.sqrt(dx * dx + dy * dy)
+        if (dist > tolerance) continue
+        if (dist < bestDist || (dist === bestDist && p < best)) {
+          bestDist = dist
+          best = p
+        }
+      }
+    }
+    return best
+  }
+
+  /** 1-based 采集坐标 (x, y) → 像素行号，没有采集返回 -1 */
+  async findPixelByXY(x: number, y: number): Promise<number> {
+    const { table } = await this.loadPixelIndex()
+    const [height, width] = this.spatialShape
+    const col = x - this.coordinateBase
+    const row = y - this.coordinateBase
+    if (row < 0 || row >= height || col < 0 || col >= width) return -1
+    return table[row * width + col]!
+  }
+
+  /** 共享 m/z 轴（仅 continuous）；processed 返回 null */
   async loadMzAxis(): Promise<Float64Array | null> {
     if (this._dataMode === 'processed') return null
-    if (this.mzAxis) return this.mzAxis
-    if (!this.axesMzMeta) throw new Error('[ZarrStore] axes/mz metadata not loaded')
-    const ab = await this.fetchArrayFull('axes/mz', this.axesMzMeta)
-    const dtype = this.axesMzMeta.data_type
-    const typed = makeTypedArray(dtype, ab)
-    this.mzAxis =
-      typed instanceof Float64Array ? typed : new Float64Array(typed as ArrayLike<number>)
-    return this.mzAxis
-  }
-
-  /** Row boundaries of a group, converted from int64. */
-  private async readOffsets(arrayPath: string, meta: ZarrV3ArrayMetadata): Promise<number[]> {
-    return Array.from(new BigInt64Array(await this.fetchArrayFull(arrayPath, meta)), Number)
-  }
-
-  /** Load row offsets of the main data group. */
-  async loadOffsets(): Promise<number[]> {
-    const meta = this.offsetsMeta
-    if (!meta && !this.offsets.current) throw new Error('[ZarrStore] call init() first')
-    return this.offsets.get(() => this.readOffsets(this.offsetsPath, meta!))
-  }
-
-  /** Whether the pixel-major continuous spectra group is available. */
-  get hasSpectra(): boolean {
-    return !!this.spectraIntensityMeta && !!this.spectraOffsetsMeta
-  }
-
-  /** Load spectra offsets (n_pixels+1 rows). Returns null without a continuous spectra group. */
-  async loadSpectraOffsets(): Promise<number[] | null> {
-    const meta = this.spectraOffsetsMeta
-    if (!meta && !this.spectraOffsets.current) return null
-    return this.spectraOffsets.get(() => this.readOffsets('spectra/offsets', meta!))
+    const arr = this.axesMzArray
+    if (!arr && !this.mzAxis.current) throw new Error('[ZarrStore] axes/mz metadata not loaded')
+    return this.mzAxis.get(async () => toFloat64((await this.reader.readAll(arr!)).data))
   }
 
   /**
    * Map a flat per-pixel value array to a 2D row-major matrix via
    * axes/coordinates (one-based → zero-based, out-of-bounds pixels skipped).
-   * Shared by ion-image, stats/tic, and computed-TIC paths.
+   * Shared by the ion-image and stats/tic paths.
    */
   private mapPixelsToMatrix(
     values: ArrayLike<number>,
@@ -508,35 +507,34 @@ export class ZarrStore {
    */
   async getSummedIonImageByMzIndices(mzIndices: number[]): Promise<Float32Array> {
     if (this._dataMode !== 'continuous') {
-      throw new Error(
-        '[ZarrStore] getSummedIonImageByMzIndices only available in continuous mode',
-      )
+      throw new Error('[ZarrStore] getSummedIonImageByMzIndices only available in continuous mode')
+    }
+    if (this._rowAxis !== 'ion' || !this.main) {
+      throw new Error('[ZarrStore] ion images need the ion-major ion_image group')
     }
     if (!mzIndices.length) throw new Error('[ZarrStore] no m/z indices were selected')
-
-    const [offsets, coords] = await Promise.all([this.loadOffsets(), this.loadCoordinates()])
-    const nPixels = coords.length / 3
-
+    const rows = this.main
     for (const mzIndex of mzIndices) {
-      if (mzIndex < 0 || mzIndex >= offsets.length - 1) {
+      if (mzIndex < 0 || mzIndex >= rows.rowCount) {
         throw new Error(
-          `[ZarrStore] mzIndex out of range: ${mzIndex} (total ${offsets.length - 1} ions)`,
+          `[ZarrStore] mzIndex out of range: ${mzIndex} (total ${rows.rowCount} ions)`,
         )
       }
     }
 
+    const coords = await this.loadCoordinates()
+    const nPixels = coords.length / 3
     const failures: Error[] = []
     const slices = await Promise.all(
       mzIndices.map(async (mzIndex) => {
         try {
-          const start = offsets[mzIndex]!
-          const end = offsets[mzIndex + 1]!
-          if (end - start !== nPixels) {
+          const row = await rows.readRow(mzIndex)
+          if (row.end - row.start !== nPixels) {
             throw new Error(
-              `ion slice length mismatch for mzIndex=${mzIndex}: expected ${nPixels}, got ${end - start}`,
+              `ion slice length mismatch for mzIndex=${mzIndex}: expected ${nPixels}, got ${row.end - row.start}`,
             )
           }
-          return await this.readIntensitySlice(start, end)
+          return row.intensity
         } catch (e) {
           const failure = e instanceof Error ? e : new Error(String(e))
           failures.push(failure)
@@ -553,12 +551,10 @@ export class ZarrStore {
       successfulSlices++
       for (let i = 0; i < nPixels; i++) sum[i]! += slice[i]!
     }
-
     if (!successfulSlices) {
       const detail = failures[0]?.message ?? 'unknown ion-slice error'
       throw new Error(`Failed to load ion image data: ${detail}`)
     }
-
     return this.mapPixelsToMatrix(sum, nPixels, coords)
   }
 
@@ -568,306 +564,156 @@ export class ZarrStore {
    */
   async loadMeanSpectrum(): Promise<Float32Array | null> {
     if (this._dataMode !== 'continuous') return null
-    if (this.meanSpectrum) return this.meanSpectrum
-    if (!this.meanSpectrumMeta) {
-      // Try to read it
-      try {
-        this.meanSpectrumMeta = await this.readArrayMeta('stats/mean_spectrum')
-      } catch (e) {
-        if (e instanceof ZarrFetchError && e.code === 'not_found') return null
-        throw e
-      }
-    }
-    const ab = await this.fetchArrayFull('stats/mean_spectrum', this.meanSpectrumMeta)
-    const dtype = this.meanSpectrumMeta.data_type
-    const typed = makeTypedArray(dtype, ab)
-    this.meanSpectrum =
-      typed instanceof Float32Array ? typed : new Float32Array(typed as ArrayLike<number>)
-    return this.meanSpectrum
+    const arr = this.meanSpectrumArray
+    if (!arr) return null
+    return this.meanSpectrum.get(async () => toFloat32((await this.reader.readAll(arr)).data))
   }
 
-  // ========== data loading: processed mode (TIC + per-pixel spectrum) ==========
+  // ========== TIC ==========
 
   /**
-   * Load pre-computed TIC from stats/tic and map to 2D image.
-   *
-   * Fast path for Zarr files that ship a pre-computed TIC matrix (both data
-   * modes): processed mode uses it for the TIC image, continuous mode for
-   * TIC normalization. Returns null if stats/tic does not exist.
+   * 预计算的 TIC（stats/tic）映射成二维图。processed 用作主图，continuous 用于
+   * TIC 归一化。缺失或长度不对时抛 MissingTicError，前端不再自行扫描全部数据计算。
    */
-  async loadTIC(): Promise<Float32Array | null> {
-    // Try to read metadata if not already loaded
-    if (!this.ticMeta) {
-      try {
-        this.ticMeta = await this.readArrayMeta('stats/tic')
-      } catch (e) {
-        // A malformed array (bad dtype/shape) is a loud error — only a missing
-        // stats/tic falls back to computing the TIC from intensity chunks.
-        if (e instanceof ZarrFetchError && e.code === 'not_found') return null
-        throw e
-      }
+  async loadTIC(): Promise<Float32Array> {
+    const arr = this.ticArray
+    if (!arr) {
+      throw new MissingTicError(
+        'missing',
+        '[ZarrStore] this dataset has no pre-computed TIC (stats/tic)',
+      )
     }
-
-    // Read the full stats/tic array (single chunk, small)
-    const typed = makeTypedArray(
-      this.ticMeta.data_type,
-      await this.fetchArrayFull('stats/tic', this.ticMeta),
-    )
-    const tic = typed instanceof Float64Array ? typed : new Float64Array(typed as ArrayLike<number>)
-
-    // Map 1D TIC values to 2D image via coordinates
-    const coords = await this.loadCoordinates()
+    const [tic, coords] = await Promise.all([
+      this.reader.readAll(arr).then((whole) => toFloat64(whole.data)),
+      this.loadCoordinates(),
+    ])
     const nPixels = coords.length / 3
-
     if (tic.length < nPixels) {
-      console.warn('[ZarrStore] stats/tic length mismatch, falling back to computeTICImage')
-      this.ticMeta = null
-      return null
+      throw new MissingTicError(
+        'length',
+        `[ZarrStore] stats/tic has ${tic.length} values, expected ${nPixels} (one per pixel)`,
+      )
     }
-
     return this.mapPixelsToMatrix(tic, nPixels, coords)
   }
 
-  /** Whether stats/tic is available (fast path). */
-  get hasTIC(): boolean {
-    return !!this.ticMeta
-  }
+  // ========== pixel spectrum ==========
 
   /**
-   * Compute the TIC (Total Ion Current) image for processed mode.
+   * 一个像素的谱（像素行号，即 axes/coordinates 的顺序）。
    *
-   * For pixel-major processed:
-   *   Each pixel p has intensity[offsets[p]:offsets[p+1]].
-   *   TIC[p] = sum of those intensities.
-   *   Mapped to 2D via coordinates[p].
-   *
-   * Loads chunks in parallel batches to reduce network round-trips.
-   */
-  async computeTICImage(): Promise<Float32Array> {
-    if (this._dataMode !== 'processed') {
-      throw new Error('[ZarrStore] computeTICImage only available in processed mode')
-    }
-
-    const offsets = await this.loadOffsets()
-    if (this._disposed) return new Float32Array(0)
-
-    const coords = await this.loadCoordinates()
-    if (this._disposed) return new Float32Array(0)
-
-    const nPixels = offsets.length - 1
-
-    const cs = this.intensityMeta!.chunk_grid.configuration.chunk_shape[0]!
-    const totalChunks = Math.ceil(this.totalIntensityPoints / cs)
-
-    const ticByPixel = new Float32Array(nPixels)
-    let cursor = 0 // current pixel index, advances monotonically
-
-    for (let batchStart = 0; batchStart < totalChunks; batchStart += CHUNK_BATCH_SIZE) {
-      if (this._disposed) return new Float32Array(0)
-
-      const batchEnd = Math.min(batchStart + CHUNK_BATCH_SIZE, totalChunks)
-      // Fetch chunks directly (bypass the LRU cache): each chunk is read once
-      // in this scan, so caching it would only evict other chunks.
-      const batch: Promise<Float32Array | Float64Array>[] = []
-      for (let ci = batchStart; ci < batchEnd; ci++) {
-        batch.push(this.fetchAndDecode1DChunk(this.intensityPath, this.intensityMeta!, ci))
-      }
-      const chunks = await Promise.all(batch)
-      if (this._disposed) return new Float32Array(0)
-
-      for (let j = 0; j < chunks.length; j++) {
-        const ci = batchStart + j
-        const chunk = chunks[j]!
-        const chunkStart = ci * cs
-
-        for (let i = 0; i < chunk.length; i++) {
-          const globalIdx = chunkStart + i
-          if (globalIdx >= this.totalIntensityPoints) break
-          // advance cursor to the pixel containing this globalIdx
-          while (cursor < nPixels && offsets[cursor + 1]! <= globalIdx) {
-            cursor++
-          }
-          if (cursor < nPixels) {
-            ticByPixel[cursor]! += chunk[i]!
-          }
-        }
-      }
-    }
-
-    // Map TIC values to 2D image
-    return this.mapPixelsToMatrix(ticByPixel, nPixels, coords)
-  }
-
-  /**
-   * Read one pixel's spectrum (pixel index in axes/coordinates order).
-   *
-   * processed (main group spectra/):
-   *   mz = spectra/mz[offsets[p]:offsets[p+1]]
-   *   intensity = spectra/intensity[offsets[p]:offsets[p+1]]
-   * continuous: see {@link getContinuousPixelSpectrum}.
-   *
-   * Returns null for an empty processed spectrum.
+   * processed：mz 与 intensity 都取 [offsets[p], offsets[p+1])；空谱返回 null。
+   * continuous：从 spectra 组取这一行，m/z 直接用共享轴（不复制）。
    */
   async getPixelSpectrum(pixelIndex: number): Promise<PixelSpectrum | null> {
-    if (this._dataMode === 'continuous') return this.getContinuousPixelSpectrum(pixelIndex)
-    if (this._dataMode !== 'processed') throw new Error('[ZarrStore] call init() first')
-
-    const offsets = await this.loadOffsets()
-    const coords = await this.loadCoordinates()
-    const nPixels = offsets.length - 1
-
-    if (pixelIndex < 0 || pixelIndex >= nPixels) {
-      throw new Error(
-        `[ZarrStore] pixelIndex out of range: ${pixelIndex} (total ${nPixels} pixels)`,
-      )
-    }
-
-    const start = offsets[pixelIndex]!
-    const end = offsets[pixelIndex + 1]!
-    if (start === end) return null // empty spectrum
-
-    // Read intensity and mz slices in parallel
-    const [intensitySlice, mzSlice] = await Promise.all([
-      this.readIntensitySlice(start, end),
-      this.readMzSlice(start, end),
-    ])
-
-    const x = coords[pixelIndex * 3]!
-    const y = coords[pixelIndex * 3 + 1]!
-
-    return {
-      pixelIndex,
-      x,
-      y,
-      mz: mzSlice,
-      intensity: intensitySlice,
-    }
-  }
-
-  /**
-   * Continuous pixel spectrum from the pixel-major spectra group:
-   *   intensity = spectra/intensity[offsets[p]:offsets[p+1]]
-   * Rows are dense - value k is the intensity of bin k of the shared axes/mz,
-   * which is returned as `mz` (shared reference, not copied). A row usually
-   * sits in one chunk, so this costs one or two reads through the spectra
-   * chunk cache (shared with region comparison).
-   */
-  private async getContinuousPixelSpectrum(pixelIndex: number): Promise<PixelSpectrum> {
-    const intensityMeta = this.spectraIntensityMeta
-    if (!intensityMeta || !this.spectraOffsetsMeta) {
+    if (!this._dataMode) throw new Error('[ZarrStore] call init() first')
+    const continuous = this._dataMode === 'continuous'
+    const rows = this.pixelRows
+    if (!rows) {
       throw new Error(
         '[ZarrStore] pixel spectra require the spectra group (row_axis=pixel, encoding=continuous)',
       )
     }
+    if (pixelIndex < 0 || pixelIndex >= rows.rowCount) {
+      throw new Error(
+        `[ZarrStore] pixelIndex out of range: ${pixelIndex} (total ${rows.rowCount} pixels)`,
+      )
+    }
 
-    const [offsets, coords, mzAxis] = await Promise.all([
-      this.loadSpectraOffsets(),
+    const [row, coords, mzAxis] = await Promise.all([
+      rows.readRow(pixelIndex),
       this.loadCoordinates(),
-      this.loadMzAxis(),
+      continuous ? this.loadMzAxis() : Promise.resolve(null),
     ])
-    if (!offsets || !mzAxis) {
-      throw new Error('[ZarrStore] spectra offsets or m/z axis unavailable')
+    const x = coords[pixelIndex * 3]!
+    const y = coords[pixelIndex * 3 + 1]!
+
+    if (continuous) {
+      if (!mzAxis) throw new Error('[ZarrStore] spectra offsets or m/z axis unavailable')
+      // 与区域统计同样的稠密行约定：第 k 个值是共享轴第 k 个位置的强度
+      if (row.end - row.start !== mzAxis.length) {
+        throw new Error(
+          `[ZarrStore] spectra row ${pixelIndex} has ${row.end - row.start} values, expected ${mzAxis.length} (m/z axis length)`,
+        )
+      }
+      return { pixelIndex, x, y, mz: mzAxis, intensity: row.intensity }
     }
 
-    const nPixels = offsets.length - 1
-    if (pixelIndex < 0 || pixelIndex >= nPixels) {
-      throw new Error(
-        `[ZarrStore] pixelIndex out of range: ${pixelIndex} (total ${nPixels} pixels)`,
-      )
-    }
-
-    const start = offsets[pixelIndex]!
-    const end = offsets[pixelIndex + 1]!
-    // Same dense-row invariant streamRegionStatsBySpectra relies on.
-    if (end - start !== mzAxis.length) {
-      throw new Error(
-        `[ZarrStore] spectra row ${pixelIndex} has ${end - start} values, expected ${mzAxis.length} (m/z axis length)`,
-      )
-    }
-
-    const intensity = (await this.read1DSlice(
-      'spectra/intensity',
-      intensityMeta,
-      start,
-      end,
-      this.spectraChunkCache,
-      this.inFlightSpectra,
-    )) as Float32Array
-
-    return {
-      pixelIndex,
-      x: coords[pixelIndex * 3]!,
-      y: coords[pixelIndex * 3 + 1]!,
-      mz: mzAxis,
-      intensity,
-    }
+    if (row.start === row.end) return null // 空谱
+    return { pixelIndex, x, y, mz: row.mz!, intensity: row.intensity }
   }
 
-  /** Find the pixel index closest to a 2D (col, row) position (zero-based). */
-  async findPixelByPosition(col: number, row: number, tolerance: number = 1.5): Promise<number> {
-    const coords = await this.loadCoordinates()
-    const nPixels = coords.length / 3
-    let bestIdx = -1
-    let bestDist = Infinity
+  // ========== region comparison ==========
 
+  /**
+   * 区域比较的统计：rasters 是若干个 H×W 区域栅格（1 = 属于该区域）。
+   * 每个像素按自己的坐标判断属于哪些区域（区域可以离散，行序与空间无关），
+   * 再只读这些像素用到的数据 chunk。continuous 按共享 m/z 轴的位置分箱，
+   * processed 按 binWidth 分箱。详见 regionStats.ts。
+   */
+  async compareRegions(
+    rasters: Uint8Array[],
+    options: RegionComparisonOptions,
+  ): Promise<RegionComparisonData> {
+    if (!this._dataMode) throw new Error('[ZarrStore] call init() first')
+    const continuous = this._dataMode === 'continuous'
+    const rows = this.pixelRows
+    if (!rows) {
+      throw new RegionStatsUnavailableError(
+        '[ZarrStore] region comparison needs the pixel-major spectra group',
+      )
+    }
+    const [coords, mzAxis] = await Promise.all([
+      this.loadCoordinates(),
+      continuous ? this.loadMzAxis() : Promise.resolve(null),
+    ])
+    const nPixels = coords.length / 3
+    if (rows.rowCount !== nPixels) {
+      throw new Error(
+        `[ZarrStore] spectra has ${rows.rowCount} rows but axes/coordinates has ${nPixels} pixels`,
+      )
+    }
+
+    const [height, width] = this.spatialShape
+    const membership = new Uint8Array(nPixels)
+    const pixelCount = rasters.map(() => 0)
     for (let p = 0; p < nPixels; p++) {
-      const cx = coords[p * 3]!
-      const cy = coords[p * 3 + 1]!
-      const px = cx - this.coordinateBase
-      const py = cy - this.coordinateBase
-      const dist = Math.sqrt((px - col) ** 2 + (py - row) ** 2)
-      if (dist < bestDist) {
-        bestDist = dist
-        bestIdx = p
+      const col = coords[p * 3]! - this.coordinateBase
+      const row = coords[p * 3 + 1]! - this.coordinateBase
+      if (row < 0 || row >= height || col < 0 || col >= width) continue
+      const cell = row * width + col
+      let bits = 0
+      for (let r = 0; r < rasters.length; r++) {
+        if (rasters[r]![cell]) {
+          bits |= 1 << r
+          pixelCount[r]!++
+        }
+      }
+      membership[p] = bits
+    }
+    // 有区域一个采集像素都没有时不必扫描，交给调用方提示
+    if (pixelCount.some((count) => count === 0)) {
+      return {
+        mz: new Float64Array(0),
+        sum: rasters.map(() => new Float64Array(0)),
+        count: rasters.map(() => new Int32Array(0)),
+        pixelCount,
       }
     }
 
-    return bestDist <= tolerance ? bestIdx : -1
+    const stats = await computeRegionStats(rows, membership, rasters.length, {
+      binning: continuous
+        ? { kind: 'axis', axis: mzAxis! }
+        : { kind: 'width', width: options.binWidth },
+      window: this.scanWindow,
+      signal: options.signal,
+      onProgress: options.onProgress,
+      confirm: options.confirm,
+    })
+    return { ...stats, pixelCount }
   }
 
-  // ========== internal: path helpers ==========
-
-  private get intensityPath(): string {
-    return `${this.dataPath}/intensity`
-  }
-
-  private get offsetsPath(): string {
-    return `${this.dataPath}/offsets`
-  }
-
-  private get dataMzPath(): string {
-    return `${this.dataPath}/mz`
-  }
-
-  private async readJson<T>(relativePath: string): Promise<T> {
-    const ab = await this.source.getObjectArrayBuffer(relativePath)
-    const text = new TextDecoder('utf-8').decode(new Uint8Array(ab))
-    try {
-      return JSON.parse(text) as T
-    } catch (e) {
-      throw new Error(
-        `[ZarrStore] failed to parse JSON at ${relativePath}: ${(e as Error).message}`,
-      )
-    }
-  }
-
-  /** Read a zarr v3 array's zarr.json */
-  private async readArrayMeta(arrayPath: string): Promise<ZarrV3ArrayMetadata> {
-    const meta = await this.readJson<ZarrV3ArrayMetadata>(`${arrayPath}/zarr.json`)
-    assertV3Array(meta, arrayPath)
-    assertSupportedDtype(meta, arrayPath)
-    return meta
-  }
-
-  /** 读取一个组的 zarr.json；组不存在（404）返回 null，其余错误照常抛出 */
-  private async readGroup(path: string): Promise<ZarrV3GroupMetadata | null> {
-    try {
-      return await this.readJson<ZarrV3GroupMetadata>(`${path}/zarr.json`)
-    } catch (e) {
-      if (e instanceof ZarrFetchError && e.code === 'not_found') return null
-      throw e
-    }
-  }
+  // ========== internal ==========
 
   /**
    * 判定主数据组（决定数据模式与行轴），以及有没有可按像素读 continuous 谱的
@@ -886,18 +732,18 @@ export class ZarrStore {
   private async resolveDataGroups(
     spectra: GroupRead,
   ): Promise<{ path: 'ion_image' | 'spectra'; attrs: DataAttrs; pixelSpectra: boolean }> {
-    const spectraAttrs = spectra.meta?.attributes
-    if (spectra.meta && spectraAttrs?.encoding === 'processed') {
+    const spectraAttrs = spectra.group?.attrs
+    if (spectra.group && spectraAttrs?.encoding === 'processed') {
       return {
         path: 'spectra',
-        attrs: dataGroupAttrs('spectra', spectra.meta),
+        attrs: dataGroupAttrs('spectra', spectra.group),
         pixelSpectra: false,
       }
     }
     const pixelSpectra =
       spectraAttrs?.row_axis === 'pixel' && spectraAttrs?.encoding === 'continuous'
 
-    const ionImage = await this.readGroup('ion_image')
+    const ionImage = await this.reader.group('ion_image')
     if (ionImage) {
       if (spectra.error && import.meta.env.DEV) {
         console.warn(
@@ -908,8 +754,8 @@ export class ZarrStore {
       return { path: 'ion_image', attrs: dataGroupAttrs('ion_image', ionImage), pixelSpectra }
     }
     if (spectra.error) throw spectra.error
-    if (spectra.meta) {
-      return { path: 'spectra', attrs: dataGroupAttrs('spectra', spectra.meta), pixelSpectra }
+    if (spectra.group) {
+      return { path: 'spectra', attrs: dataGroupAttrs('spectra', spectra.group), pixelSpectra }
     }
     throw new ZarrIncompatibleError(
       '[ZarrStore] no MassFlow MSI Zarr v1.1 data group found (tried spectra/, ion_image/)',
@@ -918,9 +764,7 @@ export class ZarrStore {
 
   private validateRootAttrs(attrs: RootAttrs): void {
     if (attrs.format !== 'massflow.msi_zarr') {
-      throw new Error(
-        `[ZarrStore] unsupported format: ${attrs.format}, expected massflow.msi_zarr`,
-      )
+      throw new Error(`[ZarrStore] unsupported format: ${attrs.format}, expected massflow.msi_zarr`)
     }
     if (attrs.write_state !== 'complete') {
       throw new Error(
@@ -928,571 +772,7 @@ export class ZarrStore {
       )
     }
     if (!attrs.spatial_shape || attrs.spatial_shape.length !== 2) {
-      throw new Error(
-        `[ZarrStore] invalid spatial_shape: ${JSON.stringify(attrs.spatial_shape)}`,
-      )
+      throw new Error(`[ZarrStore] invalid spatial_shape: ${JSON.stringify(attrs.spatial_shape)}`)
     }
-  }
-
-  // ========== internal: chunk reading ==========
-
-  /**
-   * Read a slice [start, end) from the 1D intensity array.
-   * Uses chunk caching and in-flight deduplication.
-   */
-  private async readIntensitySlice(start: number, end: number): Promise<Float32Array> {
-    if (!this.intensityMeta) throw new Error('[ZarrStore] call init() first')
-    return this.read1DSlice(
-      this.intensityPath,
-      this.intensityMeta,
-      start,
-      end,
-      this.intensityChunkCache,
-      this.inFlightIntensity,
-    ) as Promise<Float32Array>
-  }
-
-  /**
-   * Read a slice [start, end) from the 1D data/mz array.
-   */
-  private async readMzSlice(start: number, end: number): Promise<Float64Array> {
-    if (!this.dataMzMeta) throw new Error(`[ZarrStore] ${this.dataMzPath} not available`)
-    return this.read1DSlice(
-      this.dataMzPath,
-      this.dataMzMeta,
-      start,
-      end,
-      this.mzChunkCache,
-      this.inFlightMz,
-    ) as Promise<Float64Array>
-  }
-
-  /**
-   * General-purpose 1D array slice reader with chunk caching.
-   */
-  private async read1DSlice(
-    arrayPath: string,
-    meta: ZarrV3ArrayMetadata,
-    start: number,
-    end: number,
-    cache: LruCache<number, Float32Array | Float64Array>,
-    inFlight: Map<number, Promise<Float32Array | Float64Array>>,
-  ): Promise<Float32Array | Float64Array> {
-    if (start >= end) {
-      const Ctor = normalizeDtype(meta.data_type) === 'float64' ? Float64Array : Float32Array
-      return new Ctor(0)
-    }
-
-    const cs = meta.chunk_grid.configuration.chunk_shape[0]!
-    const startChunk = Math.floor(start / cs)
-    const endChunk = Math.floor((end - 1) / cs)
-    const bpe = bytesPerElement(meta.data_type)
-    const isFloat64 = bpe === 8
-
-    const result = isFloat64 ? new Float64Array(end - start) : new Float32Array(end - start)
-
-    // Fetch chunks in parallel batches, then assemble in chunk order.
-    // Cache + in-flight dedup in getOrFetchChunk keep concurrent fetches safe.
-    const chunkCount = endChunk - startChunk + 1
-    const chunks: (Float32Array | Float64Array)[] = new Array(chunkCount)
-
-    for (let batchStart = 0; batchStart < chunkCount; batchStart += CHUNK_BATCH_SIZE) {
-      const batchEnd = Math.min(batchStart + CHUNK_BATCH_SIZE, chunkCount)
-      const batch: Promise<Float32Array | Float64Array>[] = []
-      for (let k = batchStart; k < batchEnd; k++) {
-        batch.push(this.getOrFetchChunk(arrayPath, meta, startChunk + k, cache, inFlight))
-      }
-      const fetched = await Promise.all(batch)
-      for (let j = 0; j < fetched.length; j++) {
-        chunks[batchStart + j] = fetched[j]!
-      }
-    }
-
-    // Copy into result in index order — identical to sequential assembly
-    let resultOffset = 0
-    for (let k = 0; k < chunkCount; k++) {
-      const chunk = chunks[k]!
-      const chunkStart = (startChunk + k) * cs
-
-      const sliceStart = Math.max(start - chunkStart, 0)
-      const sliceEnd = Math.min(end - chunkStart, chunk.length)
-      const len = sliceEnd - sliceStart
-
-      if (len > 0) {
-        ;(result as Float32Array).set(chunk.subarray(sliceStart, sliceEnd), resultOffset)
-        resultOffset += len
-      }
-    }
-
-    return result
-  }
-
-  /**
-   * Get a single decoded chunk, using cache + in-flight deduplication.
-   */
-  private async getOrFetchChunk(
-    arrayPath: string,
-    meta: ZarrV3ArrayMetadata,
-    chunkIndex: number,
-    cache: LruCache<number, Float32Array | Float64Array>,
-    inFlight: Map<number, Promise<Float32Array | Float64Array>>,
-  ): Promise<Float32Array | Float64Array> {
-    // Check cache
-    const cached = cache.get(chunkIndex)
-    if (cached) return cached
-
-    // Check in-flight
-    const inflight = inFlight.get(chunkIndex)
-    if (inflight) return inflight
-
-    // Fetch
-    const promise = this.fetchAndDecode1DChunk(arrayPath, meta, chunkIndex)
-    inFlight.set(chunkIndex, promise)
-    try {
-      const chunk = await promise
-      cache.set(chunkIndex, chunk)
-      return chunk
-    } finally {
-      inFlight.delete(chunkIndex)
-    }
-  }
-
-  /**
-   * Fetch and decode a single chunk from a 1D zarr array.
-   */
-  private async fetchAndDecode1DChunk(
-    arrayPath: string,
-    meta: ZarrV3ArrayMetadata,
-    chunkIndex: number,
-  ): Promise<Float32Array | Float64Array> {
-    const path = `${arrayPath}/${computeNDChunkKey(meta, [chunkIndex])}`
-    let raw: ArrayBuffer
-    try {
-      raw = await this.source.getObjectArrayBuffer(path)
-    } catch (e) {
-      // zarr v3 允许「整块等于 fill_value 的 chunk 不落盘」（稀疏导出）。
-      // 导出器普遍这么写：背景/无信号区域所在的 chunk 从未存储，读取时
-      // 404 是数据形态而非存储错误。按元数据的 fill_value 重建该 chunk，
-      // 而不是让整次读取失败。
-      if (e instanceof ZarrFetchError && e.code === 'not_found') {
-        return this.fillValueChunk(meta, chunkIndex)
-      }
-      throw e
-    }
-
-    return this.decode1DChunk(meta, chunkIndex, raw)
-  }
-
-  /**
-   * Reconstruct an unstored chunk whose contents are all fill_value (zarr v3
-   * sparse export). Length mirrors decode1DChunk's valid-length handling
-   * (edge chunks are truncated to the array's real end).
-   */
-  private fillValueChunk(
-    meta: ZarrV3ArrayMetadata,
-    chunkIndex: number,
-  ): Float32Array | Float64Array {
-    const cs = meta.chunk_grid.configuration.chunk_shape[0]!
-    const chunkStart = chunkIndex * cs
-    const len = Math.min(cs, meta.shape[0]! - chunkStart)
-    const isFloat64 = bytesPerElement(meta.data_type) === 8
-    const chunk = isFloat64 ? new Float64Array(len) : new Float32Array(len)
-    const fill = meta.fill_value
-    if (fill != null && fill !== 0) chunk.fill(fill)
-    return chunk
-  }
-
-  /**
-   * Decode a single 1D chunk: decompress, create typed array, normalize to Float32/64.
-   */
-  private async decode1DChunk(
-    meta: ZarrV3ArrayMetadata,
-    chunkIndex: number,
-    raw: ArrayBuffer,
-  ): Promise<Float32Array | Float64Array> {
-    const cs = meta.chunk_grid.configuration.chunk_shape[0]!
-    const totalLen = meta.shape[0]!
-    const bpe = bytesPerElement(meta.data_type)
-    const isFloat64 = bpe === 8
-
-    const payload = await decodePayload(meta, raw)
-
-    // Handle edge chunk: it may be smaller than cs (unpadded) or padded to
-    // the full chunk_shape by the writer (trailing fill beyond the array's
-    // valid length). Only a chunk that is too small is genuinely corrupt; a
-    // padded edge chunk is valid data + trailing fill and is truncated here,
-    // the same way readFullArray ignores trailing padding.
-    const chunkStart = chunkIndex * cs
-    const expectedElements = Math.min(cs, totalLen - chunkStart)
-    const expectedBytes = expectedElements * bpe
-    const actualBytes = payload.byteLength
-
-    if (actualBytes < expectedBytes) {
-      throw new Error(
-        `[ZarrStore] corrupt chunk at chunkIndex=${chunkIndex}: expected ${expectedBytes} bytes, got ${actualBytes}`,
-      )
-    }
-
-    // Create typed array (truncated to the valid length when the chunk was padded)
-    const ab = payload.buffer.slice(payload.byteOffset, payload.byteOffset + expectedBytes)
-    const typed = makeTypedArray(meta.data_type, ab as ArrayBuffer)
-
-    // Normalize to Float32Array or Float64Array
-    if (isFloat64) {
-      return typed instanceof Float64Array ? typed : new Float64Array(typed as ArrayLike<number>)
-    }
-    return typed instanceof Float32Array ? typed : new Float32Array(typed as ArrayLike<number>)
-  }
-
-  /**
-   * Read a small array in full (for metadata arrays like offsets, coordinates, mz_axis).
-   * Downloads all chunks and concatenates.
-   */
-  private async fetchArrayFull(arrayPath: string, meta: ZarrV3ArrayMetadata): Promise<ArrayBuffer> {
-    const out = await readFullArray(meta, arrayPath, async (coords) => {
-      const chunkKey = computeNDChunkKey(meta, coords)
-      const raw = await this.source.getObjectArrayBuffer(`${arrayPath}/${chunkKey}`)
-      return decodePayload(meta, raw)
-    })
-    // readFullArray allocates with `new Uint8Array(totalBytes)`, so the
-    // underlying buffer is always a plain ArrayBuffer (never SharedArrayBuffer).
-    return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer
-  }
-
-  // ========== region comparison ==========
-
-  /**
-   * Build a 1D pixel-index mask from a 2D raster mask.
-   *
-   * Pixel-major rows (spectra/) are stored in the order of axes/coordinates
-   * (row j ↔ coordinates[j]). A 2D raster mask (indexed by
-   * [row * width + col]) must be converted to this 1D coordinates order so
-   * the region scans can look up mask[j] in O(1).
-   */
-  async buildPixelMask(raster: Uint8Array): Promise<{ mask: Uint8Array; pixelCount: number }> {
-    const coords = await this.loadCoordinates()
-    const [height, width] = this.spatialShape
-    const nPixels = coords.length / 3
-    const mask = new Uint8Array(nPixels)
-    let count = 0
-    for (let j = 0; j < nPixels; j++) {
-      const col = coords[j * 3]! - this.coordinateBase
-      const row = coords[j * 3 + 1]! - this.coordinateBase
-      if (row < 0 || row >= height || col < 0 || col >= width) continue
-      if (raster[row * width + col]!) {
-        mask[j] = 1
-        count++
-      }
-    }
-    return { mask, pixelCount: count }
-  }
-
-  /**
-   * Region comparison via the pixel-major spectra group: instead of
-   * streaming the ENTIRE ion-major intensity array, fetch only the spectra
-   * of the masked pixels — work scales with region size, not dataset size.
-   *
-   * For each region, per pixel p in the mask:
-   *   spectrum = spectra/intensity[offsets[p] : offsets[p+1]]
-   *   spectrum[i] is the intensity of m/z bin i (dense, shared axes/mz axis)
-   *   → sum[i] += spectrum[i], count[i] += 1 for non-zero finite values.
-   *
-   * Chunks are scheduled once (deduped across overlapping regions) through a
-   * bounded producer-consumer worker pool and read via the spectra chunk cache
-   * + in-flight map, so memory stays bounded (~spectraChunkCacheSize chunks).
-   * Returns null when the spectra group / mz axis is unavailable or its
-   * per-pixel length doesn't match the m/z axis (sparse spectra can't be
-   * indexed directly — the caller should not attempt this path).
-   */
-  async streamRegionStatsBySpectra(
-    masks: Uint8Array[],
-    onProgress?: (done: number, total: number) => void,
-    isCancelled?: () => boolean,
-  ): Promise<{ sum: Float64Array; count: Int32Array }[] | null> {
-    if (!this.hasSpectra) return null
-    if (!masks.length) return []
-
-    const offsets = await this.loadSpectraOffsets()
-    if (!offsets || offsets.length < 2) return null
-    const mzAxis = await this.loadMzAxis()
-    if (!mzAxis) return null
-    const nMz = mzAxis.length
-    const nPixels = offsets.length - 1
-    const spectraMeta = this.spectraIntensityMeta
-    if (!spectraMeta) return null
-
-    // Defensive: the accumulation below assumes every pixel's spectrum has
-    // exactly nMz values, indexed by m/z position. A length mismatch means the
-    // spectra are sparse (or the layout changed) — indexing would misalign.
-    for (let p = 0; p < nPixels; p++) {
-      if (offsets[p + 1]! - offsets[p]! !== nMz) return null
-    }
-
-    // Pre-scan each mask into a pixel-index list
-    const pixelLists = masks.map((mask) => {
-      const list: number[] = []
-      const lim = Math.min(mask.length, nPixels)
-      for (let j = 0; j < lim; j++) {
-        if (mask[j] === 1) list.push(j)
-      }
-      return list
-    })
-
-    const results = masks.map(() => ({
-      sum: new Float64Array(nMz),
-      count: new Int32Array(nMz),
-    }))
-
-    const totalPixels = pixelLists.reduce((n, list) => n + list.length, 0)
-    if (!totalPixels) return results
-
-    // ---- Producer-consumer pipeline over CHUNKS (not pixels) ----
-    //
-    // The old loop batched N pixels and awaited the whole batch before
-    // accumulating (a barrier: download and accumulation never overlap).
-    // Instead we schedule by chunk: a bounded pool of workers pull the next
-    // chunk from a shared cursor and accumulate it the moment it lands, so
-    // downloads and accumulation pipeline. Each chunk is scheduled once even
-    // when both regions overlap it (chunkOrder is deduped); the LRU cache
-    // (spectraChunkCacheSize chunks, ~1MB each) + in-flight map bound memory,
-    // and the worker pool bounds the number of concurrent requests / decoded
-    // chunks in flight.
-    const cs = spectraMeta.chunk_grid.configuration.chunk_shape[0]!
-
-    // chunk → the (region, pixel spectrum slice) reads it serves. A single
-    // pixel's spectrum normally lives in one chunk; when nMz > cs it spans two.
-    interface PixelRef {
-      region: number
-      pixelOffset: number
-      localStart: number
-      localEnd: number
-    }
-    const chunkPixels = new Map<number, PixelRef[]>()
-    const chunkOrder: number[] = []
-    pixelLists.forEach((list, region) => {
-      for (const p of list) {
-        const start = offsets[p]!
-        const end = offsets[p + 1]!
-        if (start === end) continue
-        const startChunk = Math.floor(start / cs)
-        const endChunk = Math.floor((end - 1) / cs)
-        for (let ci = startChunk; ci <= endChunk; ci++) {
-          const chunkStart = ci * cs
-          const localStart = Math.max(start - chunkStart, 0)
-          const localEnd = Math.min(end - chunkStart, cs)
-          if (localEnd - localStart <= 0) continue
-          if (!chunkPixels.has(ci)) {
-            chunkPixels.set(ci, [])
-            chunkOrder.push(ci)
-          }
-          chunkPixels.get(ci)!.push({ region, pixelOffset: start, localStart, localEnd })
-        }
-      }
-    })
-
-    const totalChunks = chunkOrder.length
-    if (!totalChunks) return results
-
-    // In-flight window (config.json 的 zarr.spectraConcurrency，构造时传入)。
-    // 1MB chunks are big enough that ~6-8 concurrent requests saturate even a
-    // fast link (bandwidth-delay product); 16 leaves comfortable headroom for
-    // latency variance, and larger windows only burst main-thread decode work.
-    // Raise to 24-32 only on links ≥1Gbps to the bucket.
-    const CONCURRENCY = this.spectraConcurrency
-    let next = 0
-    let processedChunks = 0
-    let failure: Error | null = null
-
-    const processChunk = (ci: number, chunk: Float32Array | Float64Array) => {
-      const refs = chunkPixels.get(ci)!
-      for (const ref of refs) {
-        const { sum, count } = results[ref.region]!
-        const end = Math.min(ref.localEnd, chunk.length)
-        for (let pos = ref.localStart; pos < end; pos++) {
-          const v = chunk[pos]!
-          if (v === 0 || !Number.isFinite(v)) continue
-          const k = pos + ci * cs - ref.pixelOffset
-          sum[k]! += v
-          count[k]!++
-        }
-      }
-    }
-
-    const worker = async (): Promise<void> => {
-      while (true) {
-        if (failure || this._disposed || isCancelled?.()) return
-        const i = next++
-        if (i >= totalChunks) return
-        const ci = chunkOrder[i]!
-        let chunk: Float32Array | Float64Array
-        try {
-          chunk = await this.getOrFetchChunk(
-            'spectra/intensity',
-            spectraMeta,
-            ci,
-            this.spectraChunkCache,
-            this.inFlightSpectra,
-          )
-        } catch (e) {
-          // Record the first failure and bail; peers see `failure` and exit
-          // cleanly on their next await instead of throwing in parallel.
-          failure = e instanceof Error ? e : new Error(String(e))
-          return
-        }
-        if (failure || this._disposed || isCancelled?.()) return
-        processChunk(ci, chunk)
-        processedChunks++
-        onProgress?.(processedChunks, totalChunks)
-        // Yield every window-full so the UI stays responsive.
-        if (processedChunks % CONCURRENCY === 0) {
-          await new Promise((r) => setTimeout(r, 0))
-        }
-      }
-    }
-
-    await Promise.all(
-      Array.from({ length: Math.min(CONCURRENCY, totalChunks) }, () => worker()),
-    )
-    if (failure) throw failure
-
-    return results
-  }
-
-  // ========== region comparison: processed mode ==========
-
-  /**
-   * Stream through ALL intensity + mz chunks (pixel-major processed) and
-   * accumulate per-m/z-bin statistics for one or more pixel masks.
-   *
-   * Processed data has no shared m/z axis - each pixel has its own list of
-   * (mz, intensity) pairs. To compare regions we bin all m/z values into
-   * uniform bins and accumulate per-bin statistics, producing a synthetic
-   * m/z axis from the bin centres.
-   *
-   * For each non-zero intensity value at global index g:
-   *   pixel = the p where offsets[p] <= g < offsets[p+1]  (monotonic cursor)
-   *   mz    = dataMz[g]
-   *   bin   = Math.round(mz / binWidth)
-   *   For each region r: if mask[r][pixel], accumulate sum/count.
-   *
-   * intensity and data/mz arrays are index-aligned, so the same cursor works
-   * for both. Chunks from both arrays are fetched in parallel batches.
-   */
-  async streamIonStatsProcessed(
-    masks: Uint8Array[],
-    binWidth: number,
-    onProgress?: (done: number, total: number) => void,
-    isCancelled?: () => boolean,
-  ): Promise<{
-    bins: { mz: number; sum: Float64Array; count: Int32Array }[]
-    binCount: number
-  }> {
-    if (this._dataMode !== 'processed') {
-      throw new Error('[ZarrStore] streamIonStatsProcessed only available in processed mode')
-    }
-    if (!this.intensityMeta || !this.offsetsMeta || !this.dataMzMeta) {
-      throw new Error('[ZarrStore] call init() first')
-    }
-    if (!masks.length) return { bins: [], binCount: 0 }
-
-    const offsets = await this.loadOffsets()
-    if (this._disposed) return { bins: [], binCount: 0 }
-    const nPixels = offsets.length - 1
-    const maskLen = masks[0]!.length
-
-    // Sparse per-region accumulators keyed by bin index
-    const nMasks = masks.length
-    const sparseMaps: Map<number, { sum: number; count: number }>[] = masks.map(() => new Map())
-
-    const cs = this.intensityMeta.chunk_grid.configuration.chunk_shape[0]!
-    const totalChunks = Math.ceil(this.totalIntensityPoints / cs)
-
-    let cursor = 0 // current pixel index, advances monotonically
-
-    for (let batchStart = 0; batchStart < totalChunks; batchStart += CHUNK_BATCH_SIZE) {
-      if (this._disposed) return { bins: [], binCount: 0 }
-      if (isCancelled?.()) return { bins: [], binCount: 0 }
-
-      const batchEnd = Math.min(batchStart + CHUNK_BATCH_SIZE, totalChunks)
-      const nChunksInBatch = batchEnd - batchStart
-
-      // Fetch intensity + mz chunks in parallel
-      const fetches: Promise<Float32Array | Float64Array>[] = []
-      for (let ci = batchStart; ci < batchEnd; ci++) {
-        fetches.push(this.fetchAndDecode1DChunk(this.intensityPath, this.intensityMeta, ci))
-        fetches.push(this.fetchAndDecode1DChunk(this.dataMzPath, this.dataMzMeta, ci))
-      }
-      const fetched = await Promise.all(fetches)
-      if (this._disposed) return { bins: [], binCount: 0 }
-      if (isCancelled?.()) return { bins: [], binCount: 0 }
-
-      for (let k = 0; k < nChunksInBatch; k++) {
-        const ci = batchStart + k
-        const intensityChunk = fetched[k * 2]! as Float32Array
-        const mzChunk = fetched[k * 2 + 1]! as Float64Array
-        const chunkStart = ci * cs
-
-        for (let i = 0; i < intensityChunk.length; i++) {
-          const globalIdx = chunkStart + i
-          if (globalIdx >= this.totalIntensityPoints) break
-          const v = intensityChunk[i]!
-          if (v === 0 || !Number.isFinite(v)) continue
-
-          const mzVal = mzChunk[i]!
-          if (!Number.isFinite(mzVal) || mzVal <= 0) continue
-
-          // Advance cursor to the pixel containing globalIdx
-          while (cursor + 1 < nPixels && offsets[cursor + 1]! <= globalIdx) {
-            cursor++
-          }
-          if (cursor < 0 || cursor >= maskLen) continue
-
-          const binKey = Math.round(mzVal / binWidth)
-
-          for (let r = 0; r < nMasks; r++) {
-            if (masks[r]![cursor]!) {
-              let entry = sparseMaps[r]!.get(binKey)
-              if (!entry) {
-                entry = { sum: 0, count: 0 }
-                sparseMaps[r]!.set(binKey, entry)
-              }
-              entry.sum += v
-              entry.count++
-            }
-          }
-        }
-      }
-
-      onProgress?.(batchEnd, totalChunks)
-      await new Promise((r) => setTimeout(r, 0))
-    }
-
-    // Collect all bin keys across regions, sort to produce a synthetic m/z axis
-    const allBinKeys = new Set<number>()
-    for (const m of sparseMaps) {
-      for (const key of m.keys()) allBinKeys.add(key)
-    }
-    const sortedBins = Array.from(allBinKeys).sort((a, b) => a - b)
-    const binCount = sortedBins.length
-
-    const bins = sortedBins.map((binKey) => ({
-      mz: binKey * binWidth,
-      sum: new Float64Array(nMasks),
-      count: new Int32Array(nMasks),
-    }))
-
-    // Fill arrays from sparse maps
-    for (let r = 0; r < nMasks; r++) {
-      const map = sparseMaps[r]!
-      for (let b = 0; b < binCount; b++) {
-        const entry = map.get(sortedBins[b]!)
-        if (entry) {
-          bins[b]!.sum[r] = entry.sum
-          bins[b]!.count[r] = entry.count
-        }
-      }
-    }
-
-    return { bins, binCount }
   }
 }

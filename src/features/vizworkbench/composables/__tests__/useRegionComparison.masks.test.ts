@@ -52,22 +52,20 @@ describe('useRegionComparison · ROI masks', () => {
       resetZarrSharedState()
     })
 
-    const stats = (value: number) => ({
-      sum: Float64Array.of(value),
-      count: Int32Array.of(value > 0 ? 2 : 0),
+    /** 一个箱：A 的强度和为 sumA，B 为 sumB；有信号的一边算 2 个像素 */
+    const stats = (sumA: number, sumB: number) => ({
+      mz: Float64Array.of(100),
+      sum: [Float64Array.of(sumA), Float64Array.of(sumB)],
+      count: [Int32Array.of(sumA > 0 ? 2 : 0), Int32Array.of(sumB > 0 ? 2 : 0)],
+      pixelCount: [2, 2],
     })
 
-    function installStore(
-      scan: (cancelled: () => boolean) => Promise<unknown> = async () => [stats(2), stats(0)],
-    ) {
+    type Options = { signal: AbortSignal; confirm?: (estimate: { bytes: number }) => unknown }
+
+    function installStore(scan: (options: Options) => Promise<unknown> = async () => stats(2, 0)) {
       setZarrStore({
         spatialShape: GRID.shape,
-        buildPixelMask: async () => ({ mask: new Uint8Array(4), pixelCount: 2 }),
-        streamRegionStatsBySpectra: (
-          _masks: unknown,
-          _progress: unknown,
-          cancelled: () => boolean,
-        ) => scan(cancelled),
+        compareRegions: (_rasters: unknown, options: Options) => scan(options),
       } as never)
       mzAxisRef.value = Float64Array.of(100)
     }
@@ -83,8 +81,8 @@ describe('useRegionComparison · ROI masks', () => {
     }
 
     it('does not let an abandoned scan overwrite the comparison that replaced it', async () => {
-      const scans: { finish: (result: unknown) => void; cancelled: () => boolean }[] = []
-      installStore((cancelled) => new Promise((finish) => scans.push({ finish, cancelled })))
+      const scans: { finish: (result: unknown) => void; signal: AbortSignal }[] = []
+      installStore(({ signal }) => new Promise((finish) => scans.push({ finish, signal })))
       const api = setup(ref([makeRoi('a', 'A'), makeRoi('b', 'B')]))
       api.regionAIds = ['a']
       api.regionBIds = ['b']
@@ -94,17 +92,45 @@ describe('useRegionComparison · ROI masks', () => {
       api.cancel()
       const current = api.compare()
       await vi.waitFor(() => expect(scans).toHaveLength(2))
-      expect(scans[0]!.cancelled()).toBe(true)
-      expect(scans[1]!.cancelled()).toBe(false)
+      // 取消会中止那次比较的请求
+      expect(scans[0]!.signal.aborted).toBe(true)
+      expect(scans[1]!.signal.aborted).toBe(false)
 
-      scans[0]!.finish([stats(9), stats(9)])
+      scans[0]!.finish(stats(9, 9))
       await abandoned
       expect(api.results).toEqual([])
       expect(api.comparing).toBe(true)
 
-      scans[1]!.finish([stats(2), stats(0)])
+      scans[1]!.finish(stats(2, 0))
       await current
       expect(api.results).toHaveLength(1)
+      expect(api.comparing).toBe(false)
+    })
+
+    it('waits for the user before a large download, and cancelling declines it', async () => {
+      const answers: unknown[] = []
+      installStore(async ({ confirm }) => {
+        answers.push(await confirm!({ bytes: 3 * 1024 ** 3 }))
+        return stats(2, 0)
+      })
+      const api = setup(ref([makeRoi('a', 'A'), makeRoi('b', 'B')]))
+      api.regionAIds = ['a']
+      api.regionBIds = ['b']
+
+      const first = api.compare()
+      await vi.waitFor(() => expect(api.pendingDownload).not.toBeNull())
+      expect(api.downloadBytes).toBe(3 * 1024 ** 3)
+      api.confirmDownload()
+      await first
+      expect(answers).toEqual([true])
+      expect(api.results).toHaveLength(1)
+
+      const second = api.compare()
+      await vi.waitFor(() => expect(api.pendingDownload).not.toBeNull())
+      api.cancel()
+      await second
+      expect(answers).toEqual([true, false])
+      expect(api.pendingDownload).toBeNull()
       expect(api.comparing).toBe(false)
     })
 

@@ -2,8 +2,9 @@
   "appName": "SpatialXomics",
   "version": "0.7.7",
   "zarr": {
-    "spectraChunkCacheSize": 20,
-    "spectraConcurrency": 16
+    "maxConcurrency": 128,
+    "chunkCacheMB": 128,
+    "scanWindow": 16
   },
   "oss": {
     "previewImageBase": "https://test-dev-oss.oss-cn-hongkong.aliyuncs.com"

@@ -17,7 +17,7 @@
     },
     "ionImage": {
       "title": "图像视图",
-      "computingTic": "正在计算 TIC 图像，请稍候…",
+      "loadingTic": "正在加载 TIC 图像…",
       "loadingResult": "正在加载结果…",
       "loading": "正在加载离子图，请稍候…",
       "noResult": "未选择结果",
@@ -177,6 +177,9 @@
       "noAnnotationRun": "请先运行注释，再导出带注释的结果",
       "noAnnotatedEnriched": "这些差异结果中没有已注释到的离子",
       "scanning": "扫描中…",
+      "largeDownload": "本次比较预计要下载约 {size}，确定继续？",
+      "continueDownload": "继续",
+      "downloadSize": "约 {size}",
       "compare": "比较",
       "results": "比较结果",
       "ionCount": "{count} 个离子",

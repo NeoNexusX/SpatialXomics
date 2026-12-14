@@ -22,36 +22,39 @@ describe('zarr tuning config', () => {
     await loadConfig()
 
     expect(getConfig().zarr).toEqual({
-      spectraChunkCacheSize: 20,
-      spectraConcurrency: 16,
+      maxConcurrency: 128,
+      chunkCacheMB: 128,
+      scanWindow: 16,
     })
   })
 
   it('preserves valid explicit values', async () => {
     mockConfig({
       appName: 'Test',
-      zarr: { spectraChunkCacheSize: 40, spectraConcurrency: 32 },
+      zarr: { maxConcurrency: 64, chunkCacheMB: 256, scanWindow: 8 },
     })
 
     await loadConfig()
 
     expect(getConfig().zarr).toEqual({
-      spectraChunkCacheSize: 40,
-      spectraConcurrency: 32,
+      maxConcurrency: 64,
+      chunkCacheMB: 256,
+      scanWindow: 8,
     })
   })
 
   it('rejects out-of-range or non-integer values', async () => {
     mockConfig({
       appName: 'Test',
-      zarr: { spectraChunkCacheSize: 0, spectraConcurrency: 1.5 },
+      zarr: { maxConcurrency: 0, chunkCacheMB: 1.5, scanWindow: -3 },
     })
 
     await loadConfig()
 
     expect(getConfig().zarr).toEqual({
-      spectraChunkCacheSize: 20,
-      spectraConcurrency: 16,
+      maxConcurrency: 128,
+      chunkCacheMB: 128,
+      scanWindow: 16,
     })
   })
 })

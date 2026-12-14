@@ -152,10 +152,6 @@ export function pickPartPlan(totalBytes: number): PartPlan {
  * spectra 组的缓存/并发在运行时 config.json 的 zarr 块里配，见 runtimeConfig.ts。
  */
 export const ZARR_STORE = {
-  /** 主数据组 intensity chunk 缓存数量（LRU）：continuous 的离子图；processed 的像素谱 */
-  intensityChunkCacheSize: 20,
-  /** spectra/mz chunk 缓存数量（LRU），仅 processed 模式使用，与 intensity chunk 成对读取 */
-  mzChunkCacheSize: 20,
   /** 默认 m/z 容差 */
   defaultMzTolerance: 0.0001,
   /** m/z 容差取值范围：最小 1e-8，最大 1 */
