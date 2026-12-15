@@ -39,11 +39,13 @@ export function vizContextProviders(sources: VizContextSources): PageProviders {
   const { zarr, display, meta, multiIon, roi, clustering } = sources
   return {
     selectedIon: () => {
-      const matrix = zarr.imageMatrix
+      const image = zarr.isProcessed ? null : zarr.loadedIonImage
+      if (!zarr.isProcessed && !image) return null
+      // The displayed matrix includes TIC normalization when active. A pending
+      // selection never supplies the label or window for the previous matrix.
+      const matrix = display.matrix
       if (!matrix) return null
-      // Processed data shows its TIC image, which has no m/z.
-      const mz = zarr.isProcessed ? 0 : zarr.selectedMz
-      const tolerance = zarr.isProcessed ? 0 : zarr.mzTolerance
+      const { mz, tolerance } = image ?? { mz: 0, tolerance: 0 }
       return {
         mz,
         tolerance,

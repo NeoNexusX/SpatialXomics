@@ -148,7 +148,7 @@ export function pickPartPlan(totalBytes: number): PartPlan {
 }
 
 /**
- * Zarr store 内存缓存配置（每个结果页一个会话，离开页面即释放）。
+ * 离子图的 m/z 积分容差（Da）。
  * spectra 组的缓存/并发在运行时 config.json 的 zarr 块里配，见 runtimeConfig.ts。
  */
 export const ZARR_STORE = {
@@ -158,6 +158,12 @@ export const ZARR_STORE = {
   minMzTolerance: 1e-8,
   maxMzTolerance: 1,
 } as const
+
+/** 同一质量窗口用于搜索匹配、单图、叠加通道和分析工具。 */
+export function clampMzTolerance(value: number): number {
+  if (!Number.isFinite(value)) return ZARR_STORE.defaultMzTolerance
+  return Math.min(ZARR_STORE.maxMzTolerance, Math.max(ZARR_STORE.minMzTolerance, value))
+}
 
 /** 下载限制 */
 export const DOWNLOAD_LIMIT = {

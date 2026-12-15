@@ -1,9 +1,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, TOOL_RESULT_CHARS_EVIDENCE } from '../tools'
 import { buildIonImageStats, getSelectedIon, getAnnotationRows } from '../../bridge/analysisContext'
-import { store, mzAxisRef, dataModeRef, ionDims, ticMatrix } from '@/services/zarr/zarrSharedState'
-import { findClosestMzIndex, loadIonMatrixByIndex } from '@/services/zarr/ionRead'
-import { ZARR_STORE } from '@/shared/config/defaults'
+import { mzAxisRef, dataModeRef, ionDims, ticMatrix } from '@/services/zarr/zarrSharedState'
+import { findClosestMzIndex, readIonImage } from '@/services/zarr/ionRead'
+import { ZARR_STORE, clampMzTolerance } from '@/shared/config/defaults'
 import {
   renderIonImages,
   renderOverlayImage,
@@ -28,13 +28,7 @@ export async function readIon(
   if (tolerance != null && (!Number.isFinite(tolerance) || tolerance <= 0))
     throw new Error('tolerance must be positive')
   const selected = getSelectedIon()
-  const tol = Math.min(
-    ZARR_STORE.maxMzTolerance,
-    Math.max(
-      ZARR_STORE.minMzTolerance,
-      tolerance ?? selected?.tolerance ?? ZARR_STORE.defaultMzTolerance,
-    ),
-  )
+  const tol = clampMzTolerance(tolerance ?? selected?.tolerance ?? ZARR_STORE.defaultMzTolerance)
   if (dataModeRef.value === 'processed') {
     if (mz !== undefined)
       throw new Error('Ion extraction is unavailable for processed data. Only TIC is available.')
@@ -50,20 +44,16 @@ export async function readIon(
   if (target === undefined) throw new Error('Select an ion or supply mz')
   const axis = mzAxisRef.value
   const dims = ionDims.value
-  const requestStore = store
-  if (!axis || !dims || !requestStore) throw new Error('Ion-image dataset is unavailable')
+  if (!axis || !dims) throw new Error('Ion-image dataset is unavailable')
   const index = findClosestMzIndex(target)
   if (index < 0 || Math.abs(axis[index]! - target) > tol)
     throw new Error(`No m/z axis value within ${tol} Da of ${target}`)
-  const matrix = await loadIonMatrixByIndex(index, tol)
-  signal.throwIfAborted()
-  if (store !== requestStore) throw new Error('Zarr session changed')
-  const matched = axis[index]!
+  const { matrix, mz: matched, tolerance: applied } = await readIonImage(index, tol, { signal })
   return {
     ...dims,
     matrix,
     mz: matched,
-    tolerance: tol,
+    tolerance: applied,
     label: `m/z ${target} (axis ${matched}, window ${matched - tol}–${matched + tol} Da)`,
   }
 }

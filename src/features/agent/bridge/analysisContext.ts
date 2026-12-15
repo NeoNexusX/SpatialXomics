@@ -579,10 +579,9 @@ export function buildPageHeader(): { datasetName: string; status: string } | und
 }
 
 /** get_ion 的完整离子视图：优先 provider 的 view（含显示参数/通道/ROI），缺省退化为选中 + 统计。 */
-export function buildIonState():
-  | { view: IonView; matrix: Float32Array; width: number; height: number }
-  | undefined {
-  const ion = providers.selectedIon?.()
+export function buildIonState(
+  ion = getSelectedIon(),
+): { view: IonView; matrix: Float32Array; width: number; height: number } | undefined {
   if (!ion) return undefined
   const stats = buildIonImageStats(ion)
   if (ion.view) {
@@ -598,7 +597,7 @@ export function buildIonState():
     view: {
       mz: ion.mz,
       tolerance: ion.tolerance,
-      dataMode: (getSharedZarrContext().dataMode as 'continuous' | 'processed') ?? 'continuous',
+      dataMode: getSharedZarrContext().dataMode ?? 'continuous',
       display: {
         colormap: '',
         intensityScale: '',

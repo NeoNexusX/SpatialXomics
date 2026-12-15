@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, ref } from 'vue'
+import { defineComponent } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { useResultMeta } from '../useResultMeta'
 import { metadataAttrsRef, polarityRef } from '@/services/zarr/zarrSharedState'
@@ -82,7 +82,7 @@ describe('useResultMeta source file metadata', () => {
     const { meta } = mountMeta()
     await flushPromises()
 
-    expect(api.getFileMetadata).toHaveBeenCalledWith(FILE_ID)
+    expect(api.getFileMetadata).toHaveBeenCalledWith(FILE_ID, expect.any(AbortSignal))
     // state 已带齐名称 / 状态 / methods：不再回查处理记录
     expect(api.listMyProcesses).not.toHaveBeenCalled()
     expect(meta.sourceFile?.maldiMatrix).toBe('DHB')

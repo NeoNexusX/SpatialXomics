@@ -38,8 +38,11 @@
 - 上传 ZIP/MD5 在 `src/workers/zip-compress.worker.ts` 执行。
 - 注释（库 CSV 解析、特征峰匹配、打分、FDR、空间评分计算）和 KMeans 分别在 `vizworkbench` 的 Worker 中执行（`utils/annotation/annotation.worker.ts`、`kmeans.worker.ts`）；注释用到的离子图由主线程从 Zarr 读取后交给 Worker。
 - Zarr 由 `zarrFetch` 读取：`GET /processes/{run_id}/zarr` 返回 zarr 根目录的 CDN URL（`zarr_url`，域名取后端 `oss_cdn_domain`，与 RAW 下载共用，按环境配置），对象地址 = 根 URL + zarr 内相对路径，按元数据和 chunk 读取完整对象（普通 GET，不带凭证，没有发送 Range 请求）。`zarr.json` 每次回验（`cache: 'no-cache'`），chunk 走浏览器 HTTP 缓存；CDN 域名需配置 CORS（`Access-Control-Allow-Origin`）。
-- 主数据和 UMAP 按根 URL 共用 `ZarrReader`。zarrita 解析 Zarr v3 元数据并解码分块。允许稀疏写入的数据块缺失时使用 `fill_value`，索引、坐标、共享轴、统计和 UMAP 缺块时报错。每次 HTTP 请求从出队起限时 30 秒，超时和临时网络故障最多重试两次。
-- `public/config.json` 的 `zarr` 配置控制全页并发数（`maxConcurrency`，默认 128）、每个读取器的解码分块缓存（`chunkCacheMB`，默认 128 MiB）及区域扫描预取的分块位置数（`scanWindow`，默认 16）。区域比较按所选像素的 offsets 定位谱，预计下载量超过 2 GiB 时等待用户确认。
+- 首图同时读取根信息、坐标和数据布局。processed 只需 TIC 和坐标，continuous 使用共享 m/z 轴、当前离子切片和坐标。若 `spectra` 元数据等待超过 300 ms，开始并行检查 `ion_image`。首图就绪后再加载描述信息和平均谱。像素谱、连续数据的 TIC 归一化和 UMAP 由用户操作触发。
+- 连续数据的选峰和已显示图像分开管理。谱图选择线和注释高亮跟随 `selectedMzIndex`。图像成功后，`loadedIonImage` 一次更新索引、轴上 m/z、实际积分半窗（Da）和矩阵。换峰失败会保留上张图。ROI 和助手的当前离子统计使用同一份显示矩阵，TIC 归一化只在因子就绪后生效。
+- 主数据和 UMAP 在当前工作台按根 URL 共用 `ZarrReader`。zarrita 解析 Zarr v3，稀疏数据块缺失时使用 `fill_value`，索引、坐标、共享轴、统计和 UMAP 缺块时报错。重试可复用仍在内存中的已完成块。最后一个订阅者取消时中断共享请求。离开工作台会终止 Worker、取消任务并释放数据，不持久化 Run。
+- `public/config.json` 中 `zarr` 默认限制全页 64 个并发请求，其中后台最多 32 个。首图总时限 15 秒。元数据、交互块、后台块的单次空闲时限分别为 5、8、30 秒，平均谱块为 10 秒，UMAP 块为 15 秒。每次尝试最长为空闲时限的 4 倍，临时故障最多重试两次，UMAP 最多一次。
+- 每个读取器的解码块 LRU 默认和上限均为 512 MiB，按需占用。整数组、索引、图像和 Worker 的临时内存另计。最多两个 Worker 分担解压、坐标映射、离子累加和区域统计。离子累加每批最多 8 个切片，区域扫描默认同时读取 16 个位置，按所选像素的 offsets 定位谱，预计下载量超过 2 GiB 时等待用户确认。
 - RAW 下载由 `downloadHelper` 完成：`GET /files/{public_id}/download_raw`（必须登录，只走 `auth_api`）返回 imzML + ibd 的免签 CDN 直链，每个链接在独立的隐藏 iframe 里打开，避免后一个下载打断前一个。下载靠 CDN 返回的 `Content-Disposition: attachment` 触发；CDN 返回错误页时 iframe 内静默失败，页面无法感知。
 - UMAP 由后端生成；KMeans 是基于 UMAP embedding 的本地计算。不要把两者描述为同一个后端任务。
 

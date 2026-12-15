@@ -6,9 +6,7 @@
  * 这里的队列，主数据和 UMAP 都一样。
  *
  * - 不带 cookie、不加自定义请求头：属于 CORS 简单请求，不触发 OPTIONS 预检
- * - 队列：并发上限默认 128，与 CDN 每条 HTTP/2 连接允许的流数一致，远低于
- *   Chrome 单页约 1350 个挂起请求的上限（超过会直接以
- *   ERR_INSUFFICIENT_RESOURCES 失败）；交互读取优先于区域扫描；可用 AbortSignal 取消
+ * - 全页分级队列；后台任务额外受限，不能占满全部交互位置
  * - 404：默认交给 zarrita（chunk 按 fill_value 补，节点视为不存在）；调用方传
  *   missing: 'error' 时直接报错（offsets、coordinates 这类索引数组不能补 0）
  * - 403 → forbidden，绝不能当 404 处理，否则读不到的 chunk 会被静默填成 fill_value
@@ -20,13 +18,16 @@
 import PQueue from 'p-queue'
 import type { AbsolutePath, AsyncReadable } from 'zarrita'
 
-export type ZarrPriority = 'interactive' | 'background'
+import { zarrDefaults, type ZarrConfig } from '@/shared/config/zarr'
+import { priorityRank, type Demand, type ZarrPriority } from './sharedRequest'
+export type { ZarrPriority } from './sharedRequest'
 
 /**
  * 读取参数。zarrita 的 getChunk 会把第二个参数原样交给存储接口，所以这些字段
  * 可以从 getChunk 一路带到这里；经 zarr.get 发出的请求只带 signal，按默认值处理。
  */
 export interface ZarrRequestOptions {
+  demand?: Demand
   signal?: AbortSignal
   /** 交互读取（首图、像素谱、离子图）优先，区域扫描用 background */
   priority?: ZarrPriority
@@ -34,17 +35,19 @@ export interface ZarrRequestOptions {
   missing?: 'absent' | 'error'
 }
 
-export class ZarrFetchError extends Error {
-  code: 'not_found' | 'forbidden' | 'network' | 'http'
-  url: string
-  status?: number
+type TransportFailure = 'timeout' | 'network' | 'incomplete'
 
-  constructor(code: ZarrFetchError['code'], message: string, url: string, status?: number) {
-    super(message)
+export class ZarrFetchError extends Error {
+  constructor(
+    readonly code: 'not_found' | 'forbidden' | 'http' | TransportFailure,
+    readonly url: string,
+    readonly attempts: number,
+    readonly status?: number,
+    readonly cause?: unknown,
+  ) {
+    const http = status === undefined ? '' : ` HTTP ${status}`
+    super(`[zarrFetch] ${code}${http} (attempts=${attempts}): ${url}`)
     this.name = 'ZarrFetchError'
-    this.code = code
-    this.url = url
-    this.status = status
   }
 }
 
@@ -54,23 +57,25 @@ export interface ZarrFetchStore extends AsyncReadable {
   averageChunkBytes(arrayPath: string): number | null
 }
 
-const DEFAULT_CONCURRENCY = 128
+const DEFAULT_CONCURRENCY = zarrDefaults.maxConcurrency
 const RETRY_STATUS = new Set([408, 429, 500, 502, 503, 504])
-const ATTEMPT_TIMEOUT_MS = 30_000
-const MAX_RETRIES = 2
 const RETRY_BASE_MS = 300
-const PRIORITY: Record<ZarrPriority, number> = { interactive: 1, background: 0 }
-
 const queue = new PQueue({ concurrency: DEFAULT_CONCURRENCY })
+const background = new PQueue({ concurrency: zarrDefaults.backgroundConcurrency })
 
-/** 设置整页的并发上限（config.json 的 zarr.maxConcurrency） */
-export function setZarrConcurrency(concurrency: number): void {
-  if (Number.isFinite(concurrency)) queue.concurrency = Math.max(1, Math.floor(concurrency))
+export function setZarrConcurrency(
+  concurrency: number,
+  backgroundLimit = zarrDefaults.backgroundConcurrency,
+): void {
+  if (Number.isFinite(concurrency)) {
+    queue.concurrency = Math.max(1, Math.floor(concurrency))
+    background.concurrency = Math.max(1, Math.min(queue.concurrency, backgroundLimit))
+  }
 }
 
 /** 队列现状：正在请求的个数、排队的个数 */
 export function zarrQueueState(): { running: number; waiting: number } {
-  return { running: queue.pending, waiting: queue.size }
+  return { running: queue.pending, waiting: queue.size + background.size }
 }
 
 /** 300 ms × 2^attempt，再乘 0.5～1.5 的随机系数，避免同时失败的请求同时重试 */
@@ -102,9 +107,12 @@ function chunkArrayPath(relativePath: string): string | null {
 type Attempt =
   | { kind: 'ok'; bytes: Uint8Array }
   | { kind: 'status'; status: number }
-  | { kind: 'network' }
+  | { kind: TransportFailure; status?: number; cause: unknown }
 
-export function createZarrFetchStore(rootUrl: string): ZarrFetchStore {
+export function createZarrFetchStore(
+  rootUrl: string,
+  config: ZarrConfig = zarrDefaults,
+): ZarrFetchStore {
   if (!rootUrl) throw new Error('[zarrFetch] rootUrl is required')
   const root = rootUrl.endsWith('/') ? rootUrl : `${rootUrl}/`
   const byteStats = new Map<string, { bytes: number; chunks: number }>()
@@ -112,31 +120,101 @@ export function createZarrFetchStore(rootUrl: string): ZarrFetchStore {
   async function attempt(
     url: string,
     cache: RequestCache,
-    priority: ZarrPriority,
-    signal: AbortSignal | undefined,
+    options: ZarrRequestOptions,
   ): Promise<Attempt> {
-    return queue.add(
-      async () => {
-        // 从出队开始计时，覆盖响应头和响应体。超时可重试，外部取消直接退出。
-        const timeout = new AbortController()
-        const attemptSignal = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal
-        const timer = setTimeout(() => timeout.abort(), ATTEMPT_TIMEOUT_MS)
-        let res: Response
-        try {
-          res = await fetch(url, { credentials: 'omit', cache, signal: attemptSignal })
-          if (res.ok) return { kind: 'ok', bytes: new Uint8Array(await res.arrayBuffer()) }
-        } catch (error) {
-          if (signal?.aborted) throw signal.reason
-          // 浏览器里 CORS 被拒和断网都只给一个 TypeError，两者区分不了
-          return { kind: 'network' }
-        } finally {
-          clearTimeout(timer)
+    const { signal, demand } = options
+    const getPriority = () => demand?.priority ?? options.priority ?? 'interactive'
+    const download = async (): Promise<Attempt> => {
+      signal?.throwIfAborted()
+      const timeout = new AbortController()
+      const attemptSignal = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal
+      const ms =
+        cache === 'no-cache'
+          ? config.metadataTimeoutMs
+          : url.includes('/analysis/umap/')
+            ? 15000
+            : url.includes('/stats/mean_spectrum/')
+              ? 10000
+              : getPriority() === 'background'
+                ? config.backgroundTimeoutMs
+                : config.interactiveTimeoutMs
+      let timer = setTimeout(() => timeout.abort(), ms)
+      const deadline = setTimeout(() => timeout.abort(), ms * 4)
+      let status: number | undefined
+      const parts: Uint8Array[] = []
+      let size = 0
+      try {
+        const res = await fetch(url, { credentials: 'omit', cache, signal: attemptSignal })
+        status = res.status
+        if (!res.ok) {
+          res.body?.cancel().catch(() => {})
+          return { kind: 'status', status: res.status }
         }
-        res.body?.cancel().catch(() => {})
-        return { kind: 'status', status: res.status }
-      },
-      { priority: PRIORITY[priority], signal },
-    )
+        if (!res.body) return { kind: 'ok', bytes: new Uint8Array(await res.arrayBuffer()) }
+        // A slow transfer that continues to make progress gets a fresh idle
+        // budget on each packet. Keep a separate upper bound on the attempt.
+        const reader = res.body.getReader()
+        for (;;) {
+          clearTimeout(timer)
+          timer = setTimeout(() => timeout.abort(), ms)
+          const { done, value } = await reader.read()
+          if (done) break
+          parts.push(value)
+          size += value.byteLength
+        }
+        attemptSignal.throwIfAborted()
+      } catch (cause) {
+        // External cancellation is control flow. A generic fetch rejection
+        // before headers cannot identify CORS, DNS, a proxy or a lost connection.
+        signal?.throwIfAborted()
+        const kind = timeout.signal.aborted
+          ? 'timeout'
+          : status === undefined
+            ? 'network'
+            : 'incomplete'
+        return { kind, status, cause }
+      } finally {
+        clearTimeout(timer)
+        clearTimeout(deadline)
+      }
+      // Local allocation failures are not transport failures and must not retry.
+      const bytes = new Uint8Array(size)
+      let offset = 0
+      for (const part of parts) {
+        bytes.set(part, offset)
+        offset += part.length
+      }
+      return { kind: 'ok', bytes }
+    }
+    // Promote across both queues by re-enqueuing only if fetch hasn't begun.
+    for (;;) {
+      signal?.throwIfAborted()
+      const slot = new AbortController()
+      const queuedSignal = signal ? AbortSignal.any([signal, slot.signal]) : slot.signal
+      let started = false
+      const promote = () => {
+        if (!started) slot.abort()
+      }
+      demand?.promotions.add(promote)
+      const enqueue = () =>
+        queue.add(
+          () => {
+            queuedSignal.throwIfAborted()
+            started = true
+            return download()
+          },
+          { priority: priorityRank[getPriority()], signal: queuedSignal },
+        )
+      try {
+        return await (getPriority() === 'background'
+          ? background.add(enqueue, { signal: queuedSignal })
+          : enqueue())
+      } catch (e) {
+        if (!slot.signal.aborted || signal?.aborted) throw e
+      } finally {
+        demand?.promotions.delete(promote)
+      }
+    }
   }
 
   async function get(key: AbsolutePath, options: ZarrRequestOptions = {}) {
@@ -144,11 +222,13 @@ export function createZarrFetchStore(rootUrl: string): ZarrFetchStore {
     if (!relative) throw new Error('[zarrFetch] key is required')
     const url = root + relative
     const cache: RequestCache = relative.endsWith('zarr.json') ? 'no-cache' : 'default'
-    const { signal, priority = 'interactive', missing = 'absent' } = options
+    const { signal, missing = 'absent' } = options
 
     for (let tries = 0; ; tries++) {
-      const canRetry = tries < MAX_RETRIES
-      const result = await attempt(url, cache, priority, signal)
+      const canRetry =
+        tries <
+        (relative.startsWith('analysis/umap/') ? Math.min(1, config.maxRetries) : config.maxRetries)
+      const result = await attempt(url, cache, options)
       if (result.kind === 'ok') {
         const arrayPath = chunkArrayPath(relative)
         if (arrayPath) {
@@ -159,28 +239,19 @@ export function createZarrFetchStore(rootUrl: string): ZarrFetchStore {
         }
         return result.bytes
       }
-      if (result.kind === 'network') {
-        if (canRetry) {
-          await sleep(backoffMs(tries), signal)
-          continue
-        }
-        throw new ZarrFetchError('network', `[zarrFetch] network/CORS error: ${url}`, url)
-      }
-      const { status } = result
-      if (status === 404) {
-        if (missing === 'error') {
-          throw new ZarrFetchError('not_found', `[zarrFetch] object not found: ${url}`, url, 404)
-        }
-        return undefined
-      }
-      if (status === 403) {
-        throw new ZarrFetchError('forbidden', `[zarrFetch] access forbidden: ${url}`, url, 403)
-      }
-      if (canRetry && RETRY_STATUS.has(status)) {
+      const attempts = tries + 1
+      if (canRetry && (result.kind !== 'status' || RETRY_STATUS.has(result.status))) {
+        options.demand?.onRetry(relative, attempts)
         await sleep(backoffMs(tries), signal)
         continue
       }
-      throw new ZarrFetchError('http', `[zarrFetch] HTTP ${status}: ${url}`, url, status)
+      if (result.kind !== 'status') {
+        throw new ZarrFetchError(result.kind, url, attempts, result.status, result.cause)
+      }
+      const { status } = result
+      if (status === 404 && missing === 'absent') return undefined
+      const code = status === 404 ? 'not_found' : status === 403 ? 'forbidden' : 'http'
+      throw new ZarrFetchError(code, url, attempts, status)
     }
   }
 

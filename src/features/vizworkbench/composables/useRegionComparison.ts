@@ -24,6 +24,7 @@
  * deleted ROI, a re-run KMeans).
  */
 
+import { zarrErrorMessage } from '@/features/vizworkbench/utils/zarrErrorMessage'
 import { ref, computed, reactive, shallowRef, watch, onScopeDispose, type Ref } from 'vue'
 import {
   getSharedZarrContext,
@@ -402,7 +403,7 @@ export function useRegionComparison(deps: {
         return
       }
       console.error('[useRegionComparison] compare failed:', e)
-      error.value = t('vizworkbench.compare.failed')
+      error.value = zarrErrorMessage(e) ?? t('vizworkbench.compare.failed')
     } finally {
       if (controller === ctrl) controller = null
       if (!cancelled()) comparing.value = false

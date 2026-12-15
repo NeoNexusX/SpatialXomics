@@ -1,4 +1,8 @@
-import { findMzRangeIndices, loadIonSliceSum } from '@/services/zarr/ionRead'
+import { zarrErrorMessage } from '@/features/vizworkbench/utils/zarrErrorMessage'
+import { zarrSettings } from '@/shared/config/zarr'
+import { ZarrTasks } from '@/services/zarr/zarrTasks'
+import type { ReadOptions } from '@/services/zarr/zarrReader'
+import { readIonImage, type LoadedIonImage } from '@/services/zarr/ionRead'
 export { loadIonMatrixByIndex, findClosestMzIndex } from '@/services/zarr/ionRead'
 /**
  * Ion image composable — loads zarr data on demand from the run's zarr CDN URL.
@@ -8,9 +12,8 @@ export { loadIonMatrixByIndex, findClosestMzIndex } from '@/services/zarr/ionRea
  *     the spectra group (the spectrum panel switches via spectrumView)
  *   - processed: TIC image + per-pixel spectrum
  *
- * selectedMzIndex is the single source of truth for the ion image (continuous);
- * pixelSpectrum is the source of truth for the per-pixel spectrum (both modes).
- * selectedMz is derived from selectedMzIndex + mzAxis (continuous only).
+ * selectedMzIndex tracks intent. loadedIonImage tracks the last successful
+ * matrix and its acquisition window, including while a replacement is pending.
  *
  * ⚠️ 模块级单例：store / mzAxisRef / dataModeRef 等约 20 个状态已抽到
  * services/zarr/zarrSharedState（跨 feature 共享 API，assistant 只读消费），
@@ -18,11 +21,10 @@ export { loadIonMatrixByIndex, findClosestMzIndex } from '@/services/zarr/ionRea
  * 路由是单实例（/viz 组件复用 + onUnmounted dispose），因此成立；
  * 但切勿同时挂载两个消费者（KeepAlive 多实例、第二页签组件），否则后 init 的
  * 实例会 dispose 前者仍在用的 store。如需多实例，须重构为 provide/inject 工厂。
- * 生命周期竞态由 initGeneration 代次守卫：init() 进行中发生 disposeZarrState()
- * 或新一轮 init()，旧 init 在每个 await 检查点放弃并 dispose 自己的孤儿 store。
+ * 初始加载按页面代次隔离；后续交互由各自的任务信号取消。
  */
 
-import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, shallowRef } from 'vue'
 import { getZarrUrl } from '@/services/zarr/api/zarrAccessApi'
 import { MissingTicError, ZarrIncompatibleError, ZarrStore } from '@/services/zarr/zarrStore'
 import {
@@ -51,7 +53,7 @@ import {
   resetZarrSharedState,
 } from '@/services/zarr/zarrSharedState'
 import { buildSpectrumChartData } from '@/features/vizworkbench/utils/spectrumChartData'
-import { ZARR_STORE } from '@/shared/config/defaults'
+import { clampMzTolerance, ZARR_STORE } from '@/shared/config/defaults'
 import { getConfig } from '@/shared/config'
 import { t } from '@/i18n'
 
@@ -84,15 +86,11 @@ export {
  * of persisting for the entire SPA lifetime.
  */
 export function disposeZarrState(): void {
+  tasks.dispose()
   initGeneration++ // 作废进行中的 init（若有），它会在下个检查点自行清理
   store?.dispose()
   setZarrStore(null)
 
-  ionImageRequestId++
-  pixelSpectrumRequestId++
-  normalizationRequestId++
-  normalizationCache.clear()
-  normalizationPending.clear()
   resetZarrSharedState()
 }
 
@@ -141,36 +139,7 @@ export async function loadMeanSpectrum(): Promise<void> {
     if (store !== requestStore) return
     console.error('[useZarrIonImage] loadMeanSpectrum failed:', e)
     spectrumLoading.value = false
-    spectrumError.value = e instanceof Error ? e.message : String(e)
-  }
-}
-
-// ---- TIC image loading (processed mode) ----
-
-async function loadTICImage(): Promise<void> {
-  const requestStore = store
-  if (!requestStore) return
-  if (dataModeRef.value !== 'processed') return
-
-  ticLoading.value = true
-  ticError.value = null
-
-  try {
-    // 只用 zarr 预存的 stats/tic：缺失时直接报错，不再扫描全部 intensity 自己算
-    const matrix = await requestStore.loadTIC()
-    if (store !== requestStore) return
-    ticMatrix.value = matrix
-    ticLoading.value = false
-  } catch (e) {
-    if (store !== requestStore) return
-    console.error('[useZarrIonImage] loadTICImage failed:', e)
-    ticLoading.value = false
-    ticError.value =
-      e instanceof MissingTicError
-        ? t('vizworkbench.ionImage.noTic')
-        : e instanceof Error
-          ? e.message
-          : String(e)
+    spectrumError.value = zarrErrorMessage(e) ?? (e instanceof Error ? e.message : String(e))
   }
 }
 
@@ -195,8 +164,8 @@ export async function loadPixelSpectrum(pixelIndex: number): Promise<void> {
     spectrumView.value = 'pixel'
     return
   }
-  const requestId = ++pixelSpectrumRequestId
-  const isCurrent = () => requestId === pixelSpectrumRequestId && store === requestStore
+  const signal = tasks.start('pixel')
+  const isCurrent = () => !signal.aborted && store === requestStore
 
   requestedPixelIndex.value = pixelIndex
   // 点击像素即切到像素谱；请求期间用户仍可切回平均谱，返回时不再强制切换
@@ -205,7 +174,7 @@ export async function loadPixelSpectrum(pixelIndex: number): Promise<void> {
   pixelSpectrumError.value = null
 
   try {
-    const spectrum = await requestStore.getPixelSpectrum(pixelIndex)
+    const spectrum = await requestStore.getPixelSpectrum(pixelIndex, { signal })
     if (!isCurrent()) return
     if (!spectrum) {
       pixelSpectrum.value = null
@@ -218,29 +187,29 @@ export async function loadPixelSpectrum(pixelIndex: number): Promise<void> {
     console.error('[useZarrIonImage] loadPixelSpectrum failed:', e)
     // 旧谱已与当前选中的像素不对应：清空，交给错误态 + 重试
     pixelSpectrum.value = null
-    pixelSpectrumError.value = e instanceof Error ? e.message : String(e)
+    pixelSpectrumError.value = zarrErrorMessage(e) ?? (e instanceof Error ? e.message : String(e))
   } finally {
     if (isCurrent()) pixelSpectrumLoading.value = false
   }
 }
 
-const normalizationCache = new Map<'tic', Float32Array>()
-const normalizationPending = new Map<'tic', { store: ZarrStore; promise: Promise<Float32Array> }>()
-let normalizationRequestId = 0
-let ionImageRequestId = 0
-let pixelSpectrumRequestId = 0
+let tasks = new ZarrTasks()
 /** init 代次：disposeZarrState() / 每次 init() 递增，用于作废进行中的旧 init。 */
 let initGeneration = 0
 
 // ---- Main composable ----
 
 export function useZarrIonImage() {
+  let owner = 0
+  const ownsSession = () => owner !== 0 && owner === initGeneration
+
   // Continuous mode state
   const selectedMzIndex = ref(0)
   const mzTolerance = ref<number>(ZARR_STORE.defaultMzTolerance)
-  const ionMatrix = ref<Float32Array | null>(null)
-  /** m/z of the loaded ionMatrix. selectedMz moves before the new image arrives, and a failed load keeps the old one. */
-  const ionMatrixMz = shallowRef<number | null>(null)
+  const loadedIonImage = shallowRef<LoadedIonImage | null>(null)
+  const ionMatrix = computed(() => loadedIonImage.value?.matrix ?? null)
+  const ionMatrixMz = computed(() => loadedIonImage.value?.mz ?? null)
+  const ionMatrixTolerance = computed(() => loadedIonImage.value?.tolerance ?? null)
   /** Acquired grid cells (1 = has a spectrum), from axes/coordinates. */
   const acquiredMask = shallowRef<Uint8Array | null>(null)
   const normalizationFactors = shallowRef<Float32Array | null>(null)
@@ -260,8 +229,11 @@ export function useZarrIonImage() {
   /** The single image of this dataset: the selected ion image, or the TIC image of processed data. */
   const imageMatrix = computed(() => (isProcessed.value ? ticMatrix.value : ionMatrix.value))
 
-  /** zarr 是否预存 stats/tic（TIC 归一化的唯一数据源，ready 后才有值） */
-  const hasTic = computed(() => (ready.value ? !!store?.hasTIC : false))
+  // Continuous runs discover TIC availability only on the first normalization request.
+  const ticUnavailable = ref(false)
+  const hasTic = computed(
+    () => ready.value && (isContinuous.value ? !ticUnavailable.value : !!store?.hasTIC),
+  )
 
   // selectedMz is DERIVED from selectedMzIndex + mzAxis — never written directly
   const selectedMz = computed(() => {
@@ -273,216 +245,244 @@ export function useZarrIonImage() {
 
   // ---- Continuous mode: load ion image for a given m/z index ----
 
+  let toleranceTimer: ReturnType<typeof setTimeout> | undefined
+  function cancelToleranceReload() {
+    clearTimeout(toleranceTimer)
+    toleranceTimer = undefined
+  }
+
+  // Both first paint and later selections publish the matrix and its label in one write.
+  async function selectAndLoad(idx: number, options: ReadOptions) {
+    cancelToleranceReload()
+    selectedMzIndex.value = idx
+    const image = await readIonImage(idx, mzTolerance.value, options)
+    options.signal?.throwIfAborted()
+    loadedIonImage.value = image
+  }
+
   const loadForMzIndex = async (idx: number) => {
-    if (!mzAxisRef.value || !ready.value || idx < 0 || idx >= mzAxisRef.value.length) return
-    if (dataModeRef.value !== 'continuous') return
-    const requestId = ++ionImageRequestId
-    const requestStore = store
+    if (
+      !ownsSession() ||
+      !ready.value ||
+      !isContinuous.value ||
+      !Number.isInteger(idx) ||
+      mzAxisRef.value?.[idx] == null
+    )
+      return
+    const signal = tasks.start('ion')
     loading.value = true
     error.value = null
-    selectedMzIndex.value = idx
-    // 钳位容差到 [min, max]，防止外部传入越界值导致空区间或全表扫描
-    const tol = Math.min(
-      ZARR_STORE.maxMzTolerance,
-      Math.max(ZARR_STORE.minMzTolerance, mzTolerance.value),
-    )
     try {
-      const matrix = await loadIonSliceSum(findMzRangeIndices(idx, tol))
-      // Ignore a stale response after another peak/run has been selected.
-      if (requestId !== ionImageRequestId || store !== requestStore) return
-      ionMatrix.value = matrix
-      ionMatrixMz.value = mzAxisRef.value?.[idx] ?? null
+      await selectAndLoad(idx, { signal })
     } catch (e) {
-      if (requestId !== ionImageRequestId || store !== requestStore) return
-      // UI 只说「什么问题」，底层原因留在控制台
-      error.value = t('vizworkbench.ionImage.updateFailed')
+      if (signal.aborted) return
+      error.value = zarrErrorMessage(e) ?? t('vizworkbench.ionImage.updateFailed')
       console.error('[useZarrIonImage] loadForMzIndex failed:', e)
     } finally {
-      if (requestId === ionImageRequestId) loading.value = false
+      if (!signal.aborted) loading.value = false
     }
   }
 
-  const loadNormalization = async (mode: 'tic') => {
-    if (!store || !ready.value) return
-    const requestId = ++normalizationRequestId
-    const requestStore = store
-    normalizationFactors.value = null
-    const cached = normalizationCache.get(mode)
-    if (cached) {
-      if (requestId === normalizationRequestId && store === requestStore) {
-        normalizationFactors.value = cached
-      }
-      return
-    }
+  // TIC factors are independent of m/z. Keep only the mapped raster for this page.
+  let cachedTic: Float32Array | null = null
+  const loadNormalization = async () => {
+    if (!ownsSession() || !store || !isContinuous.value || !hasTic.value) return
+    const signal = tasks.start('normalization')
     normalizationLoading.value = true
     normalizationError.value = null
     try {
-      const pending = normalizationPending.get(mode)
-      let promise = pending && pending.store === requestStore ? pending.promise : null
-      if (!promise) {
-        // 归一化因子只来自 zarr 预存的 stats/tic 矩阵（一个小数组请求），
-        // 不在前端扫描 intensity；旧数据没有 stats/tic 时 loadTIC 直接报错。
-        // TIC：x / TIC[p]。
-        // （RMS 归一化暂未提供：真·RMS（√(ΣI²/N)）无法从 ΣI 还原，
-        //  等后端存了逐像素 RMS/平方和矩阵再加。）
-        promise = requestStore.loadTIC()
-        const trackedPromise = promise.finally(() => {
-          if (normalizationPending.get(mode)?.promise === trackedPromise) {
-            normalizationPending.delete(mode)
-          }
-        })
-        normalizationPending.set(mode, { store: requestStore, promise: trackedPromise })
-      }
-      const factors = await promise
-      if (store !== requestStore) return
-      normalizationCache.set(mode, factors)
-      // The computation is independent of the selected m/z. If the user switched
-      // back to Linear while it was running, keep the cache but don't re-apply it.
-      if (requestId !== normalizationRequestId) return
+      const factors = cachedTic ?? (await store.loadTIC({ signal }))
+      if (signal.aborted) return
+      cachedTic = factors
       normalizationFactors.value = factors
     } catch (e) {
-      if (store !== requestStore) return
-      // 「旧数据没有预计算 TIC」是用户可懂的原因，单独说明；其余统一一句话
+      if (signal.aborted) return
+      normalizationFactors.value = null
+      if (e instanceof MissingTicError) ticUnavailable.value = true
       normalizationError.value =
         e instanceof MissingTicError
           ? t('vizworkbench.ionImage.noTic')
-          : t('vizworkbench.ionImage.loadFailed')
-      if (requestId !== normalizationRequestId) return
-      normalizationFactors.value = null
+          : (zarrErrorMessage(e) ?? t('vizworkbench.ionImage.loadFailed'))
+      console.error('[useZarrIonImage] loadNormalization failed:', e)
     } finally {
-      if (requestId === normalizationRequestId) normalizationLoading.value = false
+      if (!signal.aborted) normalizationLoading.value = false
     }
   }
   const clearNormalization = () => {
-    normalizationRequestId++
+    if (ownsSession()) tasks.cancel('normalization')
     normalizationFactors.value = null
     normalizationError.value = null
     normalizationLoading.value = false
   }
 
   function setMzTolerance(value: number) {
-    mzTolerance.value = value
+    const tolerance = clampMzTolerance(value)
+    if (tolerance === mzTolerance.value) return
+    mzTolerance.value = tolerance
+    if (!ownsSession() || !ready.value || !isContinuous.value) return
+    // Cancel obsolete work immediately. Debounce only the replacement request.
+    tasks.cancel('ion')
+    loading.value = false
+    cancelToleranceReload()
+    toleranceTimer = setTimeout(() => loadForMzIndex(selectedMzIndex.value), 300)
   }
-
-  const loadDefaultImage = async () => {
-    const axis = mzAxisRef.value
-    if (!axis?.length || !ready.value) return
-    const idx = Math.floor(axis.length / 2)
-    await loadForMzIndex(idx)
-  }
-
-  // ---- Tolerance change → reload current ion image ----
-  // 输入框每按一次键都会触发 update:mzTolerance，因此做 300ms 防抖，
-  // 避免连续请求 OSS chunk。防抖后仅重载当前 m/z，保持当前强度标度。
-  let toleranceTimer: ReturnType<typeof setTimeout> | null = null
-  watch(mzTolerance, () => {
-    if (!ready.value || dataModeRef.value !== 'continuous') return
-    if (selectedMzIndex.value < 0) return
-    if (toleranceTimer) clearTimeout(toleranceTimer)
-    toleranceTimer = setTimeout(() => {
-      loadForMzIndex(selectedMzIndex.value)
-    }, 300)
-  })
-
-  onBeforeUnmount(() => {
-    if (toleranceTimer) {
-      clearTimeout(toleranceTimer)
-      toleranceTimer = null
-    }
-  })
 
   // ---- Initialization ----
 
-  const init = async (runId: string) => {
+  const progressText = ref('')
+  let run = ''
+
+  const init = async (runId: string, retry = false) => {
     if (!runId) return
+    if (!retry) {
+      disposeZarrState()
+      tasks = new ZarrTasks()
+      owner = initGeneration
+      run = runId
+      selectedMzIndex.value = 0
+      mzTolerance.value = ZARR_STORE.defaultMzTolerance
+      ticUnavailable.value = false
+      cancelToleranceReload()
+      cachedTic = null
+      clearNormalization()
+      loadedIonImage.value = null
+      acquiredMask.value = null
+    }
+    const gen = owner
+    if (gen !== initGeneration) return
+    const signal = tasks.start('initial')
+    const config = zarrSettings(getConfig().zarr)
+    let timedOut = false
+    const active = () => gen === initGeneration && !signal.aborted
+    const timer = setTimeout(() => {
+      if (!active()) return
+      timedOut = true
+      tasks.cancel('initial')
+    }, config.initialLoadTimeoutMs)
+    const pendingProgress = new Map<string, string>()
+    const options: ReadOptions = {
+      priority: 'critical',
+      signal,
+      onProgress(path, done, total) {
+        if (!active()) return
+        const values = { done, total }
+        const text = path.includes('coordinates')
+          ? t('vizworkbench.ionImage.progress.coordinates', values)
+          : path.includes('stats/tic')
+            ? t('vizworkbench.ionImage.progress.tic', values)
+            : path.includes('axes/mz')
+              ? t('vizworkbench.ionImage.progress.axis', values)
+              : t('vizworkbench.ionImage.progress.intensity', values)
+        // Parallel branches finish independently. Keep showing the branch
+        // that is still outstanding when a faster one reaches 100%.
+        if (done < total) pendingProgress.set(path, text)
+        else pendingProgress.delete(path)
+        progressText.value =
+          done < total
+            ? text
+            : (pendingProgress.values().next().value ?? t('vizworkbench.ionImage.loadingResult'))
+      },
+      onRetry(_path, attempt) {
+        if (active())
+          progressText.value = t('vizworkbench.ionImage.progress.retry', {
+            attempt,
+            max: config.maxRetries,
+          })
+      },
+    }
     loading.value = true
     error.value = null
     ready.value = false
-
-    // Reset all state. Bumping initGeneration invalidates any init still in
-    // flight: it will abort at its next checkpoint and dispose its own orphaned
-    // store (it must NOT touch the new session's store).
-    disposeZarrState()
-    const gen = initGeneration
-    normalizationFactors.value = null
-    normalizationError.value = null
-    ionMatrix.value = null
-    ionMatrixMz.value = null
-    acquiredMask.value = null
-
-    /** True while this init is still the latest lifecycle (no dispose/re-init since). */
-    const isCurrent = () => gen === initGeneration
-    /** Abort this stale init: dispose the store we created (it is no longer
-     *  reachable via the module-level `store`) and stop writing shared refs. */
-    const abortIfStale = (s: ZarrStore): boolean => {
-      if (isCurrent() && store === s) return false
-      s.dispose()
-      return true
-    }
-
+    ticError.value = null
+    progressText.value = t('vizworkbench.ionImage.loadingResult')
     try {
-      // 并发上限、chunk 缓存容量、扫描窗口取运行时 config.json 的 zarr 块
-      // （缺省 128 并发 / 128 MB / 16）
-      const zarrCfg = getConfig().zarr
-      const zarrUrl = await getZarrUrl(runId)
-      // 如果 await getZarrUrl 期间发生了 dispose/重新 init，直接放弃本次加载
-      if (!isCurrent()) return
-      const s = new ZarrStore(zarrUrl, {
-        maxConcurrency: zarrCfg?.maxConcurrency,
-        chunkCacheMB: zarrCfg?.chunkCacheMB,
-        scanWindow: zarrCfg?.scanWindow,
-      })
-      setZarrStore(s)
-      setZarrSource({ runId, url: zarrUrl })
-      await s.init()
-      // 如果 await 期间发生了 disposeZarrState()（用户离开页面）或重新 init()，放弃本次加载
-      if (abortIfStale(s)) return
-
-      // Set mode and row axis
+      let s = store
+      if (!s) {
+        const url = await getZarrUrl(runId, signal)
+        signal.throwIfAborted()
+        s = new ZarrStore(url, config)
+        setZarrStore(s)
+        setZarrSource({ runId, url })
+      }
+      await s.init(options, true)
+      signal.throwIfAborted()
       dataModeRef.value = s.dataMode
       rowAxisRef.value = s.rowAxis
-      metadataAttrsRef.value = s.metadataAttrs
-
-      // Set spatial dimensions
       const [height, width] = s.spatialShape
-      ionDims.value = { width, height }
-      // Only the ROI collect tool reads it, and the coordinates behind it load with the first image anyway.
-      s.loadAcquiredRaster().then(
-        (raster) => {
-          if (isCurrent() && store === s) acquiredMask.value = raster
-        },
-        (e: unknown) => console.warn('[useZarrIonImage] acquired pixels unavailable:', e),
-      )
-
+      ionDims.value = { height, width }
       if (s.dataMode === 'continuous') {
-        // Load shared m/z axis
-        const mzAxis = await s.loadMzAxis()
-        if (abortIfStale(s)) return
-        if (!mzAxis) throw new Error('[useZarrIonImage] continuous data is missing its m/z axis')
-        mzAxisRef.value = mzAxis
-
-        ready.value = true
-        await loadDefaultImage()
-        if (abortIfStale(s)) return
-        loadMeanSpectrum() // background
+        const axis = await s.loadMzAxis(options)
+        signal.throwIfAborted()
+        if (!axis?.length) throw new Error('Missing shared m/z axis')
+        mzAxisRef.value = axis
+        progressText.value = t('vizworkbench.ionImage.loading')
+        await selectAndLoad(Math.floor(axis.length / 2), options)
+        signal.throwIfAborted()
       } else {
-        // Processed mode: load TIC image
-        ready.value = true
-        await loadTICImage()
+        ticLoading.value = true
+        progressText.value = t('vizworkbench.ionImage.loadingTic')
+        const matrix = await s.loadTIC(options)
+        signal.throwIfAborted()
+        ticMatrix.value = matrix
       }
+      ready.value = true
+      // Auxiliary data never gates the image. Its own failure cannot undo it.
+      void s
+        .loadAcquiredRaster()
+        .then((mask) => {
+          if (active()) acquiredMask.value = mask
+        })
+        .catch(() => {})
+      void s
+        .loadMetadata()
+        .then((attrs) => {
+          if (!active()) return
+          metadataAttrsRef.value = attrs
+          if (meanSpectrumRef.value && mzAxisRef.value) {
+            meanChartData.value = buildSpectrumChartData(
+              mzAxisRef.value,
+              meanSpectrumRef.value,
+              isProfileSpectrum(),
+            )
+          }
+        })
+        .catch(() => {})
+      if (s.dataMode === 'continuous') void loadMeanSpectrum()
     } catch (e) {
-      if (!isCurrent()) return // 本次会话已被 dispose/替换，错误不必再呈现
-      console.error('[useZarrIonImage] init failed:', e)
-      // v1.0 等不再支持的布局：给出本地化的「格式不兼容」提示，而不是底层读取错误；
-      // 其余失败只报一句话，原因进控制台
-      error.value =
-        e instanceof ZarrIncompatibleError
+      if (gen !== initGeneration || (signal.aborted && !timedOut)) return
+      tasks.cancel('initial')
+      error.value = timedOut
+        ? t('vizworkbench.ionImage.timeout')
+        : e instanceof ZarrIncompatibleError
           ? t('vizworkbench.ionImage.incompatibleFormat')
-          : t('vizworkbench.ionImage.loadFailed')
+          : e instanceof MissingTicError
+            ? t('vizworkbench.ionImage.noTic')
+            : (zarrErrorMessage(e) ?? t('vizworkbench.ionImage.loadFailed'))
+      if (dataModeRef.value === 'processed') ticError.value = error.value
+      console.error('[useZarrIonImage] init failed:', e)
     } finally {
-      if (isCurrent()) loading.value = false
+      clearTimeout(timer)
+      if (gen === initGeneration) {
+        loading.value = false
+        ticLoading.value = false
+        progressText.value = ''
+      }
     }
   }
+
+  const retryImage = () => {
+    if (loading.value) return
+    if (ready.value) return loadForMzIndex(selectedMzIndex.value)
+    return init(run, true)
+  }
+  onBeforeUnmount(() => {
+    if (ownsSession()) disposeZarrState()
+    cancelToleranceReload()
+    cachedTic = null
+    normalizationFactors.value = null
+    loadedIonImage.value = null
+    acquiredMask.value = null
+  })
 
   return reactive({
     // Common
@@ -490,8 +490,10 @@ export function useZarrIonImage() {
     selectedMz,
     mzTolerance,
     setMzTolerance,
+    loadedIonImage,
     ionMatrix,
     ionMatrixMz,
+    ionMatrixTolerance,
     imageMatrix,
     acquiredMask,
     ionCols,
@@ -503,6 +505,8 @@ export function useZarrIonImage() {
     error,
     ready,
     init,
+    retryImage,
+    progressText,
 
     // Continuous mode
     /** Load the ion image of an m/z axis index; selectedMzIndex moves at once. */

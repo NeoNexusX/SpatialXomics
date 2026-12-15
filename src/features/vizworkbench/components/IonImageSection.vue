@@ -39,10 +39,21 @@ function resetControls() {
 }
 
 /** 图像标题 */
-const imageTitle = computed(() => t('vizworkbench.ionImage.title'))
+const imageTitle = computed(() => {
+  const { ionMatrixTolerance, mzTolerance } = props.zarr
+  if (
+    !props.multiIon.overlayActive &&
+    ionMatrixTolerance != null &&
+    ionMatrixTolerance !== mzTolerance
+  ) {
+    return t('vizworkbench.ionImage.appliedTolerance', { tolerance: ionMatrixTolerance })
+  }
+  return t('vizworkbench.ionImage.title')
+})
 
 /** 图像加载占位提示 */
 const processedPlaceholder = computed(() => {
+  if (props.zarr.progressText) return props.zarr.progressText
   if (props.zarr.dataMode === 'processed') return t('vizworkbench.ionImage.loadingTic')
   if (props.zarr.dataMode === null) return t('vizworkbench.ionImage.loadingResult')
   return t('vizworkbench.ionImage.loading')
@@ -102,17 +113,25 @@ onBeforeUnmount(() => {
         <p class="kawaru-text-112 font-semibold text-error">
           {{ $t('vizworkbench.ionImage.loadFailed') }}
         </p>
-        <p class="kawaru-text-68 text-base-content/60 break-words">{{ zarr.error }}</p>
+        <p
+          v-if="zarr.error !== $t('vizworkbench.ionImage.loadFailed')"
+          class="kawaru-text-68 text-base-content/60 break-words"
+        >
+          {{ zarr.error }}
+        </p>
+        <button type="button" class="btn btn-sm btn-primary" @click="zarr.retryImage()">
+          {{ $t('vizworkbench.ionImage.retry') }}
+        </button>
       </div>
       <div
         v-else-if="!display.matrix"
         class="flex-1 flex items-center justify-center text-base-content/40 kawaru-text-95"
       >
-        {{ processedPlaceholder }}
+        <span role="status">{{ processedPlaceholder }}</span>
       </div>
       <div v-else class="flex-1 min-h-0 relative overflow-hidden">
         <IonImageViewer
-          :selected-mz="zarr.selectedMz"
+          :selected-mz="zarr.ionMatrixMz ?? zarr.selectedMz"
           :mz-tolerance="zarr.mzTolerance"
           :colormap="display.colormap"
           :intensity-scale="display.intensityScale"
@@ -167,9 +186,13 @@ onBeforeUnmount(() => {
         </div>
         <div
           v-if="zarr.error"
-          class="absolute left-3 right-3 top-3 z-30 rounded-lg border border-error/30 bg-error/10 px-3 py-2 kawaru-text-68 text-error shadow-sm backdrop-blur-sm"
+          role="alert"
+          class="absolute left-3 right-3 bottom-3 z-30 rounded-lg border border-error/30 bg-error/10 px-3 py-2 kawaru-text-68 text-error shadow-sm backdrop-blur-sm"
         >
-          {{ $t('vizworkbench.ionImage.updateFailed') }}
+          {{ zarr.error }}
+          <button class="btn btn-xs ml-2" type="button" @click="zarr.retryImage()">
+            {{ $t('vizworkbench.ionImage.retry') }}
+          </button>
         </div>
       </div>
     </div>

@@ -119,6 +119,165 @@ describe('ZarrStore', () => {
     vi.restoreAllMocks()
   })
 
+  it('opens continuous images while spectra metadata stalls and reopens spectra on demand', async () => {
+    await putContinuous()
+    const serve = globalThis.fetch
+    let aborted = false
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      if (!url.endsWith('/spectra/zarr.json') || aborted) return serve(url, init)
+      return new Promise<Response>((_, reject) => {
+        init.signal!.addEventListener('abort', () => {
+          aborted = true
+          reject(init.signal!.reason)
+        })
+      })
+    })
+    const store = new ZarrStore(fixture.url)
+    stores.push(store)
+    await store.init({ priority: 'critical' }, true)
+    expect(Array.from(await store.getSummedIonImageByMzIndices([2]))).toEqual([
+      10, 11, 12, 13, 14, 0,
+    ])
+    expect(aborted).toBe(true)
+    expect(fixture.requests('spectra/')).toEqual([])
+    expect(fixture.requests('stats/')).toEqual([])
+    expect(fixture.requests('analysis/')).toEqual([])
+    expect(Array.from((await store.getPixelSpectrum(1))!.intensity)).toEqual([10, 11, 12, 13])
+  })
+
+  it('surfaces coordinate failure while TIC hangs, cancels its siblings and permits retry', async () => {
+    await putProcessed()
+    await fixture.array('stats/tic', 'float64', [N_PIXELS], [2], Float64Array.of(6, 9, 0, 13, 0))
+    const serve = globalThis.fetch
+    let ticSignal: AbortSignal | undefined
+    let failCoordinates: (() => void) | undefined
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      if (url.endsWith('/stats/tic/c/0')) {
+        return new Promise<Response>((_, reject) => {
+          ticSignal = init.signal!
+          ticSignal.addEventListener('abort', () => reject(init.signal!.reason))
+        })
+      }
+      if (url.endsWith('/axes/coordinates/c/0/0')) {
+        return new Promise<Response>((resolve) => {
+          failCoordinates = () => resolve(new Response(null, { status: 403 }))
+        })
+      }
+      return serve(url, init)
+    })
+    const store = new ZarrStore(fixture.url)
+    stores.push(store)
+    const pending = store.init({ priority: 'critical' }, true)
+    await vi.waitFor(() => expect(ticSignal && failCoordinates).toBeDefined())
+    failCoordinates!()
+    await expect(pending).rejects.toMatchObject({ code: 'forbidden' })
+    expect(ticSignal!.aborted).toBe(true)
+    vi.stubGlobal('fetch', serve)
+    await store.init({ priority: 'critical' }, true)
+    expect(Array.from(await store.loadTIC())).toEqual([6, 9, 0, 13, 0, 0])
+  })
+
+  it('opens pixel rows once for simultaneous reads and preserves offsets for a sparse ROI', async () => {
+    await putContinuous()
+    await fixture.array(
+      'spectra/intensity',
+      'float32',
+      [20],
+      [20],
+      Float32Array.from({ length: 20 }, (_, i) => i),
+    )
+    const store = await openStore()
+    const open = vi.spyOn(store['reader'], 'requireArray')
+    const [a, b] = await Promise.all([store.getPixelSpectrum(1), store.getPixelSpectrum(2)])
+    expect(open.mock.calls.map(([path]) => path)).toEqual(['spectra/intensity', 'spectra/offsets'])
+    expect(Array.from(a!.intensity)).toEqual([4, 5, 6, 7])
+    expect(Array.from(b!.intensity)).toEqual([8, 9, 10, 11])
+    const result = await store.compareRegions([Uint8Array.of(0, 0, 1, 0, 0, 0)], { binWidth: 0.1 })
+    expect(Array.from(result.sum[0]!)).toEqual([8, 9, 10, 11])
+  })
+
+  it('rejects an axis with a different number of ions than the offset table', async () => {
+    await putContinuous()
+    await fixture.array('axes/mz', 'float64', [3], [3], Float64Array.of(100, 200, 300))
+    await expect(openStore()).rejects.toThrow('shared m/z axis')
+  })
+
+  it('cancels a failed sum without interrupting another consumer of the same slice', async () => {
+    await putContinuous()
+    const store = await openStore()
+    const serve = globalThis.fetch
+    let release!: () => void
+    let shared: AbortSignal | undefined
+    let fail!: () => void
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      if (url.endsWith('/ion_image/intensity/c/0')) {
+        shared = init.signal!
+        return new Promise<Response>((resolve) => {
+          release = () => resolve(serve(url, init))
+        })
+      }
+      if (url.endsWith('/ion_image/intensity/c/1')) {
+        return new Promise<Response>((resolve) => {
+          fail = () => resolve(new Response(null, { status: 403 }))
+        })
+      }
+      return serve(url, init)
+    })
+    const sum = store.getSummedIonImageByMzIndices([0, 2])
+    const other = store.getSummedIonImageByMzIndices([1])
+    await vi.waitFor(() => expect(shared && fail).toBeDefined())
+    fail()
+    await expect(sum).rejects.toMatchObject({ code: 'forbidden' })
+    expect(shared!.aborted).toBe(false)
+    release()
+    expect(Array.from(await other)).toEqual([5, 6, 7, 8, 9, 0])
+    expect(fixture.requests('ion_image/intensity/c/0')).toHaveLength(1)
+  })
+
+  it('opens a processed TIC without requesting ion, mean or pixel data', async () => {
+    await putProcessed()
+    await fixture.array(
+      'stats/tic',
+      'float64',
+      [N_PIXELS],
+      [2],
+      Float64Array.from([6, 9, 0, 13, 0]),
+    )
+    const store = new ZarrStore(fixture.url)
+    stores.push(store)
+    await store.init({ priority: 'critical' }, true)
+    expect(Array.from(await store.loadTIC())).toEqual([6, 9, 0, 13, 0, 0])
+    expect(fixture.requests('spectra/')).toEqual(['spectra/zarr.json'])
+    expect(fixture.requests('ion_image/')).toEqual([])
+    expect(fixture.requests('metadata/')).toEqual([])
+    expect(fixture.requests('stats/mean_spectrum/')).toEqual([])
+    expect(fixture.requests('stats/tic/c/')).toHaveLength(3)
+  })
+
+  it('rejects an incomplete sum and reuses intact dense slices on retry across windows', async () => {
+    await putContinuous()
+    await fixture.array(
+      'ion_image/intensity',
+      'float32',
+      [20],
+      [5],
+      Float32Array.from({ length: 20 }, (_, i) => i),
+    )
+    const store = new ZarrStore(fixture.url, { ionReadWindow: 2 })
+    stores.push(store)
+    await store.init()
+    fixture.statuses.set('ion_image/intensity/c/3', 403)
+    await expect(store.getSummedIonImageByMzIndices([0, 1, 2, 3])).rejects.toMatchObject({
+      code: 'forbidden',
+    })
+    fixture.statuses.clear()
+    expect(Array.from(await store.getSummedIonImageByMzIndices([0, 1, 2, 3]))).toEqual([
+      30, 34, 38, 42, 46, 0,
+    ])
+    expect(fixture.requests('ion_image/intensity/c/0')).toHaveLength(1)
+    expect(fixture.requests('ion_image/intensity/c/3')).toHaveLength(2)
+  })
+
   it('rejects the v1.0 single data/ group layout as incompatible', async () => {
     await putCommon()
     await fixture.array('axes/mz', 'float64', [N_MZ], [N_MZ], Float64Array.from(MZ_AXIS))

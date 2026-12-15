@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, toRef } from 'vue'
+import { computed, onBeforeUnmount, ref, toRef, watch } from 'vue'
 import VizInfoPanel from '@/features/vizworkbench/components/visuals/VizInfoPanel.vue'
 import ResultVisualizationLayout from '@/features/vizworkbench/components/ResultVisualizationLayout.vue'
 import ResultHeader from '@/features/vizworkbench/components/visuals/ResultHeader.vue'
@@ -19,7 +19,6 @@ import {
   loadPixelSpectrum,
   mzAxisRef,
   getSharedZarrContext,
-  disposeZarrState,
   loadIonMatrixByIndex,
   findClosestMzIndex,
 } from '@/features/vizworkbench/composables/useZarrIonImage'
@@ -67,9 +66,13 @@ const zarr = useZarrIonImage()
 // disposeZarrState() 会让进行中的 init 自行 dispose 孤儿 store 并放弃写入模块状态。
 // The bridge contains only dataset identity and never imports the agent runtime.
 const agentGeneration = setAgentDataset(runId)
-void zarr.init(runId).then(() => {
-  if (!zarr.error) markAgentDatasetReady(agentGeneration)
-})
+watch(
+  () => zarr.ready,
+  (ready) => {
+    if (ready) markAgentDatasetReady(agentGeneration)
+  },
+)
+void zarr.init(runId)
 
 // ---- 离子图显示 ----
 
@@ -89,7 +92,12 @@ const multiIon = useIonChannels({
   tolerance: toRef(zarr, 'mzTolerance'),
   isContinuous: toRef(zarr, 'isContinuous'),
   ready: toRef(zarr, 'ready'),
-  loadMatrix: loadIonMatrixByIndex,
+  loadMatrix: (index, tolerance, options) => {
+    const image = zarr.loadedIonImage
+    if (image?.index === index && image.tolerance === tolerance)
+      return Promise.resolve(image.matrix)
+    return loadIonMatrixByIndex(index, tolerance, options)
+  },
 })
 
 // ROI collect tool: the current single image's pixels with or without signal.
@@ -112,10 +120,9 @@ useVizAgentContext({ zarr, display, meta, multiIon, roi, clustering })
 
 // 离开页面时释放模块级状态，避免大数组（mzAxis、meanChartData、ticMatrix 等）
 // 和 ZarrStore 缓存在 SPA 导航后仍驻留内存
-onUnmounted(() => {
+onBeforeUnmount(() => {
   setAgentDataset('', true)
   multiIon.reset()
-  disposeZarrState()
 })
 
 // ---- 掩膜导出 / 导入 ----
@@ -218,6 +225,7 @@ async function onSelectPixel(col: number, row: number) {
 
   // 在像素坐标中查找最近的像素；点在未采集数据的背景上时提示，谱图保持不变
   const pixelIdx = await ctx.store.findPixelByPosition(col, row)
+  if (ctx.store !== getSharedZarrContext().store) return
   if (pixelIdx < 0) {
     showToast(t('vizworkbench.page.noPixelAtPosition'), 'warning')
     return

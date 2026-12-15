@@ -21,11 +21,17 @@ describe('zarr tuning config', () => {
 
     await loadConfig()
 
-    expect(getConfig().zarr).toEqual({
-      maxConcurrency: 128,
-      chunkCacheMB: 128,
+    expect(getConfig().zarr).toMatchObject({
+      maxConcurrency: 64,
+      chunkCacheMB: 512,
       scanWindow: 16,
     })
+  })
+
+  it('bounds the cache and worker pool, allowing retries to be disabled', async () => {
+    mockConfig({ zarr: { chunkCacheMB: 8192, workerCount: 64, maxRetries: 0 } })
+    await loadConfig()
+    expect(getConfig().zarr).toMatchObject({ chunkCacheMB: 512, workerCount: 2, maxRetries: 0 })
   })
 
   it('preserves valid explicit values', async () => {
@@ -36,7 +42,7 @@ describe('zarr tuning config', () => {
 
     await loadConfig()
 
-    expect(getConfig().zarr).toEqual({
+    expect(getConfig().zarr).toMatchObject({
       maxConcurrency: 64,
       chunkCacheMB: 256,
       scanWindow: 8,
@@ -51,9 +57,9 @@ describe('zarr tuning config', () => {
 
     await loadConfig()
 
-    expect(getConfig().zarr).toEqual({
-      maxConcurrency: 128,
-      chunkCacheMB: 128,
+    expect(getConfig().zarr).toMatchObject({
+      maxConcurrency: 64,
+      chunkCacheMB: 512,
       scanWindow: 16,
     })
   })
@@ -109,7 +115,10 @@ describe('optional config blocks', () => {
   })
 
   it('passes pagination through untouched (the UI builds its select from it)', async () => {
-    mockConfig({ appName: 'Test', pagination: { defaultPageSize: 10, pageSizeOptions: [6, 10, 20] } })
+    mockConfig({
+      appName: 'Test',
+      pagination: { defaultPageSize: 10, pageSizeOptions: [6, 10, 20] },
+    })
 
     await loadConfig()
 

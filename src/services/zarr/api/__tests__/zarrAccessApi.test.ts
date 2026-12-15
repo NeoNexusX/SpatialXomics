@@ -19,7 +19,7 @@ describe('getZarrUrl', () => {
     authGet.mockResolvedValueOnce({ data: { zarr_url: ROOT } })
 
     await expect(getZarrUrl('45')).resolves.toBe(ROOT)
-    expect(authGet).toHaveBeenCalledWith('/processes/45/zarr')
+    expect(authGet).toHaveBeenCalledWith('/processes/45/zarr', { signal: undefined })
   })
 
   it('appends the trailing slash so object paths can be joined', async () => {

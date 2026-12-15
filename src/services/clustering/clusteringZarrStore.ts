@@ -39,6 +39,8 @@ const UMAP_GROUP = 'analysis/umap'
 export class ClusteringZarrStore {
   private readonly reader: ZarrReader
   private _disposed = false
+  private readonly lifetime = new AbortController()
+  private readonly readOptions = { signal: this.lifetime.signal, priority: 'background' } as const
   /** Root spatial_shape ([height, width]) - grid for embedding rasterization. */
   private spatialShape: [number, number] | null = null
 
@@ -49,6 +51,7 @@ export class ClusteringZarrStore {
   dispose(): void {
     if (this._disposed) return
     this._disposed = true
+    this.lifetime.abort()
     releaseZarrReader(this.reader)
   }
 
@@ -57,7 +60,10 @@ export class ClusteringZarrStore {
    * `spatial_shape` (the grid the embedding rasterizes onto).
    */
   async init(): Promise<void> {
-    const [group, root] = await Promise.all([this.reader.group(UMAP_GROUP), this.reader.group('')])
+    const [group, root] = await Promise.all([
+      this.reader.group(UMAP_GROUP, this.readOptions),
+      this.reader.group('', this.readOptions),
+    ])
     if (!group) throw new Error(`[ClusteringZarrStore] ${UMAP_GROUP} group not found`)
     const attrs = root?.attrs as unknown as RootAttrs | undefined
     if (!attrs?.spatial_shape) {
@@ -115,10 +121,14 @@ export class ClusteringZarrStore {
    * surfaces as "not available yet" rather than a hard error.
    */
   private async loadUmapEmbedding(): Promise<UmapEmbedding | null> {
-    const coordArray = await this.reader.array(`${UMAP_GROUP}/coordinates`, { strict: true })
+    const coordArray = await this.reader.array(`${UMAP_GROUP}/coordinates`, {
+      ...this.readOptions,
+      strict: true,
+    })
     if (!coordArray) return null
     this.expectShape(coordArray, 'coordinates', 'uint32', 2)
     const embArray = await this.reader.requireArray(`${UMAP_GROUP}/scaled_embedding`, {
+      ...this.readOptions,
       strict: true,
     })
     this.expectShape(embArray, 'scaled_embedding', 'float32', 3)
@@ -129,8 +139,8 @@ export class ClusteringZarrStore {
       )
     }
     const [coordinates, scaledEmbedding] = await Promise.all([
-      this.reader.readAll(coordArray).then((whole) => whole.data as Uint32Array),
-      this.reader.readAll(embArray).then((whole) => whole.data as Float32Array),
+      this.reader.readAll(coordArray, this.readOptions).then((whole) => whole.data as Uint32Array),
+      this.reader.readAll(embArray, this.readOptions).then((whole) => whole.data as Float32Array),
     ])
     return { coordinates, scaledEmbedding, count }
   }

@@ -1,3 +1,4 @@
+import { Demand } from '../sharedRequest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createZarrFetchStore, setZarrConcurrency, ZarrFetchError } from '../zarrFetch'
 
@@ -47,7 +48,27 @@ describe('createZarrFetchStore', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.useRealTimers()
-    setZarrConcurrency(128)
+    setZarrConcurrency(64)
+  })
+
+  it('reserves capacity for interaction and promotes a queued shared background read', async () => {
+    setZarrConcurrency(2, 1)
+    const { pending, maxRunning } = mockPendingFetch()
+    const store = createZarrFetchStore(ROOT)
+    const demand = new Demand('background')
+    const a = store.get('/a', { priority: 'background' })
+    const b = store.get('/b', { demand })
+    const c = store.get('/c', { priority: 'interactive' })
+    await settle()
+    expect(pending.map((p) => p.url)).toEqual([ROOT + 'a', ROOT + 'c'])
+    demand.promote('critical')
+    pending[1]!.release()
+    await settle()
+    expect(pending.map((p) => p.url)).toEqual([ROOT + 'a', ROOT + 'c', ROOT + 'b'])
+    pending[2]!.release()
+    pending[0]!.release()
+    await Promise.all([a, b, c])
+    expect(maxRunning()).toBe(2)
   })
 
   it('joins the root URL with the key and sends no credentials', async () => {
@@ -105,15 +126,86 @@ describe('createZarrFetchStore', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
+  it('retries a 200 response whose body fails mid-stream without publishing partial bytes', async () => {
+    vi.useFakeTimers()
+    const fetchMock = mockFetch(200)
+    let sent = false
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            if (sent) controller.error(new TypeError('ERR_HTTP2_PROTOCOL_ERROR'))
+            else controller.enqueue(Uint8Array.of(9))
+            sent = true
+          },
+        }),
+      ),
+    )
+    const pending = createZarrFetchStore(ROOT).get('/stats/tic/c/0')
+    await vi.runAllTimersAsync()
+    expect(await pending).toEqual(Uint8Array.of(1, 2, 3))
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it('aborts a stalled download and retries without holding the queue slot', async () => {
     vi.useFakeTimers()
     const { pending, fetchMock } = mockPendingFetch()
     const read = createZarrFetchStore(ROOT).get('/spectra/intensity/c/7')
-    await vi.advanceTimersByTimeAsync(31_000)
+    await vi.advanceTimersByTimeAsync(9_000)
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock.mock.calls[0]![1]!.signal!.aborted).toBe(true)
     pending[1]!.release()
     expect((await read)!.byteLength).toBe(1)
+  })
+
+  it('reports a stalled metadata request as a timeout after the last retry', async () => {
+    vi.useFakeTimers()
+    const { fetchMock } = mockPendingFetch()
+    const result = createZarrFetchStore(ROOT)
+      .get('/spectra/offsets/zarr.json')
+      .catch((e: unknown) => e)
+    await vi.runAllTimersAsync()
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(await result).toMatchObject({
+      code: 'timeout',
+      attempts: 3,
+      url: ROOT + 'spectra/offsets/zarr.json',
+    })
+  })
+
+  it('preserves HTTP 200 and the browser exception when the body cannot be read', async () => {
+    vi.useFakeTimers()
+    const cause = new TypeError('Failed to fetch')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.error(cause)
+              },
+            }),
+          ),
+      ),
+    )
+    const result = createZarrFetchStore(ROOT)
+      .get('/stats/tic/c/0')
+      .catch((e: unknown) => e)
+    await vi.runAllTimersAsync()
+    expect(await result).toMatchObject({ code: 'incomplete', status: 200, attempts: 3, cause })
+  })
+
+  it('does not report an externally cancelled download as a timeout', async () => {
+    const { fetchMock } = mockPendingFetch()
+    const controller = new AbortController()
+    const read = createZarrFetchStore(ROOT).get('/spectra/offsets/zarr.json', {
+      signal: controller.signal,
+    })
+    await settle()
+    controller.abort()
+    await expect(read).rejects.toMatchObject({ name: 'AbortError' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('gives up after two retries and reports the last failure', async () => {
@@ -124,7 +216,12 @@ describe('createZarrFetchStore', () => {
       .catch((e: unknown) => e)
     await vi.runAllTimersAsync()
 
-    expect(await pending).toMatchObject({ code: 'network' })
+    expect(await pending).toMatchObject({
+      code: 'network',
+      attempts: 3,
+      cause: expect.any(TypeError),
+    })
+    expect(String(await pending)).not.toContain('CORS')
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 

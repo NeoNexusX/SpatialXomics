@@ -6,17 +6,15 @@
  */
 
 import { registry } from 'zarrita'
-import { ZSTDDecoder } from 'zstddec'
+import { execute } from './workers/jobs'
+import type { ZarrWorkers } from './workers/zarrWorkerClient'
 
-let decoderPromise: Promise<ZSTDDecoder> | null = null
-
-function getZstdDecoder(): Promise<ZSTDDecoder> {
-  if (!decoderPromise) {
-    const decoder = new ZSTDDecoder()
-    decoderPromise = decoder.init().then(() => decoder)
-  }
-  return decoderPromise
-}
+// Codec registration is global, but the worker and signal belong to the
+// page/request that supplied this buffer. Never retain a reader globally.
+export const decodeContext = new WeakMap<
+  Uint8Array,
+  { workers: ZarrWorkers; signal?: AbortSignal }
+>()
 
 class ZstdDecodeCodec {
   kind = 'bytes_to_bytes' as const
@@ -30,7 +28,11 @@ class ZstdDecodeCodec {
   }
 
   async decode(bytes: Uint8Array): Promise<Uint8Array> {
-    return (await getZstdDecoder()).decode(bytes)
+    const context = decodeContext.get(bytes)
+    if (context && bytes.byteLength >= 32768) {
+      return context.workers.run({ kind: 'decode', bytes }, context.signal, [bytes.buffer])
+    }
+    return (await execute({ kind: 'decode', bytes })) as Uint8Array
   }
 }
 

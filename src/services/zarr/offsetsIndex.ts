@@ -9,7 +9,7 @@
  * 值按 Number 保存：行起止是数据点的下标，远小于 2^53。
  */
 
-import { isAbortError, type ReadOptions, type ZarrArray, type ZarrReader } from './zarrReader'
+import { type ReadOptions, type ZarrArray, type ZarrReader } from './zarrReader'
 
 export class OffsetsIndex {
   /** offsets 数组的长度（= 行数 + 1） */
@@ -17,7 +17,6 @@ export class OffsetsIndex {
   private readonly chunkSize: number
   private readonly values: Float64Array
   private readonly loaded: Uint8Array
-  private readonly inFlight = new Map<number, Promise<void>>()
 
   constructor(
     private readonly reader: ZarrReader,
@@ -48,25 +47,24 @@ export class OffsetsIndex {
 
   /** 第 row 行的数据区间；需要时读 1～2 个 chunk */
   async bounds(row: number, options?: ReadOptions): Promise<[number, number]> {
-    if (!(row >= 0 && row < this.rowCount)) {
-      throw new RangeError(`[OffsetsIndex] row ${row} out of range (${this.rowCount} rows)`)
-    }
-    await this.ensureChunks(
-      [Math.floor(row / this.chunkSize), Math.floor((row + 1) / this.chunkSize)],
-      options,
-    )
+    await this.ensureRows([row], options)
     return [this.values[row]!, this.values[row + 1]!]
   }
 
   /** 读出这些行（升序或乱序均可）用到的全部 chunk */
   async ensureRows(rows: ArrayLike<number>, options?: ReadOptions): Promise<void> {
+    options?.signal?.throwIfAborted()
     const needed = new Set<number>()
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]!
+      if (!Number.isInteger(row) || row < 0 || row >= this.rowCount) {
+        throw new RangeError(`[OffsetsIndex] row ${row} out of range (${this.rowCount} rows)`)
+      }
       needed.add(Math.floor(row / this.chunkSize))
       needed.add(Math.floor((row + 1) / this.chunkSize))
     }
-    await this.ensureChunks([...needed], options)
+    const missing = [...needed].filter((c) => !this.loaded[c])
+    if (missing.length) await Promise.all(missing.map((c) => this.loadChunk(c, options)))
   }
 
   /** 已载入的值（调用前须 ensureRows / bounds） */
@@ -74,33 +72,9 @@ export class OffsetsIndex {
     return this.values[row]!
   }
 
-  private async ensureChunks(chunks: number[], options?: ReadOptions): Promise<void> {
-    options?.signal?.throwIfAborted()
-    const missing = [...new Set(chunks)].filter((c) => !this.loaded[c])
-    if (missing.length) await Promise.all(missing.map((c) => this.ensureChunk(c, options)))
-  }
-
-  private async ensureChunk(c: number, options?: ReadOptions): Promise<void> {
-    while (!this.loaded[c]) {
-      let request = this.inFlight.get(c)
-      if (!request) {
-        const created: Promise<void> = this.loadChunk(c, options).finally(() => {
-          if (this.inFlight.get(c) === created) this.inFlight.delete(c)
-        })
-        this.inFlight.set(c, created)
-        request = created
-      }
-      try {
-        await request
-      } catch (error) {
-        // 共用的那次请求被别人取消了：我们自己没取消就再请求一次
-        if (!isAbortError(error) || options?.signal?.aborted || this.reader.disposed) throw error
-      }
-    }
-  }
-
   private async loadChunk(c: number, options?: ReadOptions): Promise<void> {
     const data = await this.reader.readChunk(this.arr, [c], { ...options, cache: false })
+    if (this.loaded[c]) return
     const start = c * this.chunkSize
     const count = Math.min(this.chunkSize, this.length - start)
     let previous = start > 0 && this.loaded[c - 1] ? this.values[start - 1]! : 0

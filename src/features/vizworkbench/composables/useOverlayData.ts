@@ -1,3 +1,4 @@
+import { zarrErrorMessage } from '@/features/vizworkbench/utils/zarrErrorMessage'
 import { computed, reactive, ref, shallowRef, watch, onBeforeUnmount, type Ref } from 'vue'
 import { getZarrUrl } from '@/services/zarr/api/zarrAccessApi'
 import { currentZarrUrl } from '@/services/zarr/zarrSharedState'
@@ -7,11 +8,10 @@ import { ClusteringZarrStore } from '@/services/clustering/clusteringZarrStore'
 import {
   computeKmeansFromUmap,
   embeddingWithin,
-  preloadKmeans,
+  disposeKmeans,
 } from '@/features/vizworkbench/utils/kmeans'
 import type { KmeansRegion, RegionGrid } from '@/features/vizworkbench/utils/region'
 import { kmeansColor, rgbCss } from '@/features/vizworkbench/utils/regionPalette'
-import { dataModeRef } from '@/features/vizworkbench/composables/useZarrIonImage'
 import { useToast } from '@/shared/composables/useToast'
 import { downloadCanvas } from '@/shared/utils/download'
 import { extractBackendError } from '@/shared/api/httpClient'
@@ -82,10 +82,7 @@ function deriveKmeansClusters(labels: Int32Array): KmeansCluster[] {
  * (see utils/kmeans.ts) with a user-chosen k.
  *
  * Task lifecycle (backend UMAP generation): null → processing → completed/failed.
- * - Page entry (continuous runs): probeExisting() silently reads the run
- *   zarr's analysis/umap group. If the UMAP file exists, the task already
- *   finished - load + auto-enable. A missing group (never run / still
- *   computing) is swallowed; the user opts in manually.
+ * - Probe existing UMAP only when the user enables clustering.
  * - Opt-in confirm: createClusteringTask() POSTs (idempotent get-or-create)
  *   and branches on clustering_status. A processing task is polled by
  *   re-POSTing every 5s until completed (load + ready) or failed (stop and
@@ -111,7 +108,7 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
   let umapEmbedding: UmapEmbedding | null = null
   let kmeansRequest = 0
   let dims: { height: number; width: number } | null = null
-  let probed = false
+  const lifetime = new AbortController()
 
   /** The current local KMeans result; null until the user runs one. */
   const kmeansResult = shallowRef<KmeansResult | null>(null)
@@ -173,7 +170,7 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
    */
   async function pollOnce() {
     try {
-      const task = await createClustering(runId)
+      const task = await createClustering(runId, lifetime.signal)
       if (!polling) return // polling stopped meanwhile
       await applyTaskStatus(task)
     } catch (e) {
@@ -236,7 +233,7 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
       // The UMAP group (analysis/umap) is embedded in the run's own zarr -
       // same zarr_url as the algorithm data (reused when the ion-image session
       // already fetched it), no zarr_type parameter.
-      const url = currentZarrUrl(runId) ?? (await getZarrUrl(runId))
+      const url = currentZarrUrl(runId) ?? (await getZarrUrl(runId, lifetime.signal))
       if (disposed) return false
       const s = new ClusteringZarrStore(url)
       loadingStores.add(s)
@@ -255,15 +252,12 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
       dims = { height: umap.image.height, width: umap.image.width }
       clusteringReady.value = true
       clusteringComputing.value = false
-      // Preload the ml-kmeans chunk now - the user is on the result page and
-      // UMAP is ready, so KMeans is the natural next action. Fire-and-forget.
-      preloadKmeans()
       return true
     } catch (e) {
       if (disposed) return false
       if (!loadOpts.silent) {
         console.error('[useOverlayData] failed to load clustering data:', e)
-        overlayError.value = e instanceof Error ? e.message : String(e)
+        overlayError.value = zarrErrorMessage(e) ?? (e instanceof Error ? e.message : String(e))
       } else {
         // Keep the entry probe quiet: a missing UMAP group is the normal
         // "task not run yet" case, not an error worth surfacing.
@@ -319,12 +313,13 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
     if (clusteringCreating.value) return
     clusteringCreating.value = true
     try {
-      const task = await createClustering(runId)
+      const task = await createClustering(runId, lifetime.signal)
       await applyTaskStatus(task)
       if (clusteringComputing.value) {
         showToast(t('vizworkbench.overlay.taskStarted'), 'info')
       }
     } catch (e) {
+      if (disposed) return
       showToast(extractBackendError(e, t('vizworkbench.overlay.createFailed')), 'error')
     } finally {
       clusteringCreating.value = false
@@ -340,30 +335,21 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
     if (clusteringRefreshing.value) return
     clusteringRefreshing.value = true
     try {
-      const task = await createClustering(runId)
+      const task = await createClustering(runId, lifetime.signal)
       await applyTaskStatus(task)
       if (clusteringComputing.value) {
         showToast(t('vizworkbench.overlay.stillComputing'), 'info')
       }
     } catch (e) {
+      if (disposed) return
       showToast(extractBackendError(e, t('vizworkbench.overlay.refreshFailed')), 'error')
     } finally {
       clusteringRefreshing.value = false
     }
   }
 
-  /**
-   * Page-entry probe (continuous runs only): silently try reading the run
-   * zarr's analysis/umap group. If the UMAP file exists, a finished task
-   * already exists - load it and let clusteringReady auto-enable the toggle.
-   * A missing group (task never run / still processing) or a transient read
-   * failure is swallowed; the user can still opt in manually, at which point
-   * the POST reveals the real status and polling takes over.
-   */
-  async function probeExisting() {
-    if (probed) return
-    probed = true
-    await loadClusteringData({ silent: true })
+  function probeExisting() {
+    return loadClusteringData({ silent: true })
   }
 
   /**
@@ -489,6 +475,7 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
       recomputeOverlay()
       return true
     } catch (e) {
+      if (disposed) return false
       console.error('[useOverlayData] local kmeans failed:', e)
       if (request === kmeansRequest) overlayError.value = e instanceof Error ? e.message : String(e)
       return false
@@ -549,19 +536,11 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
     if (umapVisible.value || kmeansVisible.value) recomputeOverlay()
   })
 
-  // Page-entry UMAP probe: once the zarr data mode is known, and only for
-  // continuous storage (processed data has no UMAP).
-  watch(
-    dataModeRef,
-    (mode) => {
-      if (runId && mode === 'continuous') probeExisting()
-    },
-    { immediate: true },
-  )
-
   // Release the clustering zarr store + cached rasters on unmount.
   onBeforeUnmount(() => {
     disposed = true
+    lifetime.abort()
+    disposeKmeans()
     clearCache()
     overlayData.value = null
   })
@@ -715,6 +694,7 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
     exportKmeansPng,
     /** Opt-in enable: POST the (idempotent) clustering task. */
     createClusteringTask,
+    probeExisting,
     /** Refresh button: re-POST and branch on clustering_status. */
     refreshClusteringStatus,
   })

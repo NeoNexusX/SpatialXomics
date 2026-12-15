@@ -36,9 +36,11 @@ export function useResultMeta(runId: string) {
   const sourceFile = shallowRef<File | null>(null)
 
   /** Responses that arrive after the page unmounted are dropped. */
+  const lifetime = new AbortController()
   let disposed = false
   onUnmounted(() => {
     disposed = true
+    lifetime.abort()
   })
 
   const acquisition = computed<Acquisition>(() =>
@@ -79,9 +81,9 @@ export function useResultMeta(runId: string) {
   async function fetchProcessMetaFromApi() {
     if (datasetName.value && status.value && methods.value.length) return
 
-    const result = await listMyProcesses(1, 100)
+    const result = await listMyProcesses(1, 100, {}, lifetime.signal)
     if (disposed) return
-    const process = (result.data || []).find((p: any) => String(p.id) === runId)
+    const process = (result.data || []).find((p) => String(p.id) === runId)
     if (!process) return
 
     processName.value = (process.filename || '').replace(/\.[^.]+$/, '')
@@ -98,7 +100,7 @@ export function useResultMeta(runId: string) {
   async function fetchSourceFile(filePublicId: string | undefined) {
     if (!filePublicId) return
     try {
-      const file = mapItemToDataset(await getFileMetadata(filePublicId))
+      const file = mapItemToDataset(await getFileMetadata(filePublicId, lifetime.signal))
       if (!disposed) sourceFile.value = file
     } catch (e) {
       // 源文件已删除（404）等：只显示 zarr 自带的元信息

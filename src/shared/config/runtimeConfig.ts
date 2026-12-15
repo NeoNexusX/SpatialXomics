@@ -1,3 +1,4 @@
+import { zarrSettings, type ZarrConfig } from './zarr'
 /**
  * 运行时配置（人来编辑的 public/config.json）。
  *
@@ -235,25 +236,6 @@ interface FabConfig {
 }
 
 /**
- * 云端 zarr 读取调优参数（config.json 的 zarr 块），供按部署环境的网络/内存调整。
- * 均可缺省，非法值在 loadConfig 里回退默认。
- */
-interface ZarrConfig {
-  /**
-   * 整页 zarr 请求的并发上限（所有读取共用一个队列）。默认 128，与 CDN 每条
-   * HTTP/2 连接允许的流数一致；Chrome 单页约 1350 个挂起请求就会直接拒绝。
-   */
-  maxConcurrency?: number
-  /**
-   * 解码后 chunk 缓存的容量（MB，按字节淘汰）。只管本次打开页面内的复用
-   * （像素谱、离子图）；zarr 走 CDN 固定 URL，淘汰后再读通常由浏览器 HTTP 缓存命中。
-   */
-  chunkCacheMB?: number
-  /** 区域比较扫描时同时预取的 chunk 数（下载与处理流水线的窗口） */
-  scanWindow?: number
-}
-
-/**
  * OSS 直连配置（config.json 的 `oss` 块）。
  *
  * 预览图等公共读资源不走后端换签名 URL，而是前端直连 OSS；bucket/region 因
@@ -291,8 +273,8 @@ export interface AppConfig {
       backoff?: { initialDelayMs?: number; maxDelayMs?: number; jitterRatio?: number }
     }
   }
-  /** 云端 zarr 读取调优参数；缺省时用内置默认（128 并发 / 128 MB 缓存 / 扫描窗口 16） */
-  zarr?: ZarrConfig
+  /** 云端 zarr 读取调优参数；缺省时用内置默认（64 并发 / 512 MiB 缓存 / 扫描窗口 16） */
+  zarr?: Partial<ZarrConfig>
   /** OSS 直连域名等；缺省时回退内置默认（测试环境 bucket） */
   oss?: OssConfig
   /** 分页 */
@@ -335,12 +317,7 @@ export async function loadConfig(): Promise<AppConfig> {
     throw new Error(`Failed to load ${url}: ${res.status} ${res.statusText}`)
   }
   _config = (await res.json()) as AppConfig
-  _config.zarr ??= {}
-  const zarrDefaults = { maxConcurrency: 128, chunkCacheMB: 128, scanWindow: 16 } as const
-  for (const key of Object.keys(zarrDefaults) as (keyof typeof zarrDefaults)[]) {
-    const value = _config.zarr[key]
-    if (!Number.isInteger(value) || value! < 1) _config.zarr[key] = zarrDefaults[key]
-  }
+  _config.zarr = zarrSettings(_config.zarr)
   _config.oss ??= {}
   // 缺省回退测试环境域名（测试服 bucket 已迁到香港 region），保证未配置 oss 块的旧配置行为不变
   _config.oss.previewImageBase ??= 'https://test-dev-oss.oss-cn-hongkong.aliyuncs.com'

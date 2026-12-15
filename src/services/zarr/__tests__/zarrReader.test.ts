@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { acquireZarrReader, releaseZarrReader, ZarrReader, type NumericData } from '../zarrReader'
 import { ClusteringZarrStore } from '../../clustering/clusteringZarrStore'
+import type { WorkerMessage } from '../workers/jobs'
 import { OffsetsIndex } from '../offsetsIndex'
 import { ZarrFixture } from './zarrFixture'
 
@@ -35,6 +36,87 @@ describe('ZarrReader', () => {
   afterEach(() => {
     reader.dispose()
     vi.unstubAllGlobals()
+  })
+
+  it('sends a spatial index once per worker and re-sends it after cancellation', async () => {
+    const messages: WorkerMessage[] = []
+    const terminate = vi.fn()
+    class FakeWorker {
+      onmessage: ((event: { data: { result: Float32Array } }) => void) | null = null
+      terminate = terminate
+      postMessage(message: WorkerMessage) {
+        messages.push(message)
+        queueMicrotask(() => this.onmessage?.({ data: { result: new Float32Array(2) } }))
+      }
+    }
+    vi.stubGlobal('Worker', FakeWorker)
+    const job = {
+      kind: 'map',
+      values: Float32Array.of(1, 2),
+      size: 2,
+      cells: Int32Array.of(1, 0),
+    } as const
+    await reader.workers.run(job)
+    await reader.workers.run(job)
+    expect(messages[0]).toHaveProperty('cells', job.cells)
+    expect(messages[1]).not.toHaveProperty('cells')
+    const changed = { ...job, cells: Int32Array.of(0, 1) }
+    await reader.workers.run(changed)
+    expect(messages[2]).toHaveProperty('cells', changed.cells)
+    const controller = new AbortController()
+    const pending = reader.workers.run(changed, controller.signal)
+    controller.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(terminate).toHaveBeenCalledOnce()
+    await reader.workers.run(changed)
+    expect(messages[4]).toHaveProperty('cells', changed.cells)
+    reader.dispose()
+    expect(terminate).toHaveBeenCalledTimes(2)
+  })
+
+  it('cancels only the departing consumer until the last one leaves', async () => {
+    const arr = await reader.requireArray('values')
+    const signals: AbortSignal[] = []
+    const pending = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          const signal = init.signal!
+          signals.push(signal)
+          signal.addEventListener('abort', () => reject(signal.reason))
+        }),
+    )
+    vi.stubGlobal('fetch', pending)
+    const first = new AbortController()
+    const second = new AbortController()
+    const a = reader.readChunk(arr, [0], { signal: first.signal })
+    const b = reader.readChunk(arr, [0], { signal: second.signal })
+    await vi.waitFor(() => expect(pending).toHaveBeenCalledTimes(1))
+    first.abort()
+    await expect(a).rejects.toMatchObject({ name: 'AbortError' })
+    expect(signals[0]!.aborted).toBe(false)
+    second.abort()
+    await expect(b).rejects.toMatchObject({ name: 'AbortError' })
+    expect(signals[0]!.aborted).toBe(true)
+    expect(pending).toHaveBeenCalledTimes(1)
+  })
+
+  it('reuses completed strict chunks when retrying a partial whole-array failure', async () => {
+    const arr = await reader.requireArray('values', { strict: true })
+    const serve = globalThis.fetch
+    let fail!: (response: Response) => void
+    const blocked = new Promise<Response>((resolve) => {
+      fail = resolve
+    })
+    vi.stubGlobal('fetch', (url: string) => (url.endsWith('/c/1') ? blocked : serve(url)))
+    const onProgress = vi.fn()
+    const partial = reader.readAll(arr, { onProgress })
+    await vi.waitFor(() => expect(onProgress).toHaveBeenCalledWith('/values', 2, 3))
+    fail(new Response(null, { status: 403 }))
+    await expect(partial).rejects.toMatchObject({ code: 'forbidden' })
+    vi.stubGlobal('fetch', serve)
+    const before = fixture.requested.length
+    expect(numbers((await reader.readAll(arr)).data)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+    expect(fixture.requested.slice(before)).toEqual(['values/c/1'])
   })
 
   it('opens groups and arrays once and reports missing nodes as null', async () => {
@@ -179,6 +261,33 @@ describe('ZarrReader', () => {
       window: 1,
     })
     await expect(scan).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
+  it('stops a pending UMAP probe without cancelling the shared main reader', async () => {
+    const main = acquireZarrReader(fixture.url)
+    const overlay = new ClusteringZarrStore(fixture.url)
+    const serve = globalThis.fetch
+    let probe: AbortSignal | undefined
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      if (!url.includes('/analysis/umap/')) return serve(url, init)
+      return new Promise<Response>((_, reject) => {
+        probe = init.signal!
+        probe.addEventListener('abort', () => reject(init.signal!.reason))
+      })
+    })
+    try {
+      const pending = overlay.init()
+      expect((await main.group(''))?.attrs).toEqual({ kind: 'root' })
+      overlay.dispose()
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+      expect(probe?.aborted).toBe(true)
+      expect(main.disposed).toBe(false)
+      expect((await main.requireArray('values')).shape).toEqual([10])
+      expect(fixture.requests('zarr.json')).toHaveLength(1)
+    } finally {
+      overlay.dispose()
+      releaseZarrReader(main)
+    }
   })
 
   it('discovers UMAP generated after a missing group or array probe without closing the run', async () => {

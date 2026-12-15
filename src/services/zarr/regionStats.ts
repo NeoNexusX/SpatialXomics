@@ -1,3 +1,4 @@
+import { bins } from './workers/regionKernel'
 /**
  * 区域统计：对每个区域、每个 m/z 箱，求区域内像素在这个箱里的强度和（sum）
  * 与有信号的像素数（count）。continuous 和 processed 走同一套流程：
@@ -17,7 +18,6 @@
  */
 
 import type { RowGroup } from './rowGroup'
-import type { NumericData } from './zarrReader'
 
 export type RegionBinning = { kind: 'axis'; axis: Float64Array } | { kind: 'width'; width: number }
 
@@ -64,34 +64,6 @@ export class RegionScanDeclinedError extends Error {
   }
 }
 
-/** 一个区域的累加器；processed 的箱号事先不知道范围，按需扩容 */
-class Accumulator {
-  sum: Float64Array
-  count: Int32Array
-  last: Int32Array
-
-  constructor(capacity: number) {
-    this.sum = new Float64Array(capacity)
-    this.count = new Int32Array(capacity)
-    this.last = new Int32Array(capacity).fill(-1)
-  }
-
-  grow(minCapacity: number): void {
-    if (minCapacity <= this.sum.length) return
-    let capacity = this.sum.length
-    while (capacity < minCapacity) capacity *= 2
-    const sum = new Float64Array(capacity)
-    sum.set(this.sum)
-    const count = new Int32Array(capacity)
-    count.set(this.count)
-    const last = new Int32Array(capacity).fill(-1)
-    last.set(this.last)
-    this.sum = sum
-    this.count = count
-    this.last = last
-  }
-}
-
 const INITIAL_BIN_CAPACITY = 1 << 16
 
 export async function computeRegionStats(
@@ -119,9 +91,8 @@ export async function computeRegionStats(
   const rows: number[] = []
   for (let p = 0; p < membership.length; p++) if (membership[p]) rows.push(p)
 
-  const accumulators = Array.from(
-    { length: regionCount },
-    () => new Accumulator(axisMode ? rowLength : INITIAL_BIN_CAPACITY),
+  let accumulators = Array.from({ length: regionCount }, () =>
+    bins(axisMode ? rowLength : INITIAL_BIN_CAPACITY),
   )
 
   if (rows.length) {
@@ -197,56 +168,50 @@ export async function computeRegionStats(
       await group.reader.scanChunks(
         arrays,
         chunkIds,
-        (_chunkIndex, data) => {
-          const intensity = data[0] as Exclude<NumericData, BigInt64Array | BigUint64Array>
-          const mz = data[1] as Exclude<NumericData, BigInt64Array | BigUint64Array> | undefined
-          const sliceEnd = chunkFirstSlice[position + 1]!
-          const sliceBegin = chunkFirstSlice[position]!
-          position++
-
-          if (!axisMode) {
-            // 先求这个 chunk 里会用到的最大箱号，一次扩容到位
-            let maxKey = 0
-            for (let s = sliceBegin; s < sliceEnd; s++) {
-              for (let i = sliceFrom[s]!; i < sliceTo[s]!; i++) {
-                const m = mz![i]!
-                if (m > 0 && Number.isFinite(m)) {
-                  const key = Math.round(m / width)
-                  if (key > maxKey) maxKey = key
-                }
-              }
-            }
-            for (const acc of accumulators) acc.grow(maxKey + 1)
-          }
-
-          for (let s = sliceBegin; s < sliceEnd; s++) {
-            const row = sliceRow[s]!
-            const bits = membership[row]!
-            const from = sliceFrom[s]!
-            const to = sliceTo[s]!
-            const k0 = sliceK0[s]! - from
-            for (let i = from; i < to; i++) {
-              const v = intensity[i]!
-              if (v === 0 || !Number.isFinite(v)) continue
-              let key: number
-              if (axisMode) {
-                key = k0 + i
-              } else {
-                const m = mz![i]!
-                if (!(m > 0) || !Number.isFinite(m)) continue
-                key = Math.round(m / width)
-              }
-              for (let r = 0; r < regionCount; r++) {
-                if (!(bits & (1 << r))) continue
-                const acc = accumulators[r]!
-                acc.sum[key]! += v
-                if (acc.last[key] !== row) {
-                  acc.last[key] = row
-                  acc.count[key]!++
-                }
-              }
+        async (_chunkIndex, data) => {
+          const begin = chunkFirstSlice[position]!
+          const end = chunkFirstSlice[++position]!
+          const rows = sliceRow.slice(begin, end)
+          // Never detach a scan buffer: it may be cached or shared. When only
+          // a small span is used, transfer a private copy of that span instead.
+          const transfer: Transferable[] = accumulators.flatMap((a) => [
+            a.sum.buffer,
+            a.count.buffer,
+            a.last.buffer,
+          ])
+          const from = sliceFrom[begin]!
+          const to = sliceTo[end - 1]!
+          const compact = to - from < data[0]!.length / 2
+          const parts = compact
+            ? data.map((chunk) => {
+                const part = chunk.slice(from, to)
+                transfer.push(part.buffer)
+                return part
+              })
+            : data
+          const starts = sliceFrom.slice(begin, end)
+          const ends = sliceTo.slice(begin, end)
+          if (compact) {
+            for (let i = 0; i < starts.length; i++) {
+              starts[i]! -= from
+              ends[i]! -= from
             }
           }
+          accumulators = await group.reader.workers.run(
+            {
+              kind: 'region',
+              accumulators,
+              width,
+              data: parts,
+              sliceRow: rows,
+              sliceFrom: starts,
+              sliceTo: ends,
+              sliceK0: sliceK0.slice(begin, end),
+              masks: rows.map((row) => membership[row]!),
+            },
+            signal,
+            transfer,
+          )
         },
         { window: options.window, signal, priority: 'background', onProgress: options.onProgress },
       )

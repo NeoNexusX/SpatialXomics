@@ -53,7 +53,7 @@ vi.mock('@/services/clustering/clusteringZarrStore', () => ({
 }))
 vi.mock('@/features/vizworkbench/utils/kmeans', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/vizworkbench/utils/kmeans')>()),
-  preloadKmeans: () => {},
+  disposeKmeans: vi.fn(),
   computeKmeansFromUmap: (input: KmeansEmbeddingInput) => {
     kmeans.input = input
     return new Promise((finish) => (kmeans.finish = finish))

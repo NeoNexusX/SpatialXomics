@@ -17,7 +17,17 @@
     },
     "ionImage": {
       "title": "Image View",
+      "appliedTolerance": "Current image ±{tolerance} Da",
       "loadingTic": "Loading TIC image...",
+      "retry": "Retry",
+      "timeout": "The image did not finish loading in time. Retry to resume.",
+      "progress": {
+        "coordinates": "Coordinates {done} / {total}",
+        "tic": "TIC image {done} / {total}",
+        "axis": "m/z axis {done} / {total}",
+        "intensity": "Ion image {done} / {total}",
+        "retry": "Retry {attempt} of {max}"
+      },
       "loadingResult": "Loading result…",
       "loading": "Loading ion image, please wait a moment...",
       "noResult": "No result selected",
@@ -29,6 +39,14 @@
       "rangeDisabled": "Not used in multi-ion overlay mode",
       "resetRange": "Reset to auto range",
       "noTic": "This dataset has no pre-computed TIC (stats/tic)"
+    },
+    "dataRequest": {
+      "timeout": "The data request timed out. Please retry.",
+      "failed": "The data request failed. Check your connection and try again.",
+      "incomplete": "The download was interrupted. Please retry.",
+      "forbidden": "Access to this data was denied (HTTP 403).",
+      "notFound": "A required data file was not found (HTTP 404).",
+      "http": "The data server returned HTTP {status}."
     },
     "spectrum": {
       "noData": "No spectrum data available",

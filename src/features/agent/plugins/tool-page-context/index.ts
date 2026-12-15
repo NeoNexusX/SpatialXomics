@@ -13,7 +13,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { store } from '@/services/zarr/zarrSharedState'
+import { dataModeRef, store } from '@/services/zarr/zarrSharedState'
 import {
   readIon,
   renderIonImages,
@@ -32,7 +32,6 @@ import {
 import { fmt, renderDataset } from '../../bridge/renderDataset'
 import {
   buildDatasetOverview,
-  buildIonImageStats,
   buildIonState,
   buildKmeansState,
   buildUmapState,
@@ -55,7 +54,31 @@ import {
   resolveRankRange,
   annotationRankRangeMeta,
 } from '../../bridge/analysisTypes'
-import type { AnnotationRow, SpectrumPeak } from '../../bridge/analysisTypes'
+import type { AnnotationRow, SpectrumPeak, IonView } from '../../bridge/analysisTypes'
+
+/** Render the same matrix that supplied the page statistics, without another Zarr read. */
+function renderPageIon(
+  raster: { matrix: Float32Array; width: number; height: number },
+  label: string,
+  display?: IonView['display'],
+) {
+  const options: RenderOptions = {
+    colormap: display?.colormap || 'viridis',
+    scale: display?.intensityScale || 'linear',
+    gamma: display?.gamma || 1,
+    display: 'p1p95',
+    normalize: 'per-image',
+    layout: 'separate',
+    columns: 1,
+    width: 640,
+    range:
+      display && display.displayMax > display.displayMin
+        ? [display.displayMin, display.displayMax]
+        : undefined,
+  }
+  const { matrix, width, height } = raster
+  return renderIonImages([{ matrix, width, height, label }], options).images
+}
 
 function renderPeaks(peaks: SpectrumPeak[]): string {
   if (peaks.length === 0)
@@ -506,37 +529,26 @@ export function apply(ctx: Context) {
         if (args.withImage !== false && captured) {
           try {
             const targetMz = captured.mz > 0 ? captured.mz : undefined
-            const raster = await readIon(
-              targetMz,
-              targetMz == null ? undefined : captured.tolerance,
-              exec.signal,
+            // A turn can outlive the selection. Never apply a different ion's
+            // intensity range or TIC mode to a freshly read raw image.
+            const current =
+              ion && ion.view.mz === captured.mz && ion.view.tolerance === captured.tolerance
+                ? ion
+                : undefined
+            const raster =
+              current ??
+              (await readIon(
+                targetMz,
+                targetMz == null ? undefined : captured.tolerance,
+                exec.signal,
+              ))
+            images = renderPageIon(
+              raster,
+              targetMz == null ? 'turn-start TIC' : `turn-start ion m/z ${fmt(targetMz)}`,
+              current?.view.display,
             )
-            const display = ion?.view.display
-            const options: RenderOptions = {
-              colormap: display?.colormap || 'viridis',
-              scale: display?.intensityScale || 'linear',
-              gamma: display?.gamma || 1,
-              display: 'p1p95',
-              normalize: 'per-image',
-              layout: 'separate',
-              columns: 1,
-              width: 640,
-              range:
-                display && display.displayMax > display.displayMin
-                  ? [display.displayMin, display.displayMax]
-                  : undefined,
-            }
-            images = renderIonImages(
-              [
-                {
-                  ...raster,
-                  label:
-                    targetMz == null ? 'turn-start TIC' : `turn-start ion m/z ${fmt(targetMz)}`,
-                },
-              ],
-              options,
-            ).images
           } catch {
+            exec.signal.throwIfAborted()
             // 无可用图时省略 images 字段（不返回空数组）
           }
         }
@@ -638,70 +650,20 @@ export function apply(ctx: Context) {
       },
       timeoutMs: 60000,
       async execute(args, exec) {
+        exec.signal.throwIfAborted()
         let ion = buildIonState()
-        // processed 模式 provider 为 null：回退 TIC（方案步骤 5）
-        if (!ion) {
-          const tic = await readIon(undefined, undefined, exec.signal)
-          const stats = buildIonImageStats(tic)
-          ion = {
-            view: {
-              mz: 0,
-              tolerance: 0,
-              dataMode: 'processed',
-              display: {
-                colormap: '',
-                intensityScale: '',
-                gamma: 1,
-                displayMin: 0,
-                displayMax: 0,
-                globalMin: 0,
-                globalMax: 0,
-              },
-              spectrum: { view: 'mean', selectedPixel: null },
-              roi: { confirmed: 0, selected: 0 },
-              masks: { imported: 0 },
-              stats,
-            },
-            matrix: tic.matrix,
-            width: tic.width,
-            height: tic.height,
-          }
+        if (!ion && dataModeRef.value === 'processed') {
+          ion = buildIonState(await readIon(undefined, undefined, exec.signal))
         }
+        if (!ion) throw new Error('No image has finished loading')
         let images: import('../llm').ToolImage[] | undefined
         if (args.withImage !== false) {
           try {
-            const raster = await readIon(
-              ion.view.mz || undefined,
-              ion.view.tolerance || undefined,
-              exec.signal,
+            images = renderPageIon(
+              ion,
+              ion.view.mz > 0 ? `selected ion m/z ${fmt(ion.view.mz)}` : 'TIC',
+              ion.view.display,
             )
-            const options: RenderOptions = {
-              colormap: ion.view.display.colormap || 'viridis',
-              scale: ion.view.display.intensityScale || 'linear',
-              gamma: ion.view.display.gamma || 1,
-              display: 'p1p95',
-              normalize: 'per-image',
-              layout: 'separate',
-              columns: 1,
-              width: 640,
-              range:
-                ion.view.display.displayMax > ion.view.display.displayMin
-                  ? [ion.view.display.displayMin, ion.view.display.displayMax]
-                  : undefined,
-            }
-            images = renderIonImages(
-              [
-                {
-                  ...raster,
-                  // processed 回退（mz=0）取到的是 TIC，标签不能写成 m/z 0
-                  label:
-                    ion.view.mz > 0
-                      ? `selected ion m/z ${fmt(ion.view.mz)}`
-                      : 'TIC (processed-data fallback)',
-                },
-              ],
-              options,
-            ).images
           } catch {
             // 无可用图省略 images（审核约束 4）
           }
