@@ -18,7 +18,7 @@ const rightPanelExpanded = shallowRef(false)
 <template>
   <div class="result-page flex flex-col bg-base-100 lg:h-[100dvh] lg:overflow-hidden">
     <div
-      class="flex min-h-0 flex-1 flex-col gap-1 px-1 pb-2 pt-2 lg:flex-row lg:gap-6 lg:overflow-hidden lg:px-6"
+      class="flex min-h-0 flex-1 flex-col gap-1 px-1 pb-2 pt-2 lg:flex-row lg:gap-2 lg:overflow-hidden lg:px-2"
     >
       <!-- 展开的左列至少 24rem：注释库的两个导入按钮（Choose CSV / 平台库）需要约
            210px 的控件宽度才能同排（实测 EN 210px、ZH 197px），低于此宽度标签列
@@ -67,8 +67,7 @@ const rightPanelExpanded = shallowRef(false)
 
 <style scoped>
 /* 三栏挂 kawaru-text-75（工作台正文锚点，12.2px@390 / 15.0px@1320+）的唯一作用：
-   给栏内「没自带字号类」的 em 布局盒子（VizInfoPanel 的 w-[2em]/w-[4em]/h-[5em]、
-   IonImageSection 的 w-[3em] 等）一个确定的继承参照。文字字号都是绝对档位，不靠这层。 */
+   给栏内「没自带字号类」的 em 布局盒子（VizInfoPanel 的 w-[2em]/w-[4em]/h-[5em]等）一个确定的继承参照。文字字号都是绝对档位，不靠这层。 */
 
 .result-page :deep(.btn-ghost) {
   border-color: color-mix(in oklch, var(--color-base-content) 25%, transparent);

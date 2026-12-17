@@ -68,14 +68,17 @@ export interface LockedAgent {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 const DOMAIN_TOOLS = [
+  'tool-view-figures',
   'tool-backend-api',
   'tool-kegg',
   'tool-sxo-kegg',
   'tool-knowledge',
   'tool-literature',
   'tool-web-search',
+  'tool-exa-search',
   'tool-page-context',
   'tool-ion-image',
+  'tool-ion-view',
   'tool-ask-user',
 ]
 

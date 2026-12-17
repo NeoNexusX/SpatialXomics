@@ -1,25 +1,27 @@
 import type { ChatMessage, GenerateOptions, LlmFailure, TokenUsage, UserMessage } from '../llm'
 import type { ResolvedConnection } from '../connection'
-import type { PageState, AnnotationScoreWeights } from '../../bridge/analysisTypes'
+import type { PageState, AnalysisSelection } from '../../bridge/analysisTypes'
 
 export interface AnalysisBinding {
   datasetId: string
   generation: number
   page: PageState
-  selection?: {
-    clusters: number[]
-    kmeansK?: number | null
-    pixel?: { index: number; x: number; y: number }
-    annotationWeights?: AnnotationScoreWeights
-    annotationOrder?: number
-  }
+  selection?: AnalysisSelection
 }
 
-export interface RequestSnapshot extends Omit<GenerateOptions, 'messages' | 'onCompatibility'> {
+export interface RequestSnapshot extends Omit<GenerateOptions, 'messages'> {
+  /** 旧存档字段，只读取。 */
+  turnStart?: number
   nodes: number[]
   route: Pick<ResolvedConnection, 'endpoint' | 'baseUrl' | 'model'>
   contextWindow: number
   imageMode: 'image' | 'placeholder'
+  /** Absent in legacy logs. Only identifiers and estimated cost, never image bytes. */
+  imageContext?: {
+    images: { seq: number; index: number; handle: string }[]
+    tokens: number
+    encodedBytes: number
+  }
   purpose: 'conversation' | 'compaction'
 }
 
@@ -83,6 +85,13 @@ type Payload =
       input: unknown
     }
   | { type: 'surface/reset'; nodes: number[] }
+  /** 之后的请求把这些图换成元信息文字。消息本身不变，按消息序号和消息内的图片序号定位 */
+  | {
+      type: 'image/offload'
+      targets: { seq: number; index: number }[]
+      /** limit：超过每次请求的上限；compaction：压缩；error：报错重试用完后换掉本轮的图；missing：图片文件读不到 */
+      reason: 'limit' | 'compaction' | 'error' | 'missing'
+    }
   /** 只出现在旧日志里。现在摘要请求可以从日志还原，不再单独记录 */
   | { type: 'compaction/request'; compactionId: string; inputId: string; request: RequestSnapshot }
   | { type: 'compaction/start'; compactionId: string; nodes: number[] }
@@ -92,6 +101,7 @@ type Payload =
       summary: string
       route: Pick<ResolvedConnection, 'endpoint' | 'baseUrl' | 'model'>
       maxTokens: number
+      effort?: GenerateOptions['effort']
     }
   | {
       type: 'compaction/end'

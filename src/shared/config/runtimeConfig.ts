@@ -1,3 +1,4 @@
+import { zarrSettings, type ZarrConfig } from './zarr'
 /**
  * 运行时配置（人来编辑的 public/config.json）。
  *
@@ -234,39 +235,12 @@ interface FabConfig {
   items: FabItem[]
 }
 
-/**
- * 云端 zarr 读取调优参数（config.json 的 zarr 块），供按部署环境的网络/内存调整。
- * 均可缺省，非法值在 loadConfig 里回退默认。
- */
-interface ZarrConfig {
-  /**
-   * spectra 组 chunk 缓存上限（LRU，按 chunk 个数计，1 chunk ≈ 1MB，20 ≈ 20MB）。
-   * 只管本次会话内的复用（像素谱、调整区域后重新比较时重叠部分直接命中）；
-   * zarr 走 CDN 固定 URL，超出这里的 chunk 再次读取时通常由浏览器 HTTP 缓存命中。
-   */
-  spectraChunkCacheSize?: number
-  /**
-   * spectra 组并发下载窗口（同时在下载/解码的 chunk 数上限）。
-   * 1MB chunk 下 ~8 个即可打满常见带宽，16 含裕量；≥1Gbps 链路可到 24-32。
-   */
-  spectraConcurrency?: number
-}
-
-/**
- * OSS 直连配置（config.json 的 `oss` 块）。
- *
- * 预览图等公共读资源不走后端换签名 URL，而是前端直连 OSS；bucket/region 因
- * 部署环境而异（测试/正式服务器不同），故域名放运行时配置：各服务器直接改
- * 服务器上的 config.json 即可切换，无需重新构建。
- */
+/** OSS 直连配置（config.json 的 `oss` 块）：这里是测试服的值，正式服的差异见 env/config.prod.overrides.json */
 interface OssConfig {
-  /**
-   * 预览图直连 base（末尾不带斜杠）。测试环境形如 https://{bucket}.oss-{region}.aliyuncs.com，
-   * 正式环境为绑定该 bucket 的 CDN 域名（https://cdn.neonexus.top）。
-   * 完整 URL = {previewImageBase}/{image_path}/preview.jpg（目录取自后端 image_path）；
-   * 缺省时在 loadConfig 里回退测试环境域名。
-   */
-  previewImageBase?: string
+  /** 预览图 base（末尾不带斜杠），完整 URL = {previewImageBase}/{image_path}/preview.jpg */
+  previewImageBase: string
+  /** 上传 endpoint（裸域名）；不写按 region 走地域域名，正式服设为传输加速域名 */
+  uploadEndpoint?: string
 }
 
 /** config.json 的结构 */
@@ -290,10 +264,10 @@ export interface AppConfig {
       backoff?: { initialDelayMs?: number; maxDelayMs?: number; jitterRatio?: number }
     }
   }
-  /** 云端 zarr 读取调优参数；缺省时用内置默认（20 个 chunk ≈ 20MB 缓存 / 16 并发） */
-  zarr?: ZarrConfig
-  /** OSS 直连域名等；缺省时回退内置默认（测试环境 bucket） */
-  oss?: OssConfig
+  /** 云端 zarr 读取调优参数；缺省时用内置默认（64 并发 / 512 MiB 缓存 / 扫描窗口 16） */
+  zarr?: Partial<ZarrConfig>
+  /** OSS 预览图与上传域名 */
+  oss: OssConfig
   /** 分页 */
   pagination: {
     /** 列表默认每页条数 */
@@ -334,16 +308,8 @@ export async function loadConfig(): Promise<AppConfig> {
     throw new Error(`Failed to load ${url}: ${res.status} ${res.statusText}`)
   }
   _config = (await res.json()) as AppConfig
-  _config.zarr ??= {}
-  if (!Number.isInteger(_config.zarr.spectraChunkCacheSize) || _config.zarr.spectraChunkCacheSize! < 1) {
-    _config.zarr.spectraChunkCacheSize = 20
-  }
-  if (!Number.isInteger(_config.zarr.spectraConcurrency) || _config.zarr.spectraConcurrency! < 1) {
-    _config.zarr.spectraConcurrency = 16
-  }
-  _config.oss ??= {}
-  // 缺省回退测试环境域名（测试服 bucket 已迁到香港 region），保证未配置 oss 块的旧配置行为不变
-  _config.oss.previewImageBase ??= 'https://test-dev-oss.oss-cn-hongkong.aliyuncs.com'
+  _config.zarr = zarrSettings(_config.zarr)
+  _config.oss ??= { previewImageBase: '' }
   _config.nav ??= { items: [], userMenu: [], guestLinks: [] }
   _config.fab ??= { main: { iconClosed: 'home', iconOpen: 'close' }, items: [] }
   return _config

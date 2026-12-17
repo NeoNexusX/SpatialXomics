@@ -33,7 +33,7 @@ npm run dev
 | 其他 | `i18n-iso-countries` 提供国家/地区数据 |
 | 文档与测试 | VitePress、Vitest、Playwright |
 | 规范 | ESLint 9 flat config、Prettier |
-| SXO-Harness | `@deepseek-ai/cordis` 插件运行时（工具循环、技能、连接与模型管理）；模型通信：AI SDK（`ai`、`@ai-sdk/anthropic`），协议为 `/v1/messages`，只用通过多模态测试的模型；会话与图片存本机 OPFS，导出为 ZIP（`fflate` 按需加载）；联网搜索经 Exa 托管的 MCP；界面：shadcn-vue AI Elements（`reka-ui`、`@comark/vue`、`shiki`，公式用 `katex` 按需加载） |
+| SXO-Harness | `@deepseek-ai/cordis` 插件运行时（工具循环、技能、连接与模型管理）；模型通信：Anthropic 官方 TypeScript SDK（`@anthropic-ai/sdk`），协议为 `/v1/messages`，只用通过多模态测试的模型；会话与图片存本机 OPFS，导出为 ZIP（`fflate` 按需加载）；联网搜索支持端点服务端 `web_search` 与 Exa 托管的 MCP（`exa_web_search`）；界面：shadcn-vue AI Elements（`reka-ui`、`@comark/vue`、`shiki`，公式用 `katex` 按需加载） |
 
 项目没有使用 `zarrita` 或 `crypto-js`。密码按表单值通过 HTTPS 提交，访问令牌由 `src/shared/auth` 管理并保存在 `localStorage`。
 
@@ -77,10 +77,10 @@ src/
 
 ## 配置与部署
 
-- Vite 环境文件位于 `env/`。本地覆盖可使用 `env/.env.development.local`；运行时业务配置由 `public/config.json` 提供，并在应用挂载前加载。
-- `config.json` 可配置站点名称、导航与悬浮按钮、分页、验证码、Zarr 读取参数等全站设置。SXO-Harness 没有独立开关：悬浮按钮的 `toggle-ai` 入口走通用 `active` / `requireAuth` 规则，当前对已登录用户开启。对话需要提供 `/v1/messages` 的端点：可以是部署级默认（`VITE_LLM_PROXY_URL` / `VITE_LLM_API_KEY` / `VITE_LLM_MODEL`），也可以由用户在连接设置里填写地址和密钥，再选一个通过多模态测试的模型。两者皆无时，面板会直接落在连接设置。联网搜索使用 Exa 托管的 MCP，可用 `VITE_EXA_API_KEY` 提高额度，留空走匿名额度。`VITE_LLM_API_KEY` 和 `VITE_EXA_API_KEY` 都会打进前端包，只能放受限的子 key，不要放官方主 key。
+- Vite 环境文件只有 `env/.env`（本地 dev、`vite preview` 和镜像构建共用），本地覆盖用 `env/.env.development.local`。运行时业务配置由 `public/config.json` 提供，在应用挂载前加载。测试服与正式服构建相同，差异只写两处：浏览器侧（OSS 预览图域名、上传加速域名）在 `env/config.prod.overrides.json`，nginx 转发目标（如 `REFDB_URL`）在部署 workflow 的 `env` 块。
+- `config.json` 可配置站点名称、导航与悬浮按钮、分页、验证码、Zarr 读取参数等全站设置。SXO-Harness 没有独立开关：悬浮按钮的 `toggle-ai` 入口走通用 `active` / `requireAuth` 规则，当前对已登录用户开启。对话需要提供 `/v1/messages` 的端点：可以是部署级默认（`VITE_LLM_PROXY_URL` / `VITE_LLM_API_KEY` / `VITE_LLM_MODEL`），也可以由用户在连接设置里填写地址和密钥，再选一个通过多模态测试的模型。两者皆无时，面板会直接落在连接设置。联网搜索支持端点服务端 `web_search`（`web_search_20250305`）与 Exa 托管的 MCP（`exa_web_search`），后者可用 `VITE_EXA_API_KEY` 提高额度，留空走匿名额度。`VITE_LLM_API_KEY` 和 `VITE_EXA_API_KEY` 都会打进前端包，只能放受限的子 key，不要放官方主 key。
 - 首页展示内容（Hero 文案与配图、团队、联系信息、提交热力图）拆在 `public/content.json`，由 `/` 路由在进入首页时加载，与首页 chunk 并行；这样它的体积不会压在全站启动的关键路径上。取不到时首页降级为不显示这些区块，不影响其他页面。
-- SXO-Harness 的实时官方 KEGG 工具请求同源 `/kegg-rest/`，由 Vite（开发和 `vite preview`）或 nginx（Docker 部署）转发到 `https://rest.kegg.jp/`。新 `sxo_kegg_*` 与 `sxo_hmdb_lookup` 经同源 `/sxo-refdb/` 访问 Kawaru RefDB（开发目标由 `VITE_REFDB_URL` 配置，默认 `https://sxo.neonexus.top/refdb`）；分别返回 KEGG JSON、HMDB XML 和通路 PNG。自定义托管必须配置这两条转发。快照无条目、404、503 和接口失败都不能当作生物学不存在。
+- SXO-Harness 的实时官方 KEGG 工具请求同源 `/kegg-rest/`，由 Vite（开发和 `vite preview`）或 nginx（Docker 部署）转发到 `https://rest.kegg.jp/`。新 `sxo_kegg_*` 与 `sxo_hmdb_lookup` 经同源 `/sxo-refdb/` 访问 Kawaru RefDB（服务器上由部署 workflow 的 `REFDB_URL` 指定，本地由 `VITE_REFDB_URL` 指定）；分别返回 KEGG JSON、HMDB XML 和通路 PNG。自定义托管必须配置这两条转发。快照无条目、404、503 和接口失败都不能当作生物学不存在。
 - 上传表单的下拉选项与 ion source 必填规则不再走 JSON，已编译进代码（`datasetMetadata.ts` / `ionSourceRules.ts`），随路由 chunk 长缓存，修改后需重新构建。
 - `test` 分支先执行 `npm run check` 和文档构建，再运行 Chromium 和 Firefox 的 E2E：无需 secrets 的离线回归、需要账号的真实后端测试和中文冒烟。
 - 推送 `dev` 或 `main` 会分别触发对应部署 workflow。Docker 多阶段构建同时生成 `dist/` 和 `dist-docs/`，Nginx 在 `/docs/` 提供文档站。

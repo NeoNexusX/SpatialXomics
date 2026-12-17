@@ -105,6 +105,46 @@ describe('session projections', () => {
     expect(pressure.ratio).toBeGreaterThan(0)
   })
 
+  it('keeps the provider correction for the next request and clears it on model change', async () => {
+    const { ctx, session } = await setup()
+    await session.commit(
+      turn([
+        { type: 'step/start', turnId: 't1', step: 1 },
+        { type: 'attempt/start', turnId: 't1', attemptId: 'a1', step: 1, request },
+        {
+          type: 'attempt/end',
+          turnId: 't1',
+          attemptId: 'a1',
+          status: 'committed',
+          usage: { inputTokens: 3400, outputTokens: 5 },
+        },
+        {
+          type: 'message',
+          turnId: 't1',
+          message: { role: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
+        },
+      ]),
+    )
+    const before = ctx.tokenMeter.pressure(session)!
+    const next = { ...request, nodes: session.nodes }
+    await session.commit([{ type: 'request/context', attemptId: 'a2', request: next }])
+    expect(ctx.tokenMeter.pressure(session)).toMatchObject({
+      inputTokens: before.inputTokens,
+      estimated: true,
+    })
+    await session.commit([
+      {
+        type: 'request/context',
+        attemptId: 'a3',
+        request: {
+          ...next,
+          route: { ...request.route, model: 'other' },
+        },
+      },
+    ])
+    expect(ctx.tokenMeter.pressure(session)!.inputTokens).toBeLessThan(3400)
+  })
+
   it('recomputes the pressure surface after a summary replacement', async () => {
     const { ctx, session } = await setup()
     await session.commit(
@@ -150,6 +190,26 @@ describe('session projections', () => {
     expect(after.inputTokens).toBeLessThan(before.inputTokens)
   })
 
+  it('restores the original message cost when regeneration resets a compacted surface', async () => {
+    const { ctx, session } = await setup()
+    await session.commit([
+      { type: 'message', message: { role: 'user', content: 'long question '.repeat(100) } },
+      { type: 'request/context', attemptId: 'a', request: { ...request, nodes: [0] } },
+    ])
+    const before = ctx.tokenMeter.pressure(session)
+    await session.commit([
+      {
+        type: 'message',
+        surfaceOp: { op: 'replace', nodes: [0] },
+        surfaceReason: 'summary',
+        message: { role: 'user', content: 'short' },
+      },
+      { type: 'surface/reset', nodes: [0] },
+      { type: 'request/context', attemptId: 'b', request: { ...request, nodes: [0] } },
+    ])
+    expect(ctx.tokenMeter.pressure(session)).toEqual(before)
+  })
+
   it('drives every registered projection from restore and reset', async () => {
     const { ctx, session } = await setup()
     await session.commit(turn([{ type: 'step/start', turnId: 't1', step: 1 }]))
@@ -158,7 +218,12 @@ describe('session projections', () => {
     await restored.restore()
     expect(ctx.sessionProjections.snapshot(restored).asOfSeq).toBe(restored.events.length - 1)
     expect(() =>
-      ctx.sessionProjections.register({ key: 'tokenUsage', init: () => ({}), apply: (s) => s, view: (s) => s }),
+      ctx.sessionProjections.register({
+        key: 'tokenUsage',
+        init: () => ({}),
+        apply: (s) => s,
+        view: (s) => s,
+      }),
     ).toThrow('already registered')
   })
 })

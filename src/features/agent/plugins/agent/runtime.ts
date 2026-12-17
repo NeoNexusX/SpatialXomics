@@ -5,11 +5,20 @@
  * 驱动器和存储、提示词、绑定都来自各自的插件。
  */
 
+import { captureTurnPage } from '../../bridge/analysisContext'
 import { Context, Service } from '@deepseek-ai/cordis'
-import type { Agent, AgentDriver, AgentSnapshot, DriverFactory, TurnPlan } from './types'
+import type {
+  Agent,
+  AgentDriver,
+  AgentSnapshot,
+  DriverFactory,
+  TurnPlan,
+  UploadImage,
+} from './types'
 import type { Instructions } from '../agent-instructions'
 import type { ContextPressure } from '../token-meter'
-import type { TokenUsage } from '../llm'
+import type { ImageAttachment, UsageSummary } from '../llm'
+import { discardAttachments } from '../attachments'
 import type { AnalysisBinding, Session } from '../session'
 import { sessionFigures } from '../session'
 import type { QuestionRecords } from '../user-questions'
@@ -164,7 +173,7 @@ export class AgentRuntime extends Service implements Agent {
         ? this.ctx.sessionProjections.viewOf<ContextPressure>(session, 'contextPressure')
         : undefined,
       tokenUsage: session
-        ? this.ctx.sessionProjections.viewOf<TokenUsage>(session, 'tokenUsage')
+        ? this.ctx.sessionProjections.viewOf<UsageSummary>(session, 'tokenUsage')
         : undefined,
       instructions: session
         ? this.ctx.sessionProjections.viewOf<Instructions>(session, 'instructions')
@@ -210,7 +219,7 @@ export class AgentRuntime extends Service implements Agent {
     return this.ctx.systemPrompt.render({ session: this.session!, binding })
   }
 
-  send(text: string, images?: string[]): Promise<boolean> {
+  send(text: string, images?: UploadImage[]): Promise<boolean> {
     if (
       this.admission ||
       this.changing ||
@@ -222,32 +231,51 @@ export class AgentRuntime extends Service implements Agent {
     const controller = new AbortController()
     this.actionError = null
     this.admission = controller
-    const binding = this.ctx.analysisBinding.capture()
-    const connection = this.ctx.connection.current()
     this.admissionTask = (async () => {
+      const attachments: ImageAttachment[] = []
+      let owner: Session | undefined
+      let accepted = false
       try {
+        // Capture before the first await, including when opening storage takes time.
+        const binding = this.ctx.analysisBinding.capture()
+        const turnPage = captureTurnPage(binding.page.selectedIon, binding.selection)
+        const connection = this.ctx.connection.current()
+        const submittedImages = images?.slice() ?? []
         await this.ready()
         controller.signal.throwIfAborted()
-        if (this.session!.storage.mode === 'read-only')
+        owner = this.session!
+        if (owner.storage.mode === 'read-only')
           throw new Error('This conversation is open in another tab')
         this.ctx.analysisBinding.assert(binding)
-        const attachments = []
-        for (const image of images ?? []) {
-          attachments.push(await this.ctx.attachments.save(this.session!.storage, image))
+        for (const image of submittedImages) {
+          const { dataUrl, name, width, height } =
+            typeof image === 'string' ? { dataUrl: image } : image
+          attachments.push(
+            await this.ctx.attachments.save(owner.storage, dataUrl, {
+              label: name,
+              width,
+              height,
+            }),
+          )
           controller.signal.throwIfAborted()
         }
         const plan: TurnPlan = {
           user: { role: 'user', content: text, ...(attachments.length ? { attachments } : {}) },
           binding,
+          turnPage,
           system: this.renderPrompt(binding),
           connection: connection ?? undefined,
         }
-        return await this.driver!.send(plan)
+        accepted = await this.driver!.send(plan)
+        return accepted
       } catch (error) {
         if (!controller.signal.aborted)
           this.actionError = error instanceof Error ? error.message : String(error)
         return false
       } finally {
+        // A failed log append can still be retried with the same artifact ids.
+        if (!accepted && owner && !owner.hasUnstoredBatch && attachments.length)
+          await discardAttachments(owner.storage, attachments)
         this.admission = undefined
         this.publish()
       }
@@ -276,6 +304,7 @@ export class AgentRuntime extends Service implements Agent {
       this.ctx.analysisBinding.assert(binding)
       return await this.driver!.send({
         user: turn.user,
+        turnPage: captureTurnPage(binding.page.selectedIon),
         binding,
         retryOf: turn.turnId,
         baseSurface: turn.baseSurface,

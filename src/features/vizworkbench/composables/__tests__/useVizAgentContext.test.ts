@@ -27,17 +27,19 @@ afterEach(() => {
 
 /** A loaded 2 × 1 continuous image with two saved ROIs (one imported, one selected). */
 function sources(over: { [K in keyof VizContextSources]?: Record<string, unknown> } = {}) {
+  const matrix = Float32Array.of(1, 2)
   const parts = {
     zarr: {
-      imageMatrix: Float32Array.of(1, 2),
+      loadedIonImage: { index: 1, mz: 445.05, tolerance: 0.01, matrix },
       isProcessed: false,
-      selectedMz: 445.05,
-      mzTolerance: 0.01,
+      selectedMz: 800,
+      mzTolerance: 0.2,
       ionCols: 2,
       ionRows: 1,
       dataMode: 'continuous',
     },
     display: {
+      matrix,
       colormap: 'inferno',
       intensityScale: 'linear',
       gamma: 1,
@@ -96,7 +98,7 @@ function sources(over: { [K in keyof VizContextSources]?: Record<string, unknown
 
 describe('vizContextProviders', () => {
   it('reports no ion before an image loads', () => {
-    const providers = vizContextProviders(sources({ zarr: { imageMatrix: null } }))
+    const providers = vizContextProviders(sources({ zarr: { loadedIonImage: null } }))
     expect(providers.selectedIon()).toBeNull()
   })
 
@@ -116,6 +118,19 @@ describe('vizContextProviders', () => {
       },
       roi: { confirmed: 2, selected: 1 },
       masks: { imported: 1 },
+    })
+  })
+
+  it('uses the displayed TIC-normalized raster and the last successful window during a new selection', () => {
+    const matrix = Float32Array.of(0.25, 0.5)
+    const ion = vizContextProviders(
+      sources({ display: { matrix, intensityScale: 'tic' } }),
+    ).selectedIon()!
+    expect(ion.matrix).toBe(matrix)
+    expect(ion.view).toMatchObject({
+      mz: 445.05,
+      tolerance: 0.01,
+      display: { intensityScale: 'tic' },
     })
   })
 

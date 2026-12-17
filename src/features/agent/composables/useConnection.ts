@@ -7,6 +7,7 @@
 import { computed, reactive, ref } from 'vue'
 import type { ResolvedConnection, ResolvedEndpoint } from '../plugins/connection'
 import {
+  endpointKey,
   loadConnectionConfig,
   resolveConnection,
   resolveEndpoint,
@@ -39,6 +40,14 @@ export function useConnection() {
     connection.save(next)
   }
 
+  /** 获取列表只保存新端点。当前选中的模型可能只是待重测的草稿。 */
+  async function saveEndpoint(): Promise<void> {
+    const previous = resolveEndpoint(settings.value)
+    const next = formEndpoint.value
+    if (!next || (previous && endpointKey(previous) === endpointKey(next))) return
+    await save({ ...form, model: '' })
+  }
+
   /** 保存当前草稿 */
   function saveForm(): Promise<void> {
     return save({ ...form })
@@ -56,5 +65,5 @@ export function useConnection() {
     Object.assign(form, connection.settings())
   }
 
-  return { settings, form, active, formEndpoint, saveForm, selectModel, clear }
+  return { settings, form, active, formEndpoint, saveEndpoint, saveForm, selectModel, clear }
 }

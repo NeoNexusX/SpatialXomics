@@ -27,7 +27,7 @@ export const LlmCode = {
   ABORTED: 'ABORTED',
   /** 正常结束却一个内容块都没有。什么都没产生，重试是安全的 */
   EMPTY_RESPONSE: 'EMPTY_RESPONSE',
-  /** 响应不符合协议，通常是地址指向了非 API 服务 */
+  /** 响应不符合协议 */
   MALFORMED_RESPONSE: 'MALFORMED_RESPONSE',
   /** 提供了密钥但用不了（空白或含非法字符），和没填区分开 */
   INVALID_CREDENTIAL: 'INVALID_CREDENTIAL',

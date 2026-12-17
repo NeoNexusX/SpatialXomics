@@ -53,7 +53,13 @@ describe('defineTool', () => {
   it('rejects a timeout that is not a positive finite number', () => {
     for (const timeoutMs of [0, -1, Number.POSITIVE_INFINITY]) {
       expect(() =>
-        defineTool({ name: 'slow', description: '', parameters: {}, timeoutMs, async execute() {} }),
+        defineTool({
+          name: 'slow',
+          description: '',
+          parameters: {},
+          timeoutMs,
+          async execute() {},
+        }),
       ).toThrow('defineTool(slow): timeoutMs must be a positive finite number')
     }
   })
@@ -87,6 +93,26 @@ describe('defineTool', () => {
       },
     })
     await expect(tool.execute({ note: 'kept' }, exec)).resolves.toEqual({ note: 'kept' })
+  })
+
+  it('can close the root and show one repair while preserving the original violations', async () => {
+    const tool = defineTool({
+      name: 'closed',
+      description: '',
+      parameters: { values: { type: 'array', items: { type: 'number' } } },
+      additionalProperties: false,
+      argumentHint: ({ path }) => `Check ${path}.`,
+      async execute() {},
+    })
+    expect(toToolSchema(tool).parameters.additionalProperties).toBe(false)
+    await expect(tool.execute({ values: [1, 'x'], extra: true }, exec)).rejects.toMatchObject({
+      message: 'Check values[1].',
+      code: 'INVALID_ARGS',
+      violations: [
+        '"values[1]" must be a number',
+        '"extra" is not a declared property (additionalProperties: false)',
+      ],
+    })
   })
 
   it('gives external evidence tools the same Inline Citation contract the UI renders', () => {

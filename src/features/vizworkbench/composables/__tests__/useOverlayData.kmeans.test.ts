@@ -8,6 +8,8 @@ import type { KmeansEmbeddingInput } from '@/features/vizworkbench/utils/kmeans'
 
 // UMAP grid is 1 × width; `points` are the embedded (x, y) cells.
 const kmeans = vi.hoisted(() => ({
+  load: vi.fn(async () => {}),
+  dispose: vi.fn(),
   finish: null as ((result: unknown) => void) | null,
   input: null as KmeansEmbeddingInput | null,
   width: 2,
@@ -35,6 +37,7 @@ vi.mock('@/services/clustering/clusteringZarrStore', () => ({
   ClusteringZarrStore: class {
     async init() {}
     async loadUmap() {
+      await kmeans.load()
       const { width, points } = kmeans
       return {
         image: { data: new Uint8Array(width * 3), height: 1, width, channels: 3 },
@@ -45,12 +48,12 @@ vi.mock('@/services/clustering/clusteringZarrStore', () => ({
         },
       }
     }
-    dispose() {}
+    dispose = kmeans.dispose
   },
 }))
 vi.mock('@/features/vizworkbench/utils/kmeans', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/vizworkbench/utils/kmeans')>()),
-  preloadKmeans: () => {},
+  disposeKmeans: vi.fn(),
   computeKmeansFromUmap: (input: KmeansEmbeddingInput) => {
     kmeans.input = input
     return new Promise((finish) => (kmeans.finish = finish))
@@ -58,6 +61,35 @@ vi.mock('@/features/vizworkbench/utils/kmeans', async (importOriginal) => ({
 }))
 
 describe('useOverlayData local KMeans', () => {
+  it('releases a pending UMAP reader and ignores its result after unmount', async () => {
+    let api!: ReturnType<typeof useOverlayData>
+    const page = mount(
+      defineComponent({
+        setup() {
+          api = useOverlayData('run-a', ref(1), ref(2))
+          return () => null
+        },
+      }),
+    )
+    let finish!: () => void
+    kmeans.dispose.mockClear()
+    kmeans.load.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        }),
+    )
+    const pending = api.retryClustering()
+    await vi.waitFor(() => expect(finish).toBeDefined())
+    page.unmount()
+    expect(kmeans.dispose).toHaveBeenCalledTimes(1)
+    finish()
+    await pending
+    expect(kmeans.dispose).toHaveBeenCalledTimes(1)
+    expect(api.clusteringReady).toBe(false)
+    expect(api.getUmapRgb()).toBeNull()
+  })
+
   it('publishes only the latest set of regions and shares that result’s labels', async () => {
     let api!: ReturnType<typeof useOverlayData>
     mount(

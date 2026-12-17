@@ -118,6 +118,29 @@ describe('useIonChannels', () => {
     expect(c.channels[0]!.loading).toBe(false)
   })
 
+  it('keeps the original integration window on retry and cancels it on removal', async () => {
+    const { deps, pending } = makeDeps()
+    const calls: { tolerance: number; signal: AbortSignal }[] = []
+    const load = deps.loadMatrix
+    deps.loadMatrix = (idx, tolerance, options) => {
+      calls.push({ tolerance, signal: options.signal })
+      return load(idx, tolerance, options)
+    }
+    const c = useIonChannels(deps)
+    c.addCurrentMz()
+    pending[0]!.reject(new Error('offline'))
+    await flush()
+    deps.tolerance.value = 0.5
+    const id = c.channels[0]!.id
+    c.retryChannel(id)
+    expect(calls.map((call) => call.tolerance)).toEqual([0.0001, 0.0001])
+    c.removeChannel(id)
+    expect(calls[1]!.signal.aborted).toBe(true)
+    pending[1]!.resolve(m())
+    await flush()
+    expect(c.channels).toHaveLength(0)
+  })
+
   it('drops a load that resolves after the channel was removed', async () => {
     const { deps, pending } = makeDeps()
     const c = useIonChannels(deps)

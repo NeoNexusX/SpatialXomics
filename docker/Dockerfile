@@ -19,7 +19,7 @@ RUN npm ci
 # 复制全部源码 + 配置文件
 COPY . .
 
-# 生产构建（读取 .env.production 中的 VITE_ 变量）
+# 生产构建（读 env/.env；测试服和正式服的构建相同，差异见 deploy-main.yml）
 RUN npm run build
 
 # 构建 VitePress 文档站 → /app/dist-docs（纯静态，无运行时依赖）
@@ -50,7 +50,7 @@ COPY --from=builder /app/dist-docs /usr/share/nginx/html/docs
 # 复制 nginx 配置模板（不是最终配置，占位符由 entrypoint.sh 在容器启动时替换）
 COPY docker/nginx.conf.template /etc/nginx/http.d/default.conf.template
 
-# 入口脚本：替换模板中的 ${BACKEND_HOST}/${BACKEND_PORT} 为实际值，然后启动 nginx
+# 入口脚本：替换模板中的 ${BACKEND_HOST}/${BACKEND_PORT}/${REFDB_URL} 为实际值，然后启动 nginx
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 

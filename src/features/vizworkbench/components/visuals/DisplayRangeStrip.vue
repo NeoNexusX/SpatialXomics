@@ -1,19 +1,26 @@
 <template>
   <div
-    class="shrink-0 flex flex-col items-center gap-2 w-[3em] kawaru-text-87"
+    class="shrink-0 flex flex-col items-center gap-1.5 w-max kawaru-text-87"
     :class="{ 'opacity-40 pointer-events-none': disabled }"
     :title="disabled ? $t('vizworkbench.ionImage.rangeDisabled') : undefined"
   >
     <!-- 强度条：多离子叠加模式下每通道各自归一化，此条不适用 → 置灰但保留 DOM -->
     <button
-      class="text-base-content/40 hover:text-base-content w-[3em]"
+      type="button"
+      class="mt-1 flex h-8 w-full shrink-0 items-center justify-center rounded-lg text-base-content/50 hover:bg-base-200 hover:text-base-content"
+      :aria-label="$t('vizworkbench.ionImage.resetRange')"
       :title="$t('vizworkbench.ionImage.resetRange')"
       :disabled="disabled"
       @click="display.resetRange()"
     >
       <SvgIcon type="refresh" />
     </button>
-    <span class="range-label">{{ formatIonValue(display.displayMax) }}</span>
+    <span
+      class="range-label kawaru-text-75"
+      :title="disabled ? undefined : String(display.displayMax)"
+    >
+      {{ formatIonValue(display.displayMax) }}
+    </span>
     <div
       ref="strip"
       data-testid="display-range-strip"
@@ -33,7 +40,12 @@
         <div class="w-full h-[3px] bg-base-100 rounded shadow-[0_0_0_1px_rgba(0,0,0,0.5)]"></div>
       </div>
     </div>
-    <span class="range-label">{{ formatIonValue(display.displayMin) }}</span>
+    <span
+      class="range-label kawaru-text-75"
+      :title="disabled ? undefined : String(display.displayMin)"
+    >
+      {{ formatIonValue(display.displayMin) }}
+    </span>
   </div>
 </template>
 
@@ -112,9 +124,9 @@ onBeforeUnmount(() => stopDrag?.())
 </script>
 
 <style scoped>
-/* 强度条两端的数值标签：等宽字体让拖动手柄时数字不左右抖动，
-   nowrap 避免科学计数法（如 1.2e+05）时被 3em 宽的列折行。 */
+/* 为常见科学计数值预留 8 个等宽字符，拖动时列宽保持稳定，超长数值可撑宽整列。 */
 .range-label {
+  min-width: 8ch;
   font-family: var(--font-mono, ui-monospace, monospace);
   color: color-mix(in oklch, var(--color-base-content) 60%, transparent);
   line-height: 1;

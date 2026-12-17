@@ -114,6 +114,7 @@ Report resolution level separately: composition / class / isomer (组成级 / �
 
 For a broad audit, enter this section only after ten `supported but putative` molecules exist or the annotation set is exhausted. Compare molecules only after each has its own verdict, using the evidence already collected. Start from spatial co-distribution, adduct-ion counts, metabolic relationships, shared mechanisms or origins, and shared pathways or classes. For each association name the molecules, the supporting observation or source and what it supports; give the coverage denominator; embed the relevant ion images when the finding rests on spatial overlap. Only `supported but putative` molecules enter claims; list `unsupported` and `conflicting evidence` molecules in section 5.
 
+- **Regional evidence.** For a localized claim with vision, reuse its single-ion fig-N in operate_ion_view to export a labelled locator and a crop or arrow when helpful. Use that marked evidence under the same molecule. Describe the visible pattern without assigning anatomy from intensity alone.
 - **Spatial co-distribution.** Reuse section 3 images; fetch a joint figure only when side-by-side adds information.
 - **Adduct-ion count.** Compare `siblings.length + 1`; a recurring family describes preparation, not biology.
 - **Metabolic branch, mechanism or contamination.** Assess with identities and retrieved literature; a negative finding is still a result.

@@ -4,7 +4,8 @@ export function refdbPath(upstreamBase: string, path: string): string {
 }
 
 export function refdbProxyTarget(value: string): { target: string; rewrite: (path: string) => string } {
-  const url = new URL(value || 'https://sxo.neonexus.top/refdb')
+  if (!value) throw new Error('VITE_REFDB_URL is not set (see env/.env)')
+  const url = new URL(value)
   if (url.protocol !== 'https:' && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') {
     throw new Error('VITE_REFDB_URL must use HTTPS (or a local development URL)')
   }

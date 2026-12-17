@@ -6,6 +6,7 @@
  */
 
 import type { DiscoveredModel, ModelModality } from './types'
+import { EFFORTS } from './modelLimits'
 import { abortable } from './abort'
 import { errorChain, LlmCode, LlmError } from './error'
 
@@ -28,6 +29,18 @@ function capacity(...candidates: unknown[]): number | undefined {
     if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return value
   }
   return undefined
+}
+
+function effortsOf(entry: Record<string, unknown>) {
+  const effort = fieldsOf(fieldsOf(entry.capabilities)?.effort) ?? fieldsOf(entry.effort)
+  if (!effort) return undefined
+  if (effort.supported === false) return []
+  const levels = effort.supported_levels
+  if (Array.isArray(levels) && levels.some((level) => typeof level === 'string'))
+    return EFFORTS.filter((level) => levels.includes(level))
+  // Anthropic 用每档的 supported 标记。中转漏掉某档时保留未知状态。
+  const supported = EFFORTS.filter((level) => fieldsOf(effort[level])?.supported !== false)
+  return supported.length === EFFORTS.length ? undefined : supported
 }
 
 function modalitiesOf(entry: Record<string, unknown>): ModelModality[] | undefined {
@@ -86,11 +99,13 @@ export function parseModelListing(body: unknown): DiscoveredModel[] {
       limit?.output,
       fieldsOf(entry.top_provider)?.max_completion_tokens,
     )
+    const efforts = effortsOf(entry)
     const inputModalities = modalitiesOf(entry)
     models.push({
       id,
       ...(contextWindow === undefined ? {} : { contextWindow }),
       ...(maxTokens === undefined ? {} : { maxTokens }),
+      ...(efforts ? { efforts } : {}),
       ...(inputModalities === undefined ? {} : { inputModalities }),
     })
   }

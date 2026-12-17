@@ -1,11 +1,16 @@
 /** ctx.tokenMeter 服务：从会话日志折叠用量和上下文占用，界面、压缩和统计读同一份结果 */
 
 import { Context, Service } from '@deepseek-ai/cordis'
-import type { TokenUsage } from '../llm'
+import {
+  recordUsage,
+  type UsageSummary,
+  inputBudgetOf,
+  totalInputTokens,
+  type TokenUsage,
+} from '../llm'
 import type { RequestSnapshot, Session } from '../session'
 import type { SessionProjectionDefinition } from '../session-projection'
-import { estimateMessage, estimateOverhead, inputBudgetOf, type ContextPressure } from './estimate'
-import { addUsage, totalInputTokens } from '../llm'
+import { estimateMessage, estimateOverhead, type ContextPressure } from './estimate'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -14,68 +19,45 @@ declare module '@deepseek-ai/cordis' {
 }
 
 interface TokenUsageState {
-  attempts: Record<string, TokenUsage>
+  attempts: Map<string, TokenUsage | undefined>
+  total?: UsageSummary
 }
 
 /** Cumulative provider-reported usage. One attempt is replaced by its own id, retries add. */
 export const tokenUsageProjection: SessionProjectionDefinition<
   TokenUsageState,
-  TokenUsage | undefined
+  UsageSummary | undefined
 > = {
   key: 'tokenUsage',
-  init: () => ({ attempts: {} }),
+  init: () => ({ attempts: new Map() }),
   apply: (state, event) => {
-    if (event.type === 'attempt/end' && event.usage) {
-      return {
-        attempts: {
-          ...state.attempts,
-          [event.attemptId]: event.usage,
-        },
-      }
-    }
-    if (event.type === 'compaction/end' && event.usage) {
-      return {
-        attempts: {
-          ...state.attempts,
-          [`compaction:${event.compactionId}`]: event.usage,
-        },
-      }
+    if (event.type !== 'attempt/end' && event.type !== 'compaction/end') return state
+    const key = event.type === 'attempt/end' ? event.attemptId : `compaction:${event.compactionId}`
+    const replace = state.attempts.has(key)
+    state.attempts.set(key, event.usage)
+    if (!replace) state.total = recordUsage(state.total, event.usage)
+    else {
+      state.total = undefined
+      for (const usage of state.attempts.values()) state.total = recordUsage(state.total, usage)
     }
     return state
   },
-  view: (state) => {
-    let total: TokenUsage | undefined
-    for (const usage of Object.values(state.attempts)) total = addUsage(total, usage)
-    return total
-  },
+  view: (state) => state.total,
 }
 
 interface PressureState {
   surfaceTokens: number
-  nodeTokens: Record<number, number>
+  /** Resets can restore any earlier message, including a compacted one. */
+  nodeTokens: Map<number, number>
   request?: RequestSnapshot
-  usage?: TokenUsage
-  sampledSurfaceTokens?: number
+  attemptId?: string
+  overhead: number
+  correction: number
+  estimated: boolean
 }
 
-function replaceSurface(
-  state: PressureState,
-  nodes: readonly number[],
-  seq: number,
-  tokens: number,
-): PressureState {
-  const nodeTokens = { ...state.nodeTokens }
-  let surfaceTokens = state.surfaceTokens
-  for (const node of nodes) {
-    surfaceTokens -= nodeTokens[node] ?? 0
-    delete nodeTokens[node]
-  }
-  nodeTokens[seq] = tokens
-  return {
-    ...state,
-    nodeTokens,
-    surfaceTokens: surfaceTokens + tokens,
-  }
+function estimatedInput(state: PressureState): number {
+  return state.overhead + state.surfaceTokens + (state.request?.imageContext?.tokens ?? 0)
 }
 
 /** Provider-anchored, surface-aware occupancy shared by UI, compaction, and stats. */
@@ -84,41 +66,60 @@ export const contextPressureProjection: SessionProjectionDefinition<
   ContextPressure | undefined
 > = {
   key: 'contextPressure',
-  init: () => ({ surfaceTokens: 0, nodeTokens: {} }),
+  init: () => ({
+    surfaceTokens: 0,
+    nodeTokens: new Map(),
+    overhead: 0,
+    correction: 0,
+    estimated: true,
+  }),
   apply: (state, event) => {
     if (event.type === 'message') {
-      const tokens = estimateMessage(event.message)
-      if (typeof event.surfaceOp === 'object')
-        return replaceSurface(state, event.surfaceOp.nodes, event.seq, tokens)
-      return {
-        ...state,
-        surfaceTokens: state.surfaceTokens + tokens,
-        nodeTokens: { ...state.nodeTokens, [event.seq]: tokens },
+      // Images belong to a particular request, not the cumulative text surface.
+      const tokens = estimateMessage(event.message, false)
+      state.nodeTokens.set(event.seq, tokens)
+      state.surfaceTokens += tokens
+      if (typeof event.surfaceOp === 'object') {
+        for (const seq of event.surfaceOp.nodes)
+          state.surfaceTokens -= state.nodeTokens.get(seq) ?? 0
+        state.correction = 0
+        state.estimated = true
       }
+      return state
     }
-    if (event.type === 'surface/reset') {
-      const nodeTokens: Record<number, number> = {}
-      let surfaceTokens = 0
-      for (const seq of event.nodes) {
-        const tokens = state.nodeTokens[seq] ?? 0
-        nodeTokens[seq] = tokens
-        surfaceTokens += tokens
-      }
-      return { ...state, nodeTokens, surfaceTokens, usage: undefined, sampledSurfaceTokens: undefined }
+    if (event.type === 'surface/reset' || event.type === 'image/offload') {
+      if (event.type === 'surface/reset')
+        state.surfaceTokens = event.nodes.reduce(
+          (sum, seq) => sum + (state.nodeTokens.get(seq) ?? 0),
+          0,
+        )
+      return { ...state, correction: 0, estimated: true }
     }
     if (event.type === 'request/context' || event.type === 'attempt/start') {
       // `request/context` is the normal pre-dispatch snapshot. The
       // attempt fallback keeps logs written before that event reconstructable.
-      if (event.type === 'attempt/start' && state.request !== undefined) return state
+      if (event.type === 'attempt/start' && state.attemptId === event.attemptId) return state
+      const { request, attemptId } = event
+      const previous = state.request
+      const overhead = estimateOverhead(request.system ?? '', request.tools ?? [])
+      const samePrefix =
+        previous?.route.endpoint === request.route.endpoint &&
+        previous.route.baseUrl === request.route.baseUrl &&
+        previous.route.model === request.route.model &&
+        previous.system === request.system &&
+        state.overhead === overhead
       return {
         ...state,
-        request: event.request,
-        usage: undefined,
-        sampledSurfaceTokens: state.surfaceTokens,
+        request,
+        attemptId,
+        overhead,
+        correction: samePrefix ? state.correction : 0,
+        estimated: true,
       }
     }
     if (event.type === 'attempt/end' && event.usage) {
-      return { ...state, usage: event.usage }
+      const correction = Math.max(0, totalInputTokens(event.usage) - estimatedInput(state))
+      return { ...state, correction, estimated: false }
     }
     return state
   },
@@ -129,21 +130,14 @@ export const contextPressureProjection: SessionProjectionDefinition<
     const outputReserve = request.maxTokens ?? 0
     const inputBudget = inputBudgetOf(contextWindow, outputReserve)
     if (inputBudget <= 0) return undefined
-    const base = estimateOverhead(request.system ?? '', request.tools ?? []) + state.surfaceTokens
-    let inputTokens = base
-    let estimated = true
-    if (state.usage) {
-      const pressure = totalInputTokens(state.usage)
-      inputTokens = Math.max(base, pressure + state.surfaceTokens - (state.sampledSurfaceTokens ?? 0))
-      estimated = false
-    }
+    const inputTokens = estimatedInput(state) + state.correction
     return {
       inputTokens,
       contextWindow,
       outputReserve,
       inputBudget,
       ratio: inputTokens / inputBudget,
-      estimated,
+      estimated: state.estimated,
     }
   },
 }

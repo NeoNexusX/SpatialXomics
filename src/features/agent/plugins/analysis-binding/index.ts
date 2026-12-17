@@ -2,11 +2,17 @@
  * ctx.analysisBinding 服务：把会话和轮次绑定到当前分析的数据。
  *
  * 会话跟着数据集走，问题提交时捕获选中的离子、聚类、像素和注释权重，
- * 之后页面变了就不能继续用这轮的工具结果。页面状态经 bridge 读取。
+ * 工具读取本轮快照。重新生成时另核对旧记录中的选择，避免用错目标。
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
-import { buildAnalysisSelection, buildPageState } from '../../bridge/analysisContext'
+import {
+  buildAnalysisSelection,
+  buildPageState,
+  annotationSelection,
+  clusterSelection,
+  pixelSelection,
+} from '../../bridge/analysisContext'
 import { datasetBinding, onAgentDatasetChange } from '../../bridge/datasetBinding'
 import { renderDataset } from '../../bridge/renderDataset'
 import type { AnalysisBinding } from '../session'
@@ -34,7 +40,9 @@ export class AnalysisBindingService extends Service {
         ctx.emit('analysis-binding/changed')
       }),
     )
-    ctx.on('agent/guard', (binding, toolName) => this.assert(binding, toolName))
+    ctx.on('agent/guard', (binding, toolName, selection) =>
+      this.assert(binding, toolName, selection),
+    )
     ctx.on('agent/pre-turn', ({ plan, turnId }, next) => {
       const events = next()
       const { binding } = plan
@@ -49,7 +57,7 @@ export class AnalysisBindingService extends Service {
             role: 'user',
             content: `[Analysis context captured for this question]
 ${JSON.stringify({ datasetId: binding.datasetId, selectedIon: binding.page.selectedIon, selection: binding.selection })}
-Use these identities for analysis. Live page state may have changed.`,
+Page tools use the state captured for this question. Changes on screen apply to the next question.`,
           },
         },
       ]
@@ -85,8 +93,13 @@ Use these identities for analysis. Live page state may have changed.`,
     return { ...binding, generation: current.generation }
   }
 
-  /** 数据或选择已经变了就抛错，toolName 决定要核对哪项选择 */
-  assert(binding: AnalysisBinding, toolName?: string): void {
+  /** A running turn owns its selection. Only a replay or a call without a
+   * snapshot can need a comparison against a different selection. */
+  assert(
+    binding: AnalysisBinding,
+    toolName?: string,
+    captured?: AnalysisBinding['selection'],
+  ): void {
     const current = datasetBinding()
     if (
       current.id !== binding.datasetId ||
@@ -96,34 +109,30 @@ Use these identities for analysis. Live page state may have changed.`,
       throw new Error(
         'The analysis dataset changed or is still loading. Submit the question again when ready.',
       )
-    if (
-      toolName === 'get_ion' &&
-      JSON.stringify(buildPageState().selectedIon) !== JSON.stringify(binding.page.selectedIon)
-    )
-      throw new Error(
-        'The selected ion changed after this question was submitted. Submit the question again for the new selection.',
+    if (!binding.selection || !toolName || captured === binding.selection) return
+    // get_page combines the cluster summary and the first annotation page.
+    if (toolName === 'get_kmeans' || toolName === 'get_page') {
+      const selection = captured ?? clusterSelection()
+      if (
+        JSON.stringify(selection.clusters) !== JSON.stringify(binding.selection.clusters) ||
+        (binding.selection.kmeansK != null && selection.kmeansK !== binding.selection.kmeansK)
       )
-    const selection = buildAnalysisSelection()
+        throw new Error('The selected clusters changed. Submit the question again.')
+    }
     if (
-      binding.selection &&
-      toolName === 'get_kmeans' &&
-      (JSON.stringify(selection.clusters) !== JSON.stringify(binding.selection.clusters) ||
-        (binding.selection.kmeansK != null && selection.kmeansK !== binding.selection.kmeansK))
-    )
-      throw new Error('The selected clusters changed. Submit the question again.')
-    if (
-      binding.selection &&
       toolName === 'get_pixel_spectrum' &&
-      JSON.stringify(selection.pixel) !== JSON.stringify(binding.selection.pixel)
+      JSON.stringify(captured ? captured.pixel : pixelSelection()) !==
+        JSON.stringify(binding.selection.pixel)
     )
       throw new Error('The selected pixel changed. Submit the question again.')
     if (
-      binding.selection &&
-      (toolName?.startsWith('get_annotation') ||
-        toolName === 'get_ion_image_by_ranks' ||
-        toolName === 'kegg_pathway_annotations' ||
-        toolName === 'sxo_kegg_pathway_reverse_search')
+      toolName === 'get_page' ||
+      toolName.startsWith('get_annotation') ||
+      toolName === 'get_ion_image_by_ranks' ||
+      toolName === 'kegg_pathway_annotations' ||
+      toolName === 'sxo_kegg_pathway_reverse_search'
     ) {
+      const selection = captured ?? annotationSelection()
       if (
         JSON.stringify(selection.annotationWeights) !==
         JSON.stringify(binding.selection.annotationWeights)

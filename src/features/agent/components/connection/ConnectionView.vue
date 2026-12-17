@@ -13,8 +13,8 @@ import ContextSettings from './ContextSettings.vue'
 
 const emit = defineEmits<{ done: [] }>()
 
-const { settings, form, formEndpoint, saveForm, clear } = useConnection()
-const { available, open: openCatalog, refresh } = useModelCatalog()
+const { settings, form, formEndpoint, saveEndpoint, saveForm, clear } = useConnection()
+const { available, models, addModel, open: openCatalog, refresh } = useModelCatalog()
 
 const profile = computed(() => ENDPOINT_PROFILES[form.endpoint])
 const showKey = shallowRef(false)
@@ -31,15 +31,23 @@ watch(
 
 /** 开始测试前先存下地址和密钥：刷新页面后才能接着测 */
 async function onFetchModels(): Promise<void> {
-  await saveForm()
+  await saveEndpoint()
   await refresh()
 }
 
-// 只能保存通过了多模态测试的模型
-const canSave = computed(() => available.value.includes(form.model))
+const generation = shallowRef<InstanceType<typeof ContextSettings>>()
+// 被拒绝的模型允许用户明确改参数后重新测试，通过后才能成为聊天连接。
+const retest = computed(() => models.value.some((model) => model.id === form.model && model.error))
+const canSave = computed(
+  () => generation.value?.valid && (retest.value || available.value.includes(form.model)),
+)
 
 async function onSave(): Promise<void> {
-  if (!canSave.value) return
+  if (!canSave.value || !generation.value?.save()) return
+  if (retest.value) {
+    await addModel(form.model)
+    return
+  }
   await saveForm()
   emit('done')
 }
@@ -129,7 +137,7 @@ const hasSavedSettings = computed(
       </div>
 
       <ModelList v-model="form.model" :endpoint-ready="!!formEndpoint" @fetch="onFetchModels" />
-      <ContextSettings :endpoint="formEndpoint" :model="form.model" />
+      <ContextSettings ref="generation" :endpoint="formEndpoint" :model="form.model" />
     </div>
 
     <div class="flex shrink-0 items-center justify-end gap-2 border-t px-4 py-3">
@@ -141,12 +149,10 @@ const hasSavedSettings = computed(
         class="mr-auto rounded-full font-normal text-error hover:text-error"
         @click="onClear"
       >
-        {{
-          clearArmed ? $t('common.agent.connection.clearConfirm') : $t('common.action.clear')
-        }}
+        {{ clearArmed ? $t('common.agent.connection.clearConfirm') : $t('common.action.clear') }}
       </Button>
       <Button type="submit" size="sm" class="rounded-full px-5" :disabled="!canSave">
-        {{ $t('common.action.save') }}
+        {{ retest ? $t('common.agent.connection.saveAndRetest') : $t('common.action.save') }}
       </Button>
     </div>
   </form>

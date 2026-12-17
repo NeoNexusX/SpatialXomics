@@ -5,7 +5,7 @@ import positiveCsv from '@/features/vizworkbench/utils/annotation/__fixtures__/p
 import dbCsv from '@/features/vizworkbench/utils/annotation/__fixtures__/annotation-db.csv?raw'
 import { parseTestSpectrum } from '@/features/vizworkbench/utils/annotation/__fixtures__/testPeaks'
 import { loadStoredDb, saveStoredDb } from '@/features/vizworkbench/utils/annotation/dbStore'
-import { getAnnotationRows } from '@/features/agent/bridge/analysisContext'
+import { captureTurnPage, getAnnotationRows } from '@/features/agent/bridge/analysisContext'
 import { dataModeRef, meanSpectrumRef, mzAxisRef } from '@/services/zarr/zarrSharedState'
 import type { Acquisition } from '@/features/vizworkbench/types/acquisition'
 import { i18n, loadCoreMessages, loadFeatureMessages } from '@/i18n'
@@ -198,6 +198,21 @@ describe('AnnotationPanel', () => {
   // - 零强度排除 + 弱峰滑条 → inputs.test（峰裁剪/keptCount）与 pipeline.test 已覆盖
   // - 换库/坏库/清库/恢复 → useAnnotation.db.test 是这层的正主
   // 仅保留面板级独有行为：Start 门控主流程、重开结果不自动跑。
+
+  it('projects original annotation rows even if the live panel resets before the first read', async () => {
+    vi.mocked(loadStoredDb).mockResolvedValue({ fileName: 'saved-db.csv', text: dbCsv })
+    const wrapper = mountPanel('snapshot')
+    await settle()
+    await startAnnotation(wrapper)
+    const expected = getAnnotationRows()
+    expect(expected?.length).toBeGreaterThan(0)
+    const page = captureTurnPage(undefined)
+    await wrapper.setProps({ runId: 'reset' })
+    await settle()
+    expect(getAnnotationRows()).toBeNull()
+    expect(getAnnotationRows(page)).toEqual(expected)
+    wrapper.unmount()
+  })
 
   it('never starts automatically when reopening a result annotated previously', async () => {
     vi.mocked(loadStoredDb).mockResolvedValue({ fileName: 'saved-db.csv', text: dbCsv })

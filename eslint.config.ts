@@ -37,10 +37,10 @@ const HTTP_CLIENT = {
   message: 'Send requests from an api/ module; components and composables call its functions.',
 }
 
-/** 模型通信只经适配器插件，其他地方看不到 AI SDK */
+/** 模型通信只经适配器插件，其他地方看不到 Anthropic SDK */
 const AGENT_SDK = {
-  group: ['ai', '@ai-sdk/*'],
-  message: 'Only the plugins/llm-anthropic adapter talks to the AI SDK.',
+  group: ['@anthropic-ai/sdk', '@anthropic-ai/sdk/**'],
+  message: 'Only the plugins/llm-anthropic adapter talks to the Anthropic SDK.',
 }
 
 export default defineConfigWithVueTs(

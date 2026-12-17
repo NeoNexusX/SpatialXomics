@@ -3,16 +3,15 @@
  * 助手悬浮窗的外壳：只管位置、尺寸和开关。
  * Navbar 静态引用它，所以这里不引用助手的其他代码，聊天和连接设置都在异步 chunk 里。
  */
-import { defineAsyncComponent, h, onMounted, watch, watchEffect } from 'vue'
+import { defineAsyncComponent, h, watch, watchEffect } from 'vue'
 import { t } from '@/i18n'
 import { useAgentTextScale } from '../composables/useAgentTextScale'
 import { useFloatingWindow, type ResizeDirection } from '../composables/useFloatingWindow'
 
 const show = defineModel<boolean>('show', { default: false })
 
-const loadWorkspace = () => import('./AgentWorkspace.vue')
 const AgentWorkspace = defineAsyncComponent({
-  loader: loadWorkspace,
+  loader: () => import('./AgentWorkspace.vue'),
   delay: 150,
   loadingComponent: () =>
     h('div', { class: 'flex flex-1 items-center justify-center' }, [
@@ -22,16 +21,28 @@ const AgentWorkspace = defineAsyncComponent({
   // 标题栏也在这个 chunk 里，加载失败时要在这里提供关闭
   errorComponent: () =>
     h('div', { class: 'flex flex-1 flex-col items-center justify-center gap-3' }, [
-      h('p', { class: 'kawaru-text-75 text-base-content/70' }, t('common.feedback.loadFailed', { target: t('common.agent.title') })),
+      h(
+        'p',
+        { class: 'kawaru-text-75 text-base-content/70' },
+        t('common.feedback.loadFailed', { target: t('common.agent.title') }),
+      ),
       h('div', { class: 'flex gap-2' }, [
         h(
           'button',
-          { type: 'button', class: 'btn btn-sm btn-primary rounded-full', onClick: () => location.reload() },
+          {
+            type: 'button',
+            class: 'btn btn-sm btn-primary rounded-full',
+            onClick: () => location.reload(),
+          },
           t('common.action.refresh'),
         ),
         h(
           'button',
-          { type: 'button', class: 'btn btn-sm btn-ghost rounded-full', onClick: () => (show.value = false) },
+          {
+            type: 'button',
+            class: 'btn btn-sm btn-ghost rounded-full',
+            onClick: () => (show.value = false),
+          },
           t('common.action.close'),
         ),
       ]),
@@ -61,13 +72,6 @@ const RESIZE_HANDLES: { direction: ResizeDirection; position: string }[] = [
 
 watch(show, (open) => {
   if (open) fitToViewport()
-})
-
-onMounted(() => {
-  // 空闲时预取聊天 chunk，用户点开时零等待
-  const idle = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 2000))
-  // 预取失败不要紧，用户点开时会再加载一次
-  idle(() => void loadWorkspace().catch(() => {}))
 })
 </script>
 

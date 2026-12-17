@@ -10,7 +10,7 @@
  * the main thread stays free for rendering / interaction, even on large
  * images. `ml-kmeans` lives entirely inside the worker - it's never loaded on
  * the main thread. The worker is a module-level singleton: created on first
- * use (or preloaded on entering the result page) and reused for every run.
+ * use and terminated when the workbench closes.
  *
  * Deterministic: the worker calls `ml-kmeans` with a fixed `seed` and k-means++
  * init, so the same input and k always produce the same clusters (what the
@@ -114,13 +114,11 @@ function getWorker(): Worker {
   return worker
 }
 
-/**
- * Preload the ml-kmeans worker (fire-and-forget). Creating the worker makes it
- * fetch + import `ml-kmeans` in its own thread, so by the time the user clicks
- * the KMeans button the chunk is already downloaded. Safe to call repeatedly.
- */
-export function preloadKmeans(): void {
-  getWorker()
+export function disposeKmeans() {
+  worker?.terminate()
+  worker = null
+  pending?.reject(new DOMException('Disposed', 'AbortError'))
+  pending = null
 }
 
 /**

@@ -5,15 +5,16 @@
  */
 import { computed, shallowRef } from 'vue'
 import { ChevronUpIcon, Minimize2Icon } from '@lucide/vue'
-import { totalInputTokens, type TokenUsage } from '../../plugins/llm'
+import type { UsageSummary } from '../../plugins/llm'
 import { Button } from '../ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
+import UsageDetails from './UsageDetails.vue'
 import { Progress } from '../ui/progress'
 
 const props = defineProps<{
   used: number
   limit: number
-  tokenUsage?: TokenUsage
+  tokenUsage?: UsageSummary
   /** 有对话才有可压缩的内容 */
   canCompact?: boolean
   compactDisabled?: boolean
@@ -34,11 +35,6 @@ const formattedUsed = computed(
   () => `${props.estimated === false ? '' : '≈ '}${props.used.toLocaleString()}`,
 )
 const formattedLimit = computed(() => props.limit.toLocaleString())
-const formattedInputUsage = computed(() =>
-  props.tokenUsage ? totalInputTokens(props.tokenUsage).toLocaleString() : '—',
-)
-const formattedOutputUsage = computed(() => props.tokenUsage?.outputTokens.toLocaleString() ?? '—')
-
 /** 压缩期间面板没有可看的东西，点完直接收起，进度由消息列表反馈 */
 function onCompact(): void {
   open.value = false
@@ -69,7 +65,7 @@ function onCompact(): void {
       side="top"
       align="end"
       :side-offset="8"
-      class="agent-scope z-[10001] w-72"
+      class="agent-scope z-[10001] max-h-[var(--reka-popover-content-available-height)] w-72 max-w-[92vw] overflow-y-auto"
       :aria-label="$t('common.agent.context.title')"
     >
       <div class="flex items-baseline justify-between gap-3">
@@ -85,21 +81,7 @@ function onCompact(): void {
         :aria-label="$t('common.agent.context.title')"
       />
 
-      <div v-if="tokenUsage" class="mt-4">
-        <p class="mb-2 text-[11px] text-muted-foreground">
-          {{ $t('common.agent.context.sessionTokens') }}
-        </p>
-        <dl class="space-y-1.5 text-xs">
-          <div class="flex items-baseline justify-between gap-4">
-            <dt class="text-muted-foreground">{{ $t('common.agent.context.inputUsed') }}</dt>
-            <dd class="font-medium tabular-nums">{{ formattedInputUsage }}</dd>
-          </div>
-          <div class="flex items-baseline justify-between gap-4">
-            <dt class="text-muted-foreground">{{ $t('common.agent.context.outputUsed') }}</dt>
-            <dd class="font-medium tabular-nums">{{ formattedOutputUsage }}</dd>
-          </div>
-        </dl>
-      </div>
+      <UsageDetails v-if="tokenUsage" class="mt-3 border-t pt-3" :usage="tokenUsage" />
 
       <div v-if="canCompact" class="mt-3 border-t pt-1.5">
         <Button

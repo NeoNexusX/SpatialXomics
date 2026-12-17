@@ -10,6 +10,8 @@
  */
 
 import { onUnmounted } from 'vue'
+import { LruCache } from '@/shared/utils/lruCache'
+import { clampMzTolerance } from '@/shared/config/defaults'
 import {
   getSharedZarrContext,
   loadIonMatrixByIndex,
@@ -54,6 +56,8 @@ export function useAnnotationSpatial(opts: {
   let disposed = false
   let inFlight = 0
   /** 本批要读的全部峰，按轴下标从小到大；cursor 之前的已经轮到过 */
+  let batch = new AbortController()
+  const lifetime = new AbortController()
   let sweep: number[] = []
   let cursor = 0
   /** 提前读的峰：越新的请求越靠前 */
@@ -65,30 +69,17 @@ export function useAnnotationSpatial(opts: {
   let jobAxes = new Map<string, number[]>()
 
   /** 键 = 轴下标 + 取图窗口；换容差不用清。换了数据集（m/z 轴）下标含义就变了，必须清 */
-  const cache = new Map<string, Float32Array>()
+  const cache = new LruCache<string, Float32Array>({
+    maxBytes: IMAGE_CACHE_BYTES,
+    sizeOf: (image) => image.byteLength,
+  })
   const pending = new Map<string, Promise<Float32Array>>()
-  let cacheBytes = 0
   let cacheAxis: Float64Array | null = null
-
-  function cacheKey(axisIndex: number, tolDa: number): string {
-    return `${axisIndex}@${tolDa.toPrecision(4)}`
-  }
 
   function clearCache(): void {
     cache.clear()
     pending.clear()
-    cacheBytes = 0
-  }
-
-  function remember(key: string, img: Float32Array): void {
-    cache.set(key, img)
-    cacheBytes += img.byteLength
-    while (cache.size > 1 && cacheBytes > IMAGE_CACHE_BYTES) {
-      const oldest = cache.keys().next().value
-      if (oldest === undefined) break
-      cacheBytes -= cache.get(oldest)?.byteLength ?? 0
-      cache.delete(oldest)
-    }
+    cacheAxis = null
   }
 
   /** 一个峰在当前容差下的取图窗口；数据或容差不可用时为 null */
@@ -96,14 +87,14 @@ export function useAnnotationSpatial(opts: {
     const tol = opts.tolerance()
     const axis = mzAxisRef.value
     if (!tol || !axis || axisIndex < 0 || axisIndex >= axis.length) return null
-    return toleranceDa(axis[axisIndex]!, tol)
+    return clampMzTolerance(toleranceDa(axis[axisIndex]!, tol))
   }
 
   /** 读一个峰的离子图，每次都是新数组（交给 worker 时直接转移） */
   function readImage(axisIndex: number): Promise<Float32Array> {
     const tolDa = windowOf(axisIndex)
     if (tolDa == null) return Promise.reject(new Error('ion image unavailable'))
-    return loadIonMatrixByIndex(axisIndex, tolDa)
+    return loadIonMatrixByIndex(axisIndex, tolDa, { priority: 'background', signal: batch.signal })
   }
 
   /** 带缓存的读取（详情卡按需算相关） */
@@ -115,24 +106,19 @@ export function useAnnotationSpatial(opts: {
       clearCache()
       cacheAxis = axis
     }
-    const key = cacheKey(axisIndex, tolDa)
+    // Keep the exact window. Rounding the key can merge two distinct sets of peaks.
+    const key = `${axisIndex}@${tolDa}`
     const hit = cache.get(key)
-    if (hit) {
-      cache.delete(key)
-      cache.set(key, hit)
-      return Promise.resolve(hit)
-    }
+    if (hit) return Promise.resolve(hit)
     const inflight = pending.get(key)
     if (inflight) return inflight
-    const p = loadIonMatrixByIndex(axisIndex, tolDa)
+    const p = loadIonMatrixByIndex(axisIndex, tolDa, { signal: lifetime.signal })
       .then((img) => {
-        pending.delete(key)
-        remember(key, img)
+        if (!disposed && axis === cacheAxis) cache.set(key, img)
         return img
       })
-      .catch((e: unknown) => {
-        pending.delete(key)
-        throw e
+      .finally(() => {
+        if (pending.get(key) === p) pending.delete(key)
       })
     pending.set(key, p)
     return p
@@ -215,6 +201,8 @@ export function useAnnotationSpatial(opts: {
   }
 
   function cancel(): void {
+    batch.abort()
+    batch = new AbortController()
     generation++
     inFlight = 0
     sweep = []
@@ -253,6 +241,7 @@ export function useAnnotationSpatial(opts: {
 
   onUnmounted(() => {
     disposed = true
+    lifetime.abort()
     cancel()
     clearCache()
   })

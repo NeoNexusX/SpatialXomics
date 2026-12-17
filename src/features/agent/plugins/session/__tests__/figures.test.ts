@@ -10,7 +10,7 @@ const C = 'cccccccc-3333-4333-8333-333333333333'
 const figures = [ref(A, 'Heme [M-H]-'), ref(B, 'Heme [M+Cl]-'), ref(C)]
 
 describe('session figure handles', () => {
-  it('lists tool attachments in event order, deduplicated by id, skipping user messages', () => {
+  it('lists tool attachments in event order, deduplicated by id, keeping recalled uploads out', () => {
     const session = {
       events: [
         { type: 'message', message: { role: 'user', content: 'hi', attachments: [ref(C)] } },
@@ -19,7 +19,8 @@ describe('session figure handles', () => {
         { type: 'message', message: { role: 'tool', attachments: [ref(A), ref(C)] } },
       ],
     } as unknown as Session
-    expect(sessionFigures(session).map((figure) => figure.id)).toEqual([A, B, C])
+    // A tool result carrying C recalled the upload. It keeps its upload handle.
+    expect(sessionFigures(session).map((figure) => figure.id)).toEqual([A, B])
   })
 
   it('numbers handles from 1 in list order and resolves them back', () => {

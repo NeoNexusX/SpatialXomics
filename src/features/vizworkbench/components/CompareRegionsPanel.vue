@@ -12,6 +12,7 @@ import SvgIcon from '@/shared/components/SvgIcon.vue'
 import SectionHelp from '@/features/vizworkbench/components/SectionHelp.vue'
 import type { Region } from '@/features/vizworkbench/utils/region'
 import { rgbCss, type RGB } from '@/features/vizworkbench/utils/regionPalette'
+import { formatBytes } from '@/shared/utils/format'
 
 const props = defineProps<{
   regions: Region[]
@@ -25,6 +26,10 @@ const props = defineProps<{
   enrichmentRatio: number
   comparing: boolean
   progress: number
+  /** Estimated download of the running comparison (bytes), once known. */
+  downloadBytes?: number | null
+  /** Set while a large download waits for the user to confirm it. */
+  pendingDownload?: { bytes: number } | null
   error: string | null
   canCompare: boolean
   /** Identity colors of groups A/B (first member's color; gray when empty). */
@@ -43,6 +48,7 @@ const emit = defineEmits<{
   (e: 'update:expanded', v: boolean): void
   (e: 'compare'): void
   (e: 'cancel'): void
+  (e: 'confirmDownload'): void
 }>()
 
 function toggle() {
@@ -218,14 +224,35 @@ function onEnrichmentRatio(e: Event) {
           />
         </div>
 
+        <!-- Large download: wait for the user before scanning (Cancel below declines) -->
+        <div
+          v-if="comparing && pendingDownload"
+          class="flex items-center justify-between gap-2 text-base-content/70"
+        >
+          <span>
+            {{ $t('vizworkbench.compare.largeDownload', { size: formatBytes(pendingDownload.bytes) }) }}
+          </span>
+          <button
+            class="btn btn-xs btn-primary shrink-0 kawaru-text-75"
+            @click="emit('confirmDownload')"
+          >
+            {{ $t('vizworkbench.compare.continueDownload') }}
+          </button>
+        </div>
+
         <!-- Progress bar -->
-        <div v-if="comparing" class="space-y-1">
+        <div v-else-if="comparing" class="space-y-1">
           <div class="flex items-center justify-between text-base-content/60">
             <span class="flex items-center gap-1.5">
               <span class="loading loading-spinner loading-xs"></span>
               {{ $t('vizworkbench.compare.scanning') }}
             </span>
-            <span class="font-mono">{{ progress }}%</span>
+            <span class="font-mono">
+              <template v-if="downloadBytes">
+                {{ $t('vizworkbench.compare.downloadSize', { size: formatBytes(downloadBytes) }) }} ·
+              </template>
+              {{ progress }}%
+            </span>
           </div>
           <progress class="progress progress-primary w-full" :value="progress" max="100"></progress>
         </div>

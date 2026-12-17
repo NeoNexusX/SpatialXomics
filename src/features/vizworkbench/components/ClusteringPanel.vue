@@ -104,7 +104,7 @@ function onKmeansClick() {
 }
 
 // Recover the enable state when the task turns out ready - either from the
-// page-entry probe (a finished task already existed) or from a Refresh that
+// on-demand probe (a finished task already existed) or from a Refresh that
 // found completion. No confirmation needed: no new compute is triggered.
 watch(
   () => props.clustering.clusteringReady,
@@ -123,7 +123,7 @@ const selectedClusterCount = computed(() =>
     : props.clustering.selectedKmeansIds.size,
 )
 
-function onToggleComputation(e: Event) {
+async function onToggleComputation(e: Event) {
   const checked = (e.target as HTMLInputElement).checked
   if (checked) {
     if (props.clustering.clusteringReady || props.clustering.clusteringComputing) {
@@ -131,7 +131,9 @@ function onToggleComputation(e: Event) {
       // the compute-cost confirmation.
       computationEnabled.value = true
     } else {
-      // First-time creation: warn before starting the backend task.
+      // Only an explicit opt-in may probe for or create clustering data.
+      if (await props.clustering.probeExisting()) return
+      if (!toggleRef.value?.checked) return
       showConfirm.value = true
     }
   } else {
@@ -175,7 +177,7 @@ function cancelEnable() {
           type="checkbox"
           class="toggle toggle-sm toggle-primary"
           :checked="computationEnabled"
-          :disabled="clustering.clusteringCreating"
+          :disabled="clustering.clusteringCreating || clustering.overlayLoading"
           @change="onToggleComputation"
         />
       </label>
