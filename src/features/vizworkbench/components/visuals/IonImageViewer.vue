@@ -114,12 +114,19 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount, type PropType } from 'vue'
 import SvgIcon from '@/shared/components/SvgIcon.vue'
+import {
+  registerContextProviders,
+  unregisterContextProviders,
+} from '@/features/agent/bridge/analysisContext'
 import { downloadCanvas } from '@/shared/utils/download'
 import IonImageToolbar from './IonImageToolbar.vue'
 import { useZoomPan } from '../../composables/useZoomPan'
 import { useCanvasRenderer } from '../../composables/useCanvasRenderer'
-import { computeFitTransform, fitPointToMatrixCell } from '../../utils/fitTransform'
-import { type BlendChannel } from '../../utils/ionChannelBlend'
+import {
+  cameraTransform,
+  computeFitTransform,
+  fitPointToMatrixCell,
+} from '../../utils/fitTransform'
 import {
   DEFAULT_ION_IMAGE_FORMAT,
   ION_IMAGE_JPEG_BACKGROUND,
@@ -129,6 +136,7 @@ import {
   ionImageFilename,
   type IonImageFormat,
 } from '../../utils/ionImageExport'
+import type { IonScene } from '../../utils/ionScene'
 import type { ViewIonChannel } from '../../composables/useIonChannels'
 import type { DataMode } from '@/services/zarr/types/zarr'
 
@@ -209,51 +217,59 @@ const { zoom, panX, panY, resetZoom, zoomIn, zoomOut, onWheel, onPanStart } = us
   () => containerH.value,
 )
 
-/** Channels as the renderer expects them (visible + loaded, color attached). */
-const blendChannels = computed<BlendChannel[]>(() =>
-  (props.channels ?? []).map((c) => ({
-    matrix: c.matrix,
-    color: c.color,
-    opacity: c.opacity,
-  })),
-)
-const channelsModeRef = computed(() => props.channelsMode)
-const roiMaskRef = computed(() => props.roiMask)
+const scene = computed<IonScene>(() => ({
+  matrix: props.matrix,
+  matrixCols: props.matrixCols,
+  matrixRows: props.matrixRows,
+  colormap: props.colormap,
+  intensityScale: props.intensityScale,
+  gamma: props.gamma,
+  displayMin: props.displayMin,
+  displayMax: props.displayMax,
+  overlayData: props.overlayData,
+  overlayWidth: props.overlayWidth,
+  overlayHeight: props.overlayHeight,
+  channels: props.channels,
+  channelsMode: props.channelsMode,
+  roiMask: props.roiMask,
+  roiHighlightData: props.roiHighlightData,
+}))
 
 const { scheduleRender, observeContainer, exportTransparentCanvas } = useCanvasRenderer({
   canvasRef,
   containerW,
   containerH,
-  matrix: computed(() => props.matrix),
-  matrixCols: computed(() => props.matrixCols),
-  matrixRows: computed(() => props.matrixRows),
-  colormap: computed(() => props.colormap),
-  intensityScale: computed(() => props.intensityScale),
-  gamma: computed(() => props.gamma),
-  displayMin: computed(() => props.displayMin),
-  displayMax: computed(() => props.displayMax),
-  overlayData: computed(() => props.overlayData),
-  overlayWidth: computed(() => props.overlayWidth),
-  overlayHeight: computed(() => props.overlayHeight),
-  channels: blendChannels,
-  channelsMode: channelsModeRef,
-  roiMask: roiMaskRef,
-  roiHighlightData: computed(() => props.roiHighlightData),
+  scene,
 })
 
+// A camera change does not invalidate earlier captures. Replacing the raster,
+// display settings, masks or layers does. No matrix escapes into saved sessions.
+const sceneSnapshot = computed(() => ({ scene: scene.value, identity: crypto.randomUUID() }))
+onMounted(() =>
+  registerContextProviders({
+    ionViewport: () => {
+      const width = containerW.value,
+        height = containerH.value
+      if (!width || !height || !props.matrixCols || !props.matrixRows) return null
+      return {
+        ...sceneSnapshot.value,
+        width,
+        height,
+        zoom: zoom.value,
+        panX: panX.value,
+        panY: panY.value,
+      }
+    },
+  }),
+)
+onBeforeUnmount(() => unregisterContextProviders(['ionViewport']))
+
 const drawingImageRect = computed(() => {
-  const { ox, oy, drawW, drawH } = computeFitTransform(
-    containerW.value,
-    containerH.value,
-    props.matrixCols,
-    props.matrixRows,
+  const { ox, oy, drawW, drawH } = cameraTransform(
+    computeFitTransform(containerW.value, containerH.value, props.matrixCols, props.matrixRows),
+    { zoom: zoom.value, panX: panX.value, panY: panY.value },
   )
-  return {
-    x: panX.value + ox * zoom.value,
-    y: panY.value + oy * zoom.value,
-    width: drawW * zoom.value,
-    height: drawH * zoom.value,
-  }
+  return { x: ox, y: oy, width: drawW, height: drawH }
 })
 
 /** 容器光标样式 */
@@ -373,22 +389,7 @@ onBeforeUnmount(() => {
   if (pendingMouseUp) document.removeEventListener('mouseup', pendingMouseUp)
 })
 
-watch(
-  () => [
-    props.colormap,
-    props.intensityScale,
-    props.gamma,
-    props.matrix,
-    props.displayMin,
-    props.displayMax,
-    props.overlayData,
-    props.channels,
-    props.channelsMode,
-    props.roiMask,
-    props.roiHighlightData,
-  ],
-  () => scheduleRender(),
-)
+watch(scene, () => scheduleRender())
 
 /**
  * 按指定格式导出当前视图（默认 JPG）。

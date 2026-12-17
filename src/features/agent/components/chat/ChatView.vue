@@ -5,6 +5,7 @@
 import { computed, shallowRef } from 'vue'
 import { ArrowDownIcon } from '@lucide/vue'
 import { useAgent } from '../../composables/useAgent'
+import type { UploadImage } from '../../plugins/agent'
 import { useQuestion } from '../../composables/useQuestion'
 import HistoryMarker from '../ai-elements/HistoryMarker.vue'
 import HarnessWordmark from '../brand/HarnessWordmark.vue'
@@ -47,6 +48,11 @@ const {
   retry,
 } = useAgent()
 
+// 回合错误已显示在最后一条消息，输入区只显示尚未进入消息记录的错误。
+const composerError = computed(() => {
+  const last = messages.value[messages.value.length - 1]
+  return last?.role === 'assistant' && last.error === error.value ? null : error.value
+})
 const isEmpty = computed(() => messages.value.length === 0)
 
 /** 这段对话里等待回答的提问；有的话卡片占住输入框的位置 */
@@ -72,7 +78,11 @@ async function onLoadEarlier(): Promise<void> {
   }
 }
 
-function ask(text: string, images?: string[], acknowledge?: (accepted: boolean) => void): void {
+function ask(
+  text: string,
+  images?: UploadImage[],
+  acknowledge?: (accepted: boolean) => void,
+): void {
   if (streaming.value) { acknowledge?.(false); return }
   void send(text, images).then((accepted) => acknowledge?.(accepted)).catch(() => acknowledge?.(false))
 }
@@ -130,7 +140,7 @@ function ask(text: string, images?: string[], acknowledge?: (accepted: boolean) 
     <div class="shrink-0 space-y-1 px-3 pb-2">
       <p v-if="mode === 'temporary'" class="kawaru-text-56 text-(--sxo-label-3)">{{ $t('common.agent.temporarySession') }}</p>
       <p v-if="mode === 'read-only'" class="kawaru-text-56 text-(--sxo-label-3)">{{ $t('common.agent.readOnlySession') }}</p>
-      <p v-if="error" role="alert" class="kawaru-text-62 text-error">{{ error }}</p>
+      <p v-if="composerError" role="alert" class="kawaru-text-62 text-error">{{ composerError }}</p>
       <div v-if="phase === 'storage-error'" class="flex justify-end">
         <Button variant="outline" size="xs" @click="retrySave">
           {{ $t('common.agent.retrySave') }}

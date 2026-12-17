@@ -157,7 +157,7 @@ function buildDocument(captures: Capture[], pageState: Record<string, unknown>) 
       '所有以 __ 开头的键都是本文件的注释；不带 __ 的 model.text / args / error 是工具输出的真实内容。',
     ],
     __howTheseOutputsWereProduced: [
-      '真实前端（vite dev server）+ Chromium，装配助手的真实插件组合 baseBundle（38 个工具），对每个列出的工具调用真实的 ctx.tools.execute 管线（sxo_kegg_pathway_reverse_search 需要完整注释上下文，见单测；ask_user_question 走 agent.offline.spec.ts）。',
+      '真实前端（vite dev server）+ Chromium，装配助手的真实插件组合 baseBundle（38 个本地工具，另有端点执行的 web_search 不走本地管线），对每个列出的工具调用真实的 ctx.tools.execute 管线（sxo_kegg_pathway_reverse_search 需要完整注释上下文，见单测；ask_user_question 走 agent.offline.spec.ts）。',
       '管线顺序：validateArgs → tools/pre-execute 闸门 → 超时包裹 → execute → output.render → 字符上限截断 → agent/tool-result waterfall（tool-archive 写全文存档、必要时替换为截断桩）→ 工具消息 → 发请求前附件还原。',
       '页面类工具：数据由一份确定性示例数据集注入 vizworkbench 的 zarr 共享状态与实例 provider 注册表；工具代码、注册表、canvas 渲染、字符预算与截断链路都是真实的。',
       '外部工具：真实网络（PubChem / ChEBI-OLS4 / KEGG 经 /kegg-rest 代理（含通路图 PNG）/ HMDB 经 /sxo-refdb 代理 / PubMed / Europe PMC / Exa）；后端与 LLM 用 e2e 离线夹具，不发真实模型请求。',
@@ -167,10 +167,10 @@ function buildDocument(captures: Capture[], pageState: Record<string, unknown>) 
       '有 9 个工具会返回图片：get_page（旧版行为）、get_ion、get_ion_image_by_ranks、get_ion_image_by_mzs、get_kmeans、get_umap、get_pixel_spectrum、kegg_pathway（withImage）、pubchem_compound_lookup（withImage）。图片不是文本，而是作为图片附件随 tool_result 一起进入上下文。',
       '工具返回 1–4 张 PNG/JPEG（解码后单张 ≤2MB，尺寸为正整数）；ToolRuntime 校验后交给 agent-loop。',
       'agent-loop 用 attachments.saveTools 把图片写进会话存储，历史里只留附件引用（不持久化 base64）。',
-      '下次请求前 attachments.hydrate 把引用还原成 data URL；llm-anthropic 的 toModelMessages 把正文与图片一起包进同一个 tool_result：output = { type: "content", value: [ {type:"text"}, {type:"file", mediaType, data:{type:"data", data:"<base64>"}} ] }。',
+      '下次请求前 attachments.hydrate 把引用还原成 data URL；llm-anthropic 的 toModelMessages 把正文与图片一起包进同一个 tool_result：content = [ {type:"text"}, {type:"image", source:{type:"base64", media_type, data:"<base64>"}} ]。',
       '所以模型看到的是「正文 + 图片」在同一条工具消息里，图片按图片模态进入上下文（不是被转成文字）。',
       '本文件的 JSON 里不内嵌 base64：图片按 PNG/JPEG 原字节放在 images/ 下（与 JSON 同目录），每条记录的 model.images[] 给出文件、尺寸、字节数与模型请求里的块形态；wire.toolResult 中 base64 替换为 "<base64 N chars>" 占位。',
-      '要逐字复现某次模型请求：把 model.images[].file 的字节 base64 编码，填回 wire.toolResult 里对应 {"type":"data","data":…} 的 data 字段即可。',
+      '要逐字复现某次模型请求：把 model.images[].file 的字节 base64 编码，填回 wire.toolResult 里对应图片的 source.data 字段即可。',
     ],
     __fieldGuide: {
       '__tool / __instance': '工具名 / 这一次抓取实例的 id（同一工具有多组参数时用来区分）',
@@ -618,7 +618,7 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
         )
         return {
           messages: hydrated,
-          shape: llmAnthropic.toModelMessages(hydrated as never, 'verbatim'),
+          shape: llmAnthropic.toModelMessages(hydrated as never),
           ...(stored.archiveId ? { archiveId: stored.archiveId } : {}),
         }
       },
@@ -788,12 +788,9 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
           height: image.height,
           bytes: image.bytes,
           file,
-          // 运行时与 llm-anthropic 适配器：工具图包进 tool_result 的 content 数组，形如
-          // { type: 'file', data: { type: 'data', data: '<base64>' }, mediaType }
           modelBlock: {
-            type: 'file',
-            mediaType: image.mime,
-            dataSegments: [{ type: 'data', bytes: bytes.byteLength }],
+            type: 'image',
+            source: { type: 'base64', media_type: image.mime, bytes: bytes.byteLength },
           },
         })
       }
@@ -1089,8 +1086,8 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
       tool: 'pubmed_search',
       args: { query: 'mass spectrometry imaging lipidomics', maxResults: 2 },
       note: [
-        '降级链第 1 档（首选）：total_hits + 每条「标题 / 期刊 年份 | PMID | 链接」+ efetch 摘要摘录。',
-        'efetch 失败时退化为仅元数据；报错或零命中才降到 europepmc_search，再不行才 web_search。',
+        'PubMed 同行评审检索（支持 MeSH/字段标签、sort、年份与 pubType 过滤）：total_hits + 作者/期刊/日期/类型/关键词/标识符 + 完整摘要（≤2000 字符）。',
+        'efetch 失败时退化为仅元数据；与 europepmc_search 按需选用或并用，不足时可换另一库或网页搜索（web_search / exa_web_search）。',
       ],
     },
     {
@@ -1099,14 +1096,23 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
       tool: 'europepmc_search',
       args: { query: 'mass spectrometry imaging lipidomics', maxResults: 2 },
       note: [
-        '降级链第 2 档（仅在 pubmed_search 报错或零命中后）：每条 title / journal year / 标识符 + abstract 摘录（≤600 字符），OA 且有 PMCID 时附全文链接。',
-        '关键词应按待验证论断自拟，而不是泛搜分子名。',
+        'Europe PMC 检索（含预印本、OA 全文标记、被引次数、sort/年份/OA/source 过滤与 cursor 翻页）：完整摘要（≤2000 字符），预印本显式标注未经同行评审。',
+        '与 pubmed_search 按需选用，不要带 PubMed 的 [tiab]/[MeSH Terms] 标签。',
       ],
     },
     {
-      id: 'web-search',
+      id: 'europepmc-fulltext',
+      group: 'literature',
+      tool: 'europepmc_fulltext',
+      args: { pmcid: 'PMC3257301', section: 'methods' },
+      note: [
+        '读取 Europe PMC 开放获取文章的 JATS 全文 XML，可按 section（methods/results/discussion 等）或 keywords 筛选相关段落，跳过参考文献。',
+      ],
+    },
+    {
+      id: 'exa-web-search',
       group: 'web',
-      tool: 'web_search',
+      tool: 'exa_web_search',
       args: { query: 'KEGG REST API documentation find compound', maxResults: 2 },
       note: [
         'Exa 公网检索：若干「Title / URL / Published / Excerpt」块，末尾附一段给模型的引用格式提醒与「摘录不是整页」的警告。',

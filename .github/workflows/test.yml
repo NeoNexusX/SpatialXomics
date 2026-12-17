@@ -54,7 +54,7 @@ jobs:
             alpine:3.21 sh -c "set -e;
               apk add --no-cache nginx nginx-mod-http-brotli gettext >/dev/null;
               rm -f /etc/nginx/http.d/default.conf;
-              BACKEND_HOST=127.0.0.1 BACKEND_PORT=8000 envsubst '\$BACKEND_HOST \$BACKEND_PORT' < /tmp/template.conf > /etc/nginx/http.d/default.conf;
+              BACKEND_HOST=127.0.0.1 BACKEND_PORT=8000 REFDB_URL=https://sxo.neonexus.top/refdb/ envsubst '\$BACKEND_HOST \$BACKEND_PORT \$REFDB_URL' < /tmp/template.conf > /etc/nginx/http.d/default.conf;
               nginx -t"
 
   # ---- Job 2: E2E（依赖 check 通过）----
@@ -79,10 +79,8 @@ jobs:
       # 安装 Playwright 浏览器（与 config 的默认 project 对齐；WebKit 需 E2E_WEBKIT=1 才启用）
       - run: npx playwright install --with-deps chromium firefox
 
-      # 构建（test 环境变量，需存在 env/.env.production 或 CI 注入）
+      # 构建（读取 env/.env，与部署镜像里的构建相同）
       - run: npm run build
-        env:
-          VITE_API_BASE: /api
 
       # CI 模式：headless + retry + 单 worker。账号密码从 GitHub Secrets 注入（见 e2e/auth.setup.ts）；
       # 外部 fork 的 PR 拿不到 secrets，只跑不需要账号的离线组

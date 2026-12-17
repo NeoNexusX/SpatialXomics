@@ -17,7 +17,7 @@ it('merges request headers and preserves cancellation reasons', async () => {
   expect(fetcher).toHaveBeenCalledTimes(1)
 })
 
-it('turns a network failure into a readable CORS/network message', async () => {
+it('turns a network failure into a readable error without guessing CORS', async () => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => {
@@ -33,4 +33,27 @@ it('truncates a non-JSON error body into the message', async () => {
     vi.fn(async () => new Response('x'.repeat(500), { status: 503 })),
   )
   await expect(getJson('https://x.test')).rejects.toThrow(`HTTP 503: ${'x'.repeat(200)}`)
+})
+
+it('distinguishes invalid JSON from an unreachable host and propagates cancellation while reading', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('<html>Bad gateway</html>')),
+  )
+  await expect(getJson('https://x.test')).rejects.toThrow(
+    'Invalid JSON from external database (HTTP 200)',
+  )
+  const controller = new AbortController()
+  const reason = new Error('cancelled on body')
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({
+      ok: true,
+      json: async () => {
+        controller.abort(reason)
+        throw new SyntaxError('truncated')
+      },
+    })),
+  )
+  await expect(getJson('https://x.test', { signal: controller.signal })).rejects.toBe(reason)
 })

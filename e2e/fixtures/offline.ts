@@ -14,6 +14,9 @@ export const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8
 
 export interface ModelRequest {
   model: string
+  max_tokens: number
+  thinking?: { type: string; display?: string }
+  output_config?: { effort?: string }
   system?: unknown
   tools?: { name: string }[]
   messages: { role: string; content: { type: string; [key: string]: unknown }[] }[]
@@ -75,6 +78,33 @@ export function sseTool(name: string, input: Record<string, unknown> = {}): stri
   return sse([{ type: 'tool_use', id: 'e2e-tool-call', name, input }], 'tool_use')
 }
 
+/** 端点执行的 web_search：调用的入参分段到达，结果块一开始就是完整的，然后是正文 */
+export function sseWebSearch(query: string, results: { title: string; url: string }[], answer: string): string {
+  const call = { type: 'server_tool_use', id: 'e2e-search', name: 'web_search', input: {} }
+  const result = {
+    type: 'web_search_tool_result', tool_use_id: 'e2e-search',
+    content: results.map((item) => ({ type: 'web_search_result', ...item, encrypted_content: 'e2e-enc', page_age: null })),
+  }
+  const events: Record<string, unknown>[] = [
+    { type: 'message_start', message: {
+      id: 'e2e-message', type: 'message', role: 'assistant', model: MODEL, content: [],
+      stop_reason: null, stop_sequence: null, usage: { input_tokens: 50, output_tokens: 0 },
+    } },
+    { type: 'content_block_start', index: 0, content_block: call },
+    { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ query }) } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'content_block_start', index: 1, content_block: result },
+    { type: 'content_block_stop', index: 1 },
+    { type: 'content_block_start', index: 2, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 2, delta: { type: 'text_delta', text: answer } },
+    { type: 'content_block_stop', index: 2 },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null },
+      usage: { output_tokens: 12, server_tool_use: { web_search_requests: 1 } } },
+    { type: 'message_stop' },
+  ]
+  return events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('')
+}
+
 function sse(blocks: Record<string, unknown>[], stopReason: string): string {
   const events: Record<string, unknown>[] = [{
     type: 'message_start', message: {
@@ -117,6 +147,7 @@ export interface OfflineBackend {
   /** 每次 GET /files/{id}/download_raw 请求的 public_id */
   rawDownloads: string[]
   rawDownloadStatus: number
+  probe?: (route: Route, request: ModelRequest) => Promise<void>
   requests: ModelRequest[]
   reply: (route: Route, request: ModelRequest) => Promise<void>
 }
@@ -279,10 +310,15 @@ export const test = base.extend<{
       const request = route.request()
       if (request.method() === 'OPTIONS') {
         await route.fulfill({ status: 204, headers: {
-          'access-control-allow-origin': '*', 'access-control-allow-headers': '*',
+          'access-control-allow-origin': '*', 'access-control-allow-headers': 'Authorization, *',
           'access-control-allow-methods': 'GET, POST, OPTIONS',
         } })
-      } else if (new URL(request.url()).pathname.endsWith('/models')) {
+        return
+      }
+      const headers = await request.allHeaders()
+      expect(headers.authorization).toBe(`Bearer ${API_KEY}`)
+      expect(headers['x-api-key']).toBeUndefined()
+      if (new URL(request.url()).pathname.endsWith('/models')) {
         await route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { data: [
           { id: MODEL, input_modalities: ['text', 'image'] },
           { id: 'e2e-text-only', input_modalities: ['text'] },
@@ -291,7 +327,8 @@ export const test = base.extend<{
       } else {
         const body = request.postDataJSON() as ModelRequest
         const probe = body.messages.some((m) => m.content.some((part) => part.type === 'text' && part.text === 'What color is this image? Reply with one word.'))
-        if (probe) await fulfillSse(route, sseText(body.model === 'e2e-blind' ? 'red' : 'green'))
+        if (probe && backend.probe) await backend.probe(route, body)
+        else if (probe) await fulfillSse(route, sseText(body.model === 'e2e-blind' ? 'red' : 'green'))
         else {
           backend.requests.push(body)
           await backend.reply(route, body)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { operationError } from './operationError'
 /** 一次工具调用：一行显示工具名和入参，展开看完整入参和结果 */
 import { computed } from 'vue'
 import { CheckIcon, CircleSlashIcon, XIcon } from '@lucide/vue'
@@ -69,7 +70,7 @@ const lineStatus = computed(() => {
         :variant="part.state === 'error' ? 'destructive' : 'default'"
       >
         <CodeBlockContent wrap class="max-h-48 overflow-y-auto">{{
-          part.preview
+          part.state === 'error' ? operationError(part.preview) : part.preview
         }}</CodeBlockContent>
       </CodeBlock>
     </TraceCollapsibleContent>

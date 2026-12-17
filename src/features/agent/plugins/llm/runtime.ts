@@ -20,7 +20,7 @@ import type {
   VisionProbeResult,
 } from './types'
 import type { EndpointType, ResolvedConnection, ResolvedEndpoint } from '../connection'
-import { MAX_OUTPUT_TOKENS } from './modelLimits'
+import { EFFORTS, readModelPreferences, resolveGeneration } from './modelLimits'
 import { abortable } from './abort'
 import { adapterFailureChunk, LlmCode, LlmError } from './error'
 import { resolveRetryPolicy, type ResolvedRetryPolicy } from './retryPolicy'
@@ -84,7 +84,7 @@ export class LlmRuntime extends Service {
         LlmCode.INVALID_MODEL_INFO,
       )
     }
-    const { context, defaultMaxTokens, inputModalities } = resolved
+    const { context, maxOutputTokens, inputModalities, efforts } = resolved
     if (
       context !== undefined &&
       (!Number.isSafeInteger(context.contextWindow) || context.contextWindow <= 0)
@@ -95,11 +95,11 @@ export class LlmRuntime extends Service {
       )
     }
     if (
-      defaultMaxTokens !== undefined &&
-      (!Number.isSafeInteger(defaultMaxTokens) || defaultMaxTokens <= 0)
+      maxOutputTokens !== undefined &&
+      (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0)
     ) {
       throw new LlmError(
-        `adapter returned an invalid default output limit for ${route}`,
+        `adapter returned an invalid output limit for ${route}`,
         LlmCode.INVALID_MODEL_MAX_TOKENS,
       )
     }
@@ -113,12 +113,22 @@ export class LlmRuntime extends Service {
         LlmCode.INVALID_MODEL_INFO,
       )
     }
+    if (
+      efforts !== undefined &&
+      (!Array.isArray(efforts) || efforts.some((level) => !EFFORTS.includes(level)))
+    ) {
+      throw new LlmError(
+        `adapter returned invalid reasoning efforts for ${route}`,
+        LlmCode.INVALID_MODEL_INFO,
+      )
+    }
     return {
       endpoint: connection.endpoint,
       id: connection.model,
       ...(inputModalities === undefined ? {} : { inputModalities: [...inputModalities] }),
+      ...(efforts === undefined ? {} : { efforts: [...efforts] }),
       ...(context === undefined ? {} : { context: { contextWindow: context.contextWindow } }),
-      ...(defaultMaxTokens === undefined ? {} : { defaultMaxTokens }),
+      ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     }
   }
 
@@ -150,7 +160,7 @@ export class LlmRuntime extends Service {
   /**
    * 用当前连接准备一次调用：捕获连接、适配器、模型事实和重试策略，发出时不再读取设置，
    * 也可以先拿这些事实决定怎么发。
-   * @param controls.maxTokens 调用方要求的输出上限，不会超过模型自己的上限；缺省用模型的默认值
+   * @param controls.maxTokens 调用方要求的输出上限，不会超过模型自己的上限；缺省使用本轮解析出的输出额度
    * @throws LlmError 没有可用连接、没有对应的适配器或模型事实不合法时
    */
   async prepareCall(
@@ -170,19 +180,19 @@ export class LlmRuntime extends Service {
         LlmCode.INVALID_REQUEST,
       )
     }
-    const limit = model.defaultMaxTokens
-    const requested = controls?.maxTokens
-    const maxTokens =
-      requested === undefined
-        ? (limit ?? MAX_OUTPUT_TOKENS)
-        : Math.min(requested, limit ?? requested)
-
-    const prepare = (): PreparedLlmCall => {
+    const preferences = readModelPreferences(connection, connection.model)
+    const generation = resolveGeneration(model, preferences)
+    if (generation.error) throw new LlmError(generation.error, LlmCode.INVALID_REQUEST)
+    const { contextWindow, effort } = generation
+    // 内部摘要请求可以要求更小的额度；对话中用户明确设置的值已在上面校验。
+    const prepare = (maxTokens: number): PreparedLlmCall => {
       let dispatched = false
       return Object.freeze({
-        again: prepare,
+        again: (outputLimit = maxTokens) => prepare(Math.min(outputLimit, maxTokens)),
         connection,
         model,
+        contextWindow,
+        effort,
         maxTokens,
         retryPolicy: registration.retryPolicy,
         stream: (options: GenerateOptions, streamSignal: AbortSignal) => {
@@ -192,7 +202,10 @@ export class LlmRuntime extends Service {
               LlmCode.INVALID_PREPARED_CALL,
             )
           }
-          if (options.maxTokens !== undefined && options.maxTokens !== maxTokens) {
+          if (
+            (options.maxTokens !== undefined && options.maxTokens !== maxTokens) ||
+            (options.effort !== undefined && options.effort !== effort)
+          ) {
             throw new LlmError(
               'prepared LLM call config changed before dispatch',
               LlmCode.INVALID_PREPARED_CALL,
@@ -200,7 +213,7 @@ export class LlmRuntime extends Service {
           }
           dispatched = true
           return this.adapterStream(
-            { ...options, maxTokens },
+            { ...options, maxTokens, effort },
             registration.adapter,
             connection,
             streamSignal,
@@ -208,7 +221,7 @@ export class LlmRuntime extends Service {
         },
       })
     }
-    return prepare()
+    return prepare(Math.min(controls?.maxTokens ?? generation.maxTokens, generation.maxTokens))
   }
 
   /** 保证协议：恰好一个 finish，之后不再有任何内容 */
@@ -268,6 +281,7 @@ export class LlmRuntime extends Service {
         {
           ...model,
           ...(model.inputModalities ? { inputModalities: [...model.inputModalities] } : {}),
+          ...(model.efforts ? { efforts: [...model.efforts] } : {}),
         },
       ]
     })

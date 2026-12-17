@@ -29,7 +29,7 @@
     "check": "run-p type-check lint:check test:unit:run"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.94",
+    "@anthropic-ai/sdk": "^1.21.0",
     "@comark/vue": "^0.8.1",
     "@deepseek-ai/cordis": "^4.0.5",
     "@iconify/vue": "^5.0.1",
@@ -39,7 +39,6 @@
     "@tailwindcss/vite": "^4.1.18",
     "@vueuse/core": "^15.0.0",
     "@zip.js/zip.js": "^2.8.26",
-    "ai": "^7.0.159",
     "ali-oss": "^6.23.0",
     "axios": "^1.13.2",
     "class-variance-authority": "^0.7.1",

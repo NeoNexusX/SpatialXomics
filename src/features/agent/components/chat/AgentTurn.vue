@@ -3,47 +3,99 @@
  * 助手的一个回合：思考、工具调用和正文按实际发生的顺序排列。
  * 连续的思考和工具调用归成一组步骤，正文不加气泡。
  */
-import { computed, provide } from 'vue'
-import { RotateCcwIcon } from '@lucide/vue'
+import { computed, defineAsyncComponent, h, provide } from 'vue'
+import { RotateCcwIcon, ZapIcon } from '@lucide/vue'
 import type { UiChatItem, UiPart } from '../../plugins/session-transcript'
 import type { QuestionRecord, QuestionRecords } from '../../plugins/user-questions'
-import { totalInputTokens } from '../../plugins/llm'
-import type { ImageAttachment } from '../../plugins/llm'
-import AgentMarkdown from '../ai-elements/AgentMarkdown.vue'
+import { totalInputTokens, type TextCitation } from '../../plugins/llm'
+import { operationError } from '../ai-elements/operationError'
 import CopyButton from '../ai-elements/CopyButton.vue'
 import IconButton from '../ai-elements/IconButton.vue'
+import InlineCitation from '../ai-elements/InlineCitation.vue'
 import QuestionStep from '../ai-elements/QuestionStep.vue'
 import ReasoningStep from '../ai-elements/ReasoningStep.vue'
+import SearchStep from '../ai-elements/SearchStep.vue'
+import IonViewStep from '../ai-elements/IonViewStep.vue'
 import ToolStep from '../ai-elements/ToolStep.vue'
 import WorkingStep from '../ai-elements/WorkingStep.vue'
 import { Message, MessageContent, MessageFooter } from '../ui/message'
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
+import UsageDetails from '../ai-elements/UsageDetails.vue'
+import { countText, rateText } from '../ai-elements/usageFormat'
 import { Trace } from '../ui/trace'
 import QuestionReply from './QuestionReply.vue'
 import { whenAgentReady } from '../../bootstrap'
-import { FIGURE_RESOLVER } from '../ai-elements/figureResolver'
-import { resolveFigureHandle } from '../../plugins/session/figures'
+import {
+  FIGURE_RESOLVER,
+  provideTurnFigures,
+  turnFigureHandle,
+} from '../ai-elements/figureResolver'
+import { resolveFigureIndex, type SessionFigure } from '../../plugins/session/figures'
+
+// An empty chat or settings screen does not need the Markdown parser.
+const AgentMarkdown = defineAsyncComponent(async () => {
+  try {
+    return (await import('../ai-elements/AgentMarkdown.vue')).default
+  } catch {
+    // A tab left open across a deployment can lose its old chunk. Keep the answer readable.
+    return ({ text }: { text: string }) => h('div', { class: 'whitespace-pre-wrap' }, text)
+  }
+})
 
 type StepPart = Exclude<UiPart, { type: 'text' }>
+interface CitationChip {
+  href: string
+  title: string
+  excerpt?: string
+}
 type Block =
   | { kind: 'steps'; parts: StepPart[] }
-  | { kind: 'text'; text: string }
+  | { kind: 'text'; text: string; citations: CitationChip[] }
   | { kind: 'question'; record: QuestionRecord }
+
+/** 端点给正文附的引用，按链接去重；只放行 http(s) */
+function citationChips(citations: TextCitation[] = []): CitationChip[] {
+  const seen = new Set<string>()
+  return citations.flatMap((citation) => {
+    let href: string
+    try {
+      const url = new URL(citation.url)
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return []
+      href = url.href
+    } catch {
+      return []
+    }
+    if (seen.has(href)) return []
+    seen.add(href)
+    return [{ href, title: citation.title || href, excerpt: citation.citedText }]
+  })
+}
 
 const props = defineProps<{
   message: UiChatItem
   canRetry: boolean
   questions?: QuestionRecords
-  figures?: ImageAttachment[]
+  figures?: SessionFigure[]
 }>()
 const emit = defineEmits<{ retry: [] }>()
 
+// 工具结果、图片目录和界面共用同一份 fig-N 顺序。
+provideTurnFigures((handle, alt) =>
+  turnFigureHandle(handle, alt, props.figures ?? [], props.message.id),
+)
 provide(FIGURE_RESOLVER, async (handle: string) => {
-  // props.figures 与 agent-loop 写进 system prompt 的清单同序（session/figures），
-  // 所以 `fig-N` 在这里解析回的就是清单里那一行
-  const id = resolveFigureHandle(handle, props.figures ?? [])
-  if (!id) return undefined
+  const index = resolveFigureIndex(handle, props.figures ?? [])
+  const ref = index === undefined ? undefined : props.figures?.[index]
+  if (!ref) return undefined
   try {
-    return await (await whenAgentReady()).agent.imageUrl(id)
+    const { agent } = await whenAgentReady()
+    const { cleanId, width, height } = ref
+    return {
+      src: await agent.imageUrl(ref.id),
+      aspect: width && height ? width / height : undefined,
+      overview: ref.overview,
+      loadClean: cleanId ? () => agent.imageUrl(cleanId) : undefined,
+    }
   } catch {
     return undefined
   }
@@ -55,8 +107,10 @@ const recordOf = (part: StepPart) => (part.type === 'tool' ? props.questions?.[p
 const blocks = computed<Block[]>(() => {
   const result: Block[] = []
   for (const part of props.message.parts ?? []) {
+    // Exports are candidates for the answer. Only Markdown references publish them.
+    if (part.type === 'tool' && part.name === 'operate_ion_view' && part.state === 'done') continue
     if (part.type === 'text') {
-      result.push({ kind: 'text', text: part.text })
+      result.push({ kind: 'text', text: part.text, citations: citationChips(part.citations) })
       continue
     }
     // 回答过的提问自成一块，把前后的步骤分开
@@ -77,7 +131,7 @@ const waiting = computed(() => {
   if (!props.message.pending) return false
   const last = props.message.parts?.[props.message.parts.length - 1]
   if (!last) return true
-  return last.type === 'tool' && last.state !== 'running'
+  return (last.type === 'tool' || last.type === 'search') && last.state !== 'running'
 })
 
 const compactCount = (count: number) =>
@@ -86,12 +140,13 @@ const compactCount = (count: number) =>
 /** 这个回合用掉的 token：输入 / 输出 */
 const usage = computed(() => {
   const { usage: total } = props.message
-  if (!total) return null
+  if (!total?.reports) return null
   const input = totalInputTokens(total)
   return {
     text: `${compactCount(input)} / ${compactCount(total.outputTokens)}`,
     input: input.toLocaleString(),
-    cached: (total.cacheReadTokens ?? 0).toLocaleString(),
+    cached: countText(total.cacheReadTokens),
+    rate: rateText(total),
     output: total.outputTokens.toLocaleString(),
   }
 })
@@ -109,15 +164,27 @@ const usage = computed(() => {
               :active="part.active"
             />
             <QuestionStep v-else-if="recordOf(part)" :record="recordOf(part)!" />
+            <SearchStep v-else-if="part.type === 'search'" :part="part" />
+            <IonViewStep v-else-if="part.name === 'operate_ion_view'" :part="part" />
             <ToolStep v-else :part="part" />
           </template>
         </Trace>
         <QuestionReply v-else-if="block.kind === 'question'" :record="block.record" />
-        <AgentMarkdown
-          v-else
-          :text="block.text"
-          :streaming="message.pending && index === blocks.length - 1"
-        />
+        <template v-else>
+          <AgentMarkdown
+            :text="block.text"
+            :streaming="message.pending && index === blocks.length - 1"
+          />
+          <p v-if="block.citations.length" class="m-0 flex flex-wrap items-center gap-y-1">
+            <InlineCitation
+              v-for="chip in block.citations"
+              :key="chip.href"
+              :href="chip.href"
+              :description="chip.excerpt"
+              >{{ chip.title }}</InlineCitation
+            >
+          </p>
+        </template>
       </template>
 
       <WorkingStep v-if="waiting" :retrying="message.retrying" />
@@ -128,12 +195,18 @@ const usage = computed(() => {
 
       <div v-if="message.error" class="kawaru-text-68 flex items-start gap-2">
         <span class="mt-[0.45em] size-2 shrink-0 rounded-full bg-error"></span>
-        <p class="min-w-0 wrap-anywhere text-(--sxo-label-2)">{{ message.error }}</p>
+        <p
+          :role="canRetry ? 'alert' : undefined"
+          class="min-w-0 wrap-anywhere text-(--sxo-label-2)"
+        >
+          {{ operationError(message.error) }}
+        </p>
       </div>
 
       <MessageFooter
         v-if="!message.pending && (message.content || canRetry)"
-        class="-ml-1 gap-0.5 px-0 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 has-data-[always=true]:opacity-100"
+        :data-always="usage ? true : undefined"
+        class="-ml-1 gap-0.5 px-0 data-[always=true]:opacity-100 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 has-data-[always=true]:opacity-100"
       >
         <CopyButton v-if="message.content" :text="message.content" />
         <IconButton
@@ -145,19 +218,33 @@ const usage = computed(() => {
         >
           <RotateCcwIcon />
         </IconButton>
-        <span
-          v-if="usage"
-          class="ml-1 tabular-nums"
-          :title="
-            $t('common.agent.usage', {
-              input: usage.input,
-              cached: usage.cached,
-              output: usage.output,
-            })
-          "
-        >
-          {{ usage.text }}
-        </span>
+        <Popover v-if="usage && message.usage">
+          <PopoverTrigger as-child>
+            <button
+              type="button"
+              class="ml-1 inline-flex flex-wrap items-center gap-x-2 rounded px-1 py-0.5 tabular-nums hover:bg-muted focus-visible:ring-1"
+              :title="
+                $t('common.agent.usage', {
+                  input: usage.input,
+                  cached: usage.cached,
+                  output: usage.output,
+                })
+              "
+              :aria-label="$t('common.agent.context.turnDetails', { rate: usage.rate })"
+            >
+              {{ usage.text }}
+              <span class="inline-flex items-center gap-0.5">
+                <ZapIcon class="size-3" aria-hidden="true" />{{ usage.rate }}
+              </span>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            class="agent-scope z-[10001] max-h-[var(--reka-popover-content-available-height)] w-72 max-w-[92vw] overflow-y-auto"
+            :aria-label="$t('common.agent.context.turnTokens')"
+          >
+            <UsageDetails :usage="message.usage" turn />
+          </PopoverContent>
+        </Popover>
       </MessageFooter>
     </MessageContent>
   </Message>

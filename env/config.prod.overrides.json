@@ -1,5 +1,6 @@
 {
   "oss": {
-    "previewImageBase": "https://cdn.neonexus.top"
+    "previewImageBase": "https://cdn.neonexus.top",
+    "uploadEndpoint": "oss-accelerate.aliyuncs.com"
   }
 }

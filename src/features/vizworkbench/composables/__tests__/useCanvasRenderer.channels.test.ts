@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest'
-import { defineComponent, h, ref, type Ref } from 'vue'
+import { computed, defineComponent, h, ref, type Ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { useCanvasRenderer } from '../useCanvasRenderer'
 import { installCanvasStub, px } from './canvasStub'
@@ -30,30 +30,25 @@ function makeRenderer(): Harness {
   const channels = ref<BlendChannel[]>([])
   const channelsMode = ref(false)
   const roiMask = ref<Uint8Array | null>(null)
-  const staticRef = <T>(v: T) => ref(v)
+  const scene = computed(() => ({
+    matrix: matrix.value,
+    matrixCols: 2,
+    matrixRows: 2,
+    colormap: 'inferno',
+    intensityScale: 'linear',
+    gamma: 1,
+    overlayData: null,
+    overlayWidth: 0,
+    overlayHeight: 0,
+    channels: channels.value,
+    channelsMode: channelsMode.value,
+    roiMask: roiMask.value,
+  }))
 
   let api: ReturnType<typeof useCanvasRenderer> | null = null
   const Harness = defineComponent({
     setup() {
-      api = useCanvasRenderer({
-        canvasRef,
-        containerW,
-        containerH,
-        matrix,
-        matrixCols: staticRef(2),
-        matrixRows: staticRef(2),
-        colormap: staticRef('inferno'),
-        intensityScale: staticRef('linear'),
-        gamma: staticRef(1),
-        displayMin: staticRef<number | undefined>(undefined),
-        displayMax: staticRef<number | undefined>(undefined),
-        overlayData: ref<Uint8ClampedArray | null>(null),
-        overlayWidth: staticRef(0),
-        overlayHeight: staticRef(0),
-        channels,
-        channelsMode,
-        roiMask,
-      })
+      api = useCanvasRenderer({ canvasRef, containerW, containerH, scene })
       return () => h('div')
     },
   })

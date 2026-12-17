@@ -70,9 +70,9 @@ Text size starts from the `--kawaru-fs` base and splits into numeric `kawaru-tex
 - `plugins/session` persists event batches before publishing facts. `session-projection` manages consistent read models; `session-transcript`, `token-meter`, and `agent-instructions` own transcript, statistics, and instruction projections. Streaming is an overlay; failed attempt output never enters model message history.
 - `session-persistence` is the contract, and OPFS is its production implementation. Dataset-scoped conversations support recovery, cross-tab read-only access, temporary fallback, and ZIP migration with images. The log, model-visible surface, and UI message array represent different views.
 - `connection` resolves address/key pairs, `llm` defines protocol-independent contracts, `llm-anthropic` isolates SDK dependencies, and `model-catalog` probes actual vision support. Registries supply domain tools and bundled skills.
-- `FloatingAgent.vue` loads the workspace asynchronously and prefetches it during idle time. Closing the panel retains the module-level runtime; stopping a turn requires an explicit action.
+- `FloatingAgent.vue` loads the workspace asynchronously the first time the panel opens. Closing the panel retains the module-level runtime; stopping a turn requires an explicit action.
 
-ESLint restricts inter-plugin imports to `index.ts`, prohibits plugin-to-UI imports, isolates AI SDK use to `llm-anthropic`, and keeps the bridge runtime-free. Assign new capabilities to the facade, driver, policy, or read-model boundary before implementation.
+ESLint restricts inter-plugin imports to `index.ts`, prohibits plugin-to-UI imports, isolates Anthropic SDK use to `llm-anthropic`, and keeps the bridge runtime-free. Assign new capabilities to the facade, driver, policy, or read-model boundary before implementation.
 
 ## Automated Checks
 

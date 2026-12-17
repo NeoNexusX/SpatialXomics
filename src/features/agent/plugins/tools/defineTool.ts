@@ -3,13 +3,18 @@
  * 发给模型的就是这份 schema，执行前也按它校验参数，不合法就作为普通工具错误回给模型。
  */
 
-import type { ToolSchema, ToolImage } from '../llm'
+import type { ImageAttachment, ServerToolSpec, ToolSchema, ToolImage } from '../llm'
 import type { Session } from '../session'
 import { INLINE_CITATION_TOOL_HINT } from '../../citations'
-import { validateJsonSchemaValue, type ParameterJsonSchema } from './json-schema'
+import {
+  validateJsonSchemaIssues,
+  type JsonSchemaIssue,
+  type ParameterJsonSchema,
+} from './json-schema'
 import { compileParameters, type InferArgs, type ParameterSchemaSpec } from './schema'
 
 export interface ToolRunContext {
+  turnPage?: import('../../bridge/analysisContext').TurnPage
   /** 发起调用的会话 */
   session?: Session
   signal: AbortSignal
@@ -48,6 +53,7 @@ export interface ToolDefinition {
   parameters: ParameterJsonSchema
   output?: {
     render: (args: unknown, value: unknown) => string
+    recalled?: (value: unknown) => ImageAttachment[]
     images?: (
       args: unknown,
       value: unknown,
@@ -63,6 +69,15 @@ export interface ToolDefinition {
   execute(args: unknown, exec: ToolRunContext): Promise<unknown>
 }
 
+/** 端点执行的工具（如 web_search）：只声明，不在本地执行，结果随模型回复返回 */
+export interface ServerToolDefinition {
+  name: string
+  /** 工具说明（供 schema 与请求快照记录，不发给端点：服务端工具的说明由端点自己提供） */
+  description: string
+  category?: ToolCategory
+  server: ServerToolSpec
+}
+
 /** 作者写的工具定义：参数和返回值都有类型 */
 export interface DefineToolOptions<S extends ParameterSchemaSpec, V> {
   name: string
@@ -70,10 +85,15 @@ export interface DefineToolOptions<S extends ParameterSchemaSpec, V> {
   /** 分类（见 {@link ToolCategory}），缺省归入 system */
   category?: ToolCategory
   parameters: S
+  /** 显式关闭根对象时，未声明的顶层参数也会被拒绝。 */
+  additionalProperties?: false
+  /** 可为首个错误提供简短的修正提示，全部原始错误仍保留在 violations 中。 */
+  argumentHint?: (issue: JsonSchemaIssue, args: unknown) => string | undefined
   /** 缺省时字符串原样返回，其余 JSON.stringify */
   output?: {
     /** 把返回值渲染成模型可见的文本 */
     render: (args: InferArgs<S>, value: V) => string
+    recalled?: (value: V) => ImageAttachment[]
     /**
      * 工具附带的图像。返回 undefined 表示本次没有图；不要返回空数组，
      * 运行时对非空返回值一律做「1–4 张」校验。
@@ -102,8 +122,11 @@ export interface DefineToolOptions<S extends ParameterSchemaSpec, V> {
 /** 模型给的参数不符合 schema */
 export class ToolArgsError extends Error {
   readonly code = 'INVALID_ARGS'
-  constructor(readonly violations: string[]) {
-    super(`invalid arguments: ${violations.join('; ')}`)
+  constructor(
+    readonly violations: string[],
+    hint?: string,
+  ) {
+    super(hint ?? `invalid arguments: ${violations.join('; ')}`)
     this.name = 'ToolArgsError'
   }
 }
@@ -120,6 +143,7 @@ export function defineTool<const S extends ParameterSchemaSpec, V>(
     throw new Error(`defineTool(${name}): timeoutMs must be a positive finite number`)
   }
   const parameters = compileParameters(options.parameters)
+  if (options.additionalProperties === false) parameters.additionalProperties = false
   return {
     name,
     description: options.description,
@@ -129,8 +153,12 @@ export function defineTool<const S extends ParameterSchemaSpec, V>(
       ? {
           output: {
             render: (args, value) => output.render(args as InferArgs<S>, value as V),
+            ...(output.recalled ? { recalled: (value) => output.recalled!(value as V) } : {}),
             ...(output.images
-              ? { images: (args, value, exec) => output.images!(args as InferArgs<S>, value as V, exec) }
+              ? {
+                  images: (args, value, exec) =>
+                    output.images!(args as InferArgs<S>, value as V, exec),
+                }
               : {}),
           },
         }
@@ -139,8 +167,12 @@ export function defineTool<const S extends ParameterSchemaSpec, V>(
     ...(options.timeoutHint ? { timeoutHint: options.timeoutHint } : {}),
     ...(options.maxResultChars !== undefined ? { maxResultChars: options.maxResultChars } : {}),
     async execute(args, exec) {
-      const violations = validateJsonSchemaValue(parameters, args, '')
-      if (violations.length) throw new ToolArgsError(violations)
+      const issues = validateJsonSchemaIssues(parameters, args, '')
+      if (issues[0])
+        throw new ToolArgsError(
+          issues.map((issue) => issue.message),
+          options.argumentHint?.(issues[0], args),
+        )
       return options.execute(args as InferArgs<S>, exec)
     },
   }
@@ -156,5 +188,15 @@ export function toToolSchema(def: ToolDefinition): ToolSchema {
         ? INLINE_CITATION_TOOL_HINT
         : ''),
     parameters: structuredClone(def.parameters),
+  }
+}
+
+/** 服务端工具的 schema：parameters 留空，适配器只按 server 声明 */
+export function toServerToolSchema(def: ServerToolDefinition): ToolSchema {
+  return {
+    name: def.name,
+    description: def.description,
+    parameters: { type: 'object', properties: {} },
+    server: { ...def.server },
   }
 }

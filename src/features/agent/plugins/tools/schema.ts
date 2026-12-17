@@ -60,6 +60,7 @@ export interface ArrayValueSchemaSpec extends ValueSchemaAnnotations {
   type: 'array'
   items?: ValueSchemaSpec
   /** 超出时报错，不截断 */
+  minItems?: number
   maxItems?: number
 }
 
@@ -198,10 +199,19 @@ function scalarMatches(type: ScalarType, value: unknown): value is JsonSchemaSca
 
 /** 用 defineProperty 写入，属性名是 `__proto__` 时也不会改原型 */
 function define<T>(target: Record<string, T>, key: string, value: T): void {
-  Object.defineProperty(target, key, { value, enumerable: true, configurable: true, writable: true })
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  })
 }
 
-function assertKeys(input: Record<string, unknown>, path: string, allowed: readonly string[]): void {
+function assertKeys(
+  input: Record<string, unknown>,
+  path: string,
+  allowed: readonly string[],
+): void {
   for (const key of Object.keys(input)) {
     if (!allowed.includes(key)) fail(`${path}.${key} is not supported by the value schema DSL`)
   }
@@ -291,17 +301,20 @@ function compileNode(
       break
     }
     case 'array':
-      assertKeys(input, path, [...common, 'type', 'items', 'maxItems'])
+      assertKeys(input, path, [...common, 'type', 'items', 'minItems', 'maxItems'])
       node.type = 'array'
       copyAnnotations(input, path, node)
-      if (hasOwn(input, 'items')) node.items = compileNode(input.items, `${path}.items`, false, seen)
-      if (hasOwn(input, 'maxItems')) {
-        const maxItems = input.maxItems
-        if (typeof maxItems !== 'number' || !Number.isInteger(maxItems) || maxItems < 0) {
-          fail(`${path}.maxItems must be a non-negative integer`)
-        }
-        node.maxItems = maxItems
+      if (hasOwn(input, 'items'))
+        node.items = compileNode(input.items, `${path}.items`, false, seen)
+      for (const key of ['minItems', 'maxItems'] as const) {
+        if (!hasOwn(input, key)) continue
+        const count = input[key]
+        if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0)
+          fail(`${path}.${key} must be a non-negative integer`)
+        node[key] = count
       }
+      if ((node.minItems ?? 0) > (node.maxItems ?? Infinity))
+        fail(`${path}.minItems cannot exceed maxItems`)
       break
     case 'string':
     case 'number':
@@ -313,7 +326,11 @@ function compileNode(
       copyAnnotations(input, path, node)
       if (hasOwn(input, 'enum')) {
         const values = input.enum
-        if (!Array.isArray(values) || !values.length || !values.every((v) => scalarMatches(type, v))) {
+        if (
+          !Array.isArray(values) ||
+          !values.length ||
+          !values.every((v) => scalarMatches(type, v))
+        ) {
           fail(`${path}.enum must be a non-empty array of ${type} values`)
         }
         node.enum = [...values]
@@ -328,7 +345,9 @@ function compileNode(
       break
     }
     default:
-      fail(`${path}.type must be string/number/integer/boolean/null/array/object/json, or use oneOf`)
+      fail(
+        `${path}.type must be string/number/integer/boolean/null/array/object/json, or use oneOf`,
+      )
   }
   seen.delete(input)
   return node

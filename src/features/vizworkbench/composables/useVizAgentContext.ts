@@ -22,7 +22,14 @@ export interface VizContextSources {
 }
 
 /** The provider keys this page owns; the annotation panel registers its own. */
-const PAGE_KEYS = ['selectedIon', 'kmeans', 'umap', 'datasetInfo', 'pageHeader'] as const
+const PAGE_KEYS = [
+  'acquiredMask',
+  'selectedIon',
+  'kmeans',
+  'umap',
+  'datasetInfo',
+  'pageHeader',
+] as const
 
 type PageProviders = Required<Pick<AnalysisContextProviders, (typeof PAGE_KEYS)[number]>>
 
@@ -38,6 +45,7 @@ function present(value: string) {
 export function vizContextProviders(sources: VizContextSources): PageProviders {
   const { zarr, display, meta, multiIon, roi, clustering } = sources
   return {
+    acquiredMask: () => zarr.acquiredMask,
     selectedIon: () => {
       const image = zarr.isProcessed ? null : zarr.loadedIonImage
       if (!zarr.isProcessed && !image) return null

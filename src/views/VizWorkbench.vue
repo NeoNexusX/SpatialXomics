@@ -65,7 +65,9 @@ const zarr = useZarrIonImage()
 // init/dispose 的并发守卫（代次检查）在 useZarrIonImage 内部完成：离开页面时
 // disposeZarrState() 会让进行中的 init 自行 dispose 孤儿 store 并放弃写入模块状态。
 // The bridge contains only dataset identity and never imports the agent runtime.
-const agentGeneration = setAgentDataset(runId)
+// A direct visit has no run to load. Keep ordinary chat available while
+// still gating a real dataset on its first successful image.
+const agentGeneration = setAgentDataset(runId, !runId)
 watch(
   () => zarr.ready,
   (ready) => {

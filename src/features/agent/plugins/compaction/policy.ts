@@ -26,7 +26,10 @@ export function resolvePolicy(contextWindow: number, outputReserve: number): Com
   const messageBudget = contextWindow - outputReserve
   return {
     thresholdTokens: Math.floor(
-      Math.min(contextWindow * THRESHOLD_RATIO, messageBudget - headroomTokens(contextWindow)),
+      Math.min(
+        contextWindow * THRESHOLD_RATIO,
+        messageBudget - Math.min(headroomTokens(contextWindow), Math.floor(messageBudget / 2)),
+      ),
     ),
     retainTokens: Math.floor(messageBudget * RETAIN_RATIO),
   }

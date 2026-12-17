@@ -138,6 +138,8 @@ export function nextRetryDelayMs(
   failure: LlmFailure,
   random: () => number = Math.random,
 ): number | undefined {
+  if (failure.code === LlmCode.INVALID_REQUEST || failure.status === 400 || failure.status === 422)
+    return undefined
   if (!policy.retryableCodes.includes(failure.code)) return undefined
   if (retry > policy.maxRetries) return undefined
   const after = failure.providerRetryAfterMs

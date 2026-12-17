@@ -79,6 +79,14 @@ If the connection fails, check the HTTP status in the error:
 - Click the image button or paste a screenshot to attach PNG, JPEG, or WebP images — up to 4 per message. Images whose longest edge exceeds 1,568 px are scaled down first.
 - Replies support Markdown, formulas, code blocks, and expandable tool steps. Source links render as citation cards and open in a new tab.
 
+### How many images can a turn cover?
+
+The assistant may make several model requests while retrieving, cropping and marking images. Each request carries at most 100 images and about 20 MiB of image data. Beyond that, older images are replaced by a one-line description with the handle, caption and m/z, and the assistant can view them again by handle.
+
+Viewed images stay in the conversation, including after reopening it. Context compaction, unreadable files and recovery after a failed request can also replace images with descriptions. The assistant can search by handle or keyword with `list_figures`. Its text catalog marks each image `[visible]` when the assistant can see it or `[metadata only]` when only its description is available in the current context.
+
+For example, ask the assistant to compare the latest marked export with the first ion image. If the marked export is still visible, `view_figures` retrieves only the missing ion image. If both are visible, the assistant can compare them directly.
+
 ### Run, stop, and retry
 
 After you submit, the panel shows the reasoning and each tool call. You can stop a running turn; the last answer can be retried, and a retry keeps the original page selection.
@@ -86,6 +94,8 @@ After you submit, the panel shows the reasoning and each tool call. You can stop
 ### Context usage
 
 The percentage chip at the bottom-right of the composer shows how much of the context window is in use. Open it to see cumulative input/output tokens for the conversation and to **Compact context** manually. As the limit approaches, earlier turns are compacted into a summary automatically; the UI keeps the original messages, but the model then sees only the summary.
+
+Select the usage numbers under a reply to see that turn's totals. The context popover covers the whole conversation, including retries and summaries. Cache hit rate divides total cache reads by total input tokens. A dash means the provider supplied no count. With partial reporting, ≈ marks known reads divided by recorded input. Actual cache reads come from the provider.
 
 ## Dataset context
 

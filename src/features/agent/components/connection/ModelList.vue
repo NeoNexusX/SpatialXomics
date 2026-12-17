@@ -30,6 +30,7 @@ const {
   addModel,
 } = useModelCatalog()
 
+const failed = computed(() => models.value.filter((model) => model.error))
 const progress = computed(() =>
   allowedCount.value > 0 ? Math.round((testedCount.value / allowedCount.value) * 100) : 0,
 )
@@ -43,14 +44,14 @@ watch(available, (ids) => {
 
 const manualId = shallowRef('')
 const lastManualId = shallowRef('')
-const lastManualStatus = computed(
-  () => models.value.find((model) => model.id === lastManualId.value)?.status,
-)
+const lastManual = computed(() => models.value.find((model) => model.id === lastManualId.value))
+const lastManualStatus = computed(() => lastManual.value?.status)
 const lastManualFailed = computed(
   () =>
-    lastManualStatus.value === 'no-vision' ||
-    lastManualStatus.value === 'unavailable' ||
-    lastManualStatus.value === 'no-response',
+    !lastManual.value?.error &&
+    (lastManualStatus.value === 'no-vision' ||
+      lastManualStatus.value === 'unavailable' ||
+      lastManualStatus.value === 'no-response'),
 )
 
 function onAddManual(): void {
@@ -114,6 +115,12 @@ function onAddManual(): void {
         ></div>
       </div>
 
+      <div v-for="model in failed" :key="model.id" class="flex items-start gap-2">
+        <p role="alert" class="kawaru-text-56 flex-1 wrap-anywhere text-error">{{ model.error }}</p>
+        <Button type="button" size="xs" variant="outline" @click="selected = model.id">{{
+          $t('common.agent.connection.adjust')
+        }}</Button>
+      </div>
       <div role="radiogroup" class="space-y-0.5">
         <label
           v-for="id in available"

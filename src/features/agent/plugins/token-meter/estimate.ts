@@ -1,4 +1,5 @@
-import type { ChatMessage, ToolSchema } from '../llm'
+import { inputBudgetOf } from '../llm'
+import type { AssistantPart, ChatMessage, ImageAttachment, ToolSchema } from '../llm'
 
 export interface ContextPressure {
   inputTokens: number
@@ -20,23 +21,47 @@ export function estimateText(text: string): number {
   return dense + Math.ceil(latin / 3)
 }
 
-export function estimateMessage(message: ChatMessage): number {
-  if (message.role === 'assistant')
-    return (
-      8 +
-      message.parts.reduce(
-        (total, part) =>
-          total +
-          estimateText(part.type === 'tool-call' ? `${part.name}\n${part.arguments}` : part.text) +
-          4,
-        0,
+/**
+ * 每条搜索结果进上下文的 token。端点按页面正文计费，正文只以密文回传，长度看不出来；
+ * DeepSeek 实测一次 10 条结果的搜索约 6k token
+ */
+const SEARCH_RESULT_TOKENS = 600
+
+function estimatePart(part: AssistantPart): number {
+  switch (part.type) {
+    case 'tool-call':
+      return estimateText(`${part.name}\n${part.arguments}`)
+    case 'server-tool-call':
+      return estimateText(`${part.name}\n${part.input}`)
+    case 'server-tool-result':
+      return (part.sources ?? []).reduce(
+        (total, source) =>
+          total + SEARCH_RESULT_TOKENS + estimateText(`${source.title}\n${source.url}`),
+        estimateText(part.errorCode ?? ''),
       )
-    )
-  const images = message.attachments?.length
-    ? message.attachments.reduce((sum, ref) => sum + (ref.width && ref.height
-      ? Math.ceil(ref.width * ref.height / 750) + 85 : 3200), 0)
-    : (message.images?.length ?? 0) * 3200
-  return 8 + estimateText(message.content) + images
+    default:
+      return estimateText(part.text)
+  }
+}
+
+/** 单张图的视觉 token 上限。服务商会先缩小大图，估算不超过它 */
+const MAX_IMAGE_TOKENS = 1568
+
+/** 每 28×28 像素一个视觉 token，尺寸未知时按上限算 */
+export function estimateImage(ref?: ImageAttachment): number {
+  if (!ref?.width || !ref.height) return MAX_IMAGE_TOKENS
+  return Math.min(MAX_IMAGE_TOKENS, Math.ceil(ref.width / 28) * Math.ceil(ref.height / 28))
+}
+
+export function estimateMessage(message: ChatMessage, includeImages = true): number {
+  if (message.role === 'assistant')
+    return 8 + message.parts.reduce((total, part) => total + estimatePart(part) + 4, 0)
+  const images = !includeImages
+    ? 0
+    : message.attachments?.length
+      ? message.attachments.reduce((sum, ref) => sum + estimateImage(ref), 0)
+      : (message.images?.length ?? 0) * estimateImage()
+  return 8 + estimateText(message.content) + estimateText(message.imageNote ?? '') + images
 }
 
 /** 系统提示词、工具 schema 和协议开销：消息之外每次请求都要付的部分 */
@@ -54,11 +79,6 @@ export function estimateRequest(
     estimateOverhead(system, tools) +
     messages.reduce((sum, message) => sum + estimateMessage(message), 0)
   )
-}
-
-/** 留给输入的预算：窗口减去输出预留，再留一点估算误差的余量 */
-export function inputBudgetOf(contextWindow: number, outputReserve: number): number {
-  return contextWindow - outputReserve - Math.max(128, Math.ceil(contextWindow * 0.02))
 }
 
 export function measureContext(

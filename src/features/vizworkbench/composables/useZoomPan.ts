@@ -1,4 +1,5 @@
 import { ref, onBeforeUnmount } from 'vue'
+import { zoomCamera } from '../utils/fitTransform'
 
 export function useZoomPan(
   // Arguments
@@ -26,16 +27,15 @@ export function useZoomPan(
    * in container coordinates.
    */
   function zoomAt(mx: number, my: number, newZoom: number) {
-    const clamped = Math.max(1, Math.min(40, newZoom))
-    if (clamped === zoom.value) return
-    const scale = clamped / zoom.value
-    panX.value = mx - scale * (mx - panX.value)
-    panY.value = my - scale * (my - panY.value)
-    zoom.value = clamped
-    if (zoom.value === 1) {
-      panX.value = 0
-      panY.value = 0
-    }
+    const next = zoomCamera(
+      { zoom: zoom.value, panX: panX.value, panY: panY.value },
+      mx,
+      my,
+      newZoom,
+    )
+    zoom.value = next.zoom
+    panX.value = next.panX
+    panY.value = next.panY
   }
 
   function setZoom(newZoom: number) {

@@ -469,8 +469,10 @@ export class ZarrStore {
   }
 
   /** 1-based 采集坐标 (x, y) → 像素行号，没有采集返回 -1 */
-  async findPixelByXY(x: number, y: number): Promise<number> {
-    const { table } = await this.loadPixelIndex()
+  async findPixelByXY(x: number, y: number, options: ReadOptions = {}): Promise<number> {
+    options.signal?.throwIfAborted()
+    const { table } = await this.loadPixelIndex(options)
+    options.signal?.throwIfAborted()
     const [height, width] = this.spatialShape
     const col = x - this.coordinateBase
     const row = y - this.coordinateBase

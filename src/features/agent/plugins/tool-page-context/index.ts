@@ -13,8 +13,13 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import type { ToolImage } from '../llm'
+import { figureMarkdown, sessionFigures, type Session } from '../session'
 import { dataModeRef, store } from '@/services/zarr/zarrSharedState'
 import {
+  displayRange,
+  questionIon,
+  rasterView,
   readIon,
   renderIonImages,
   renderOverlayImage,
@@ -31,6 +36,8 @@ import {
 } from '../tools'
 import { fmt, renderDataset } from '../../bridge/renderDataset'
 import {
+  type TurnPage,
+  jsonSafe,
   buildDatasetOverview,
   buildIonState,
   buildKmeansState,
@@ -41,8 +48,6 @@ import {
   getUmapOverlayData,
   buildMeanSpectrumPeakWindow,
   buildPixelSpectrumPeakWindow,
-  buildPixelSpectrumAllPeaks,
-  getLoadedPixelSpectrum,
   getAnnotationWindow,
   getAnnotationPanelState,
   getAnnotationRows,
@@ -58,10 +63,15 @@ import type { AnnotationRow, SpectrumPeak, IonView } from '../../bridge/analysis
 
 /** Render the same matrix that supplied the page statistics, without another Zarr read. */
 function renderPageIon(
-  raster: { matrix: Float32Array; width: number; height: number },
+  raster: { matrix: Float32Array; width: number; height: number; mz: number; tolerance: number },
   label: string,
   display?: IonView['display'],
 ) {
+  const { matrix, width, height, mz, tolerance } = raster
+  const range: [number, number] =
+    display && display.displayMax > display.displayMin
+      ? [display.displayMin, display.displayMax]
+      : displayRange([{ matrix, width, height, label }], 'p1p95')
   const options: RenderOptions = {
     colormap: display?.colormap || 'viridis',
     scale: display?.intensityScale || 'linear',
@@ -71,13 +81,14 @@ function renderPageIon(
     layout: 'separate',
     columns: 1,
     width: 640,
-    range:
-      display && display.displayMax > display.displayMin
-        ? [display.displayMin, display.displayMax]
-        : undefined,
+    range,
   }
-  const { matrix, width, height } = raster
-  return renderIonImages([{ matrix, width, height, label }], options).images
+  const images = renderIonImages([{ matrix, width, height, label }], options).images
+  // A TIC-normalized matrix is not what a redraw of the raw ion would read.
+  if (options.scale === 'tic') return images
+  const bounds = { left: 0, top: 0, width, height }
+  const view = rasterView(raster, bounds, options, [{ panel: 1, mz, tolerance, range }])
+  return images.map((image) => ({ ...image, view }))
 }
 
 function renderPeaks(peaks: SpectrumPeak[]): string {
@@ -96,30 +107,15 @@ function notComputed(what: string, action: string): string {
   return `${what} is unavailable because it has not been computed on this page yet. ${action}`
 }
 
-function jsonSafeValue(value: unknown): unknown {
-  if (value == null || typeof value === 'string' || typeof value === 'boolean') return value
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null
-  if (typeof value === 'bigint' || typeof value === 'function' || typeof value === 'symbol')
-    return null
-  if (Array.isArray(value)) return value.map(jsonSafeValue)
-  if (typeof value === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const [key, item] of Object.entries(value)) {
-      if (item !== undefined) out[key] = jsonSafeValue(item)
-    }
-    return out
-  }
-  return null
-}
-
 /** Deterministically reduce oversized JSON without ever breaking its syntax. */
 function budgetJson(value: unknown, limit: number): string {
-  const safe = jsonSafeValue(value)
+  const safe = jsonSafe(value)
   const root =
     safe && typeof safe === 'object' && !Array.isArray(safe)
       ? (safe as Record<string, unknown>)
       : { value: safe }
-  if (JSON.stringify(root).length <= limit) return JSON.stringify(root)
+  const full = JSON.stringify(root)
+  if (full.length <= limit) return full
 
   root.truncated = true
   root.omitted = []
@@ -310,14 +306,15 @@ function annotationMoleculeMatches(
 
 /** Build a bounded annotation page and keep the cursor aligned with returned rows. */
 function annotationPage(
+  turn: TurnPage | undefined,
   rankFrom: number,
   rankTo: number,
   budget = TOOL_RESULT_CHARS_EVIDENCE - 32,
 ): { json: string } | undefined {
-  const window = getAnnotationWindow(rankFrom, rankTo)
+  const window = getAnnotationWindow(rankFrom, rankTo, turn)
   if (!window) return undefined
   const max = budget
-  const originalPanel = getAnnotationPanelState()
+  const originalPanel = turn ? turn.annotations?.panel : getAnnotationPanelState()
   const panelLimit = Math.min(max - 512, Math.max(128, Math.floor(max / 4)))
   let panel: unknown = originalPanel
   let truncated = false
@@ -444,14 +441,32 @@ export function renderAnnotationDetail(a: AnnotationRow): string {
   return lines.join('\n')
 }
 
+// Each overlay call produces at most one saved image. The loop commits it
+// before running the next tool, even when the model requested both together.
+function overlayResult(state: object, image: ToolImage | undefined, session?: Session) {
+  const figure =
+    image && session ? figureMarkdown(image, sessionFigures(session).length) : undefined
+  return { state, images: image ? [image] : undefined, figure }
+}
+
+type OverlayResult = ReturnType<typeof overlayResult> | string
+const overlayOutput = {
+  render: (_args: unknown, value: OverlayResult) =>
+    typeof value === 'string'
+      ? value
+      : JSON.stringify({ ...value.state, imageAttached: !!value.images, figure: value.figure }),
+  images: (_args: unknown, value: OverlayResult) =>
+    typeof value === 'string' ? undefined : value.images,
+}
+
 export const name = 'tool-page-context'
 export const inject = ['tools']
 
 export function apply(ctx: Context) {
   /**
-   * get_page —— 当前页面完整实时状态（决策 1）。
+   * get_page —— 提问时的页面状态（决策 1）。
    *
-   * 作用：一次性返回整页 JSON 快照（provider 为实时值）：header（数据集名/处理状态）、
+   * 作用：一次性返回整页 JSON 快照：header（数据集名/处理状态）、
    * dataset 信息面板、选中离子视图（显示参数/谱区/通道/ROI/统计）、KMeans/UMAP 就绪
    * 状态、注释面板头 + 固定 rank 1–10 预览（预览用独立子预算 PAGE_PREVIEW_ANNOTATION_
    * BUDGET，不与 header/dataset/ion 抢总预算）。预览之外的注释行走
@@ -467,12 +482,12 @@ export function apply(ctx: Context) {
       name: 'get_page',
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       description:
-        'Get a live JSON snapshot of the current workbench page when you need overall context or need to ' +
+        'Get workbench JSON captured at question time when you need overall context or need to ' +
         'check whether the dataset, selected ion, clustering and annotations are ready. Reads the page ' +
         'header (dataset name, processing status), dataset info panel, selected-ion view, KMeans/UMAP ' +
         'readiness, and an annotation preview covering rank 1–10 only. For more annotation rows call ' +
         'get_annotation(rankFrom, rankTo). With withImage (default true) it attaches the ion captured at ' +
-        'question time; the snapshot reflects call time, not a live subscription.',
+        'question time. Results that finished later are available on the next question.',
       parameters: {
         withImage: {
           type: 'boolean',
@@ -482,14 +497,15 @@ export function apply(ctx: Context) {
       },
       timeoutMs: 60000,
       async execute(args, exec) {
-        const header = buildPageHeader()
-        const dataset = buildDatasetState()
-        const ion = buildIonState()
-        const kmeans = buildKmeansState()
-        const umap = buildUmapState()
+        const turnPage = exec.turnPage
+        const header = turnPage ? turnPage.header : buildPageHeader()
+        const dataset = turnPage ? turnPage.dataset : buildDatasetState()
+        const ion = buildIonState(turnPage?.ion)
+        const kmeans = turnPage ? turnPage.kmeans : buildKmeansState()
+        const umap = turnPage ? turnPage.umap : buildUmapState()
         // 预览用独立子预算，不与 header/dataset/ion 抢总预算
-        const preview = annotationPage(1, 10, PAGE_PREVIEW_ANNOTATION_BUDGET)
-        const overview = buildDatasetOverview()
+        const preview = annotationPage(turnPage, 1, 10, PAGE_PREVIEW_ANNOTATION_BUDGET)
+        const overview = turnPage ? turnPage.overview : buildDatasetOverview()
 
         const page: Record<string, unknown> = {
           header: header ?? { datasetName: overview?.name ?? '', status: '' },
@@ -520,11 +536,8 @@ export function apply(ctx: Context) {
           page.ion = { ...view, width: raster.width, height: raster.height }
         }
 
-        let images: import('../llm').ToolImage[] | undefined
-        const turn = [...(exec.session?.events ?? [])]
-          .reverse()
-          .find((event) => event.type === 'turn/start')
-        const captured = turn?.type === 'turn/start' ? turn.binding.page.selectedIon : undefined
+        let images: ToolImage[] | undefined
+        const captured = questionIon(exec)
         if (captured) page.imageTarget = { ...captured, source: 'turn-start' }
         if (args.withImage !== false && captured) {
           try {
@@ -535,13 +548,13 @@ export function apply(ctx: Context) {
               ion && ion.view.mz === captured.mz && ion.view.tolerance === captured.tolerance
                 ? ion
                 : undefined
-            const raster =
-              current ??
-              (await readIon(
-                targetMz,
-                targetMz == null ? undefined : captured.tolerance,
-                exec.signal,
-              ))
+            const raster = current
+              ? { ...current, mz: current.view.mz, tolerance: current.view.tolerance }
+              : await readIon(
+                  targetMz,
+                  targetMz == null ? undefined : captured.tolerance,
+                  exec.signal,
+                )
             images = renderPageIon(
               raster,
               targetMz == null ? 'turn-start TIC' : `turn-start ion m/z ${fmt(targetMz)}`,
@@ -605,14 +618,14 @@ export function apply(ctx: Context) {
         'Read the dataset info panel as JSON when the user asks about acquisition settings, source file, ' +
         'preprocessing or image statistics. Zarr attrs pass through as-is, so new backend fields appear ' +
         'automatically; the source-file record omits technical/registration fields. imageInfo.displayedImage ' +
-        'describes the ion image currently shown on the page, not dataset-wide pixel coverage. Processing ' +
+        'describes the ion image at question time, not dataset-wide pixel coverage. Processing ' +
         "status is NOT here — get it from get_page's header.",
       parameters: {},
-      async execute() {
-        const d = buildDatasetState()
+      async execute(_args, exec) {
+        const d = exec.turnPage ? exec.turnPage.dataset : buildDatasetState()
         if (d) return budgetJson(d, TOOL_RESULT_CHARS_EVIDENCE)
         // datasetInfo provider 未注册（非 VizWorkbench 页面/测试桩）时退回 zarr 概览
-        const overview = buildDatasetOverview()
+        const overview = exec.turnPage ? exec.turnPage.overview : buildDatasetOverview()
         return overview ? renderDataset(overview) : unavailable('Dataset info')
       },
     }),
@@ -638,9 +651,10 @@ export function apply(ctx: Context) {
       description:
         'Read the selected-ion view as JSON when the user asks about its display parameters, spectrum area, ' +
         'ROI counts, multi-ion channels or intensity statistics. With withImage (default true) attaches the ' +
-        'ion raster re-rendered with the CURRENT display parameters (including range) — not a canvas ' +
+        'question-time ion raster re-rendered with its original display parameters (including range) — not a canvas ' +
         'screenshot: ROI highlights, channel blending and KMeans/UMAP overlays are absent. Processed data ' +
-        'falls back to TIC. For arbitrary m/z images use get_ion_image_by_mzs.',
+        'falls back to TIC. For arbitrary m/z images use get_ion_image_by_mzs. For the actual viewport, ' +
+        'annotated screenshots or zoomed details use operate_ion_view.',
       parameters: {
         withImage: {
           type: 'boolean',
@@ -651,16 +665,19 @@ export function apply(ctx: Context) {
       timeoutMs: 60000,
       async execute(args, exec) {
         exec.signal.throwIfAborted()
-        let ion = buildIonState()
+        let ion = buildIonState(exec.turnPage?.ion)
+        const target = exec.turnPage?.target
+        if (!ion && target && target.mz > 0)
+          ion = buildIonState(await readIon(target.mz, target.tolerance, exec.signal))
         if (!ion && dataModeRef.value === 'processed') {
           ion = buildIonState(await readIon(undefined, undefined, exec.signal))
         }
         if (!ion) throw new Error('No image has finished loading')
-        let images: import('../llm').ToolImage[] | undefined
+        let images: ToolImage[] | undefined
         if (args.withImage !== false) {
           try {
             images = renderPageIon(
-              ion,
+              { ...ion, mz: ion.view.mz, tolerance: ion.view.tolerance },
               ion.view.mz > 0 ? `selected ion m/z ${fmt(ion.view.mz)}` : 'TIC',
               ion.view.display,
             )
@@ -698,7 +715,7 @@ export function apply(ctx: Context) {
       name: 'get_annotation',
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       description:
-        'Read annotation rows from the current page. Window mode (default): rankFrom/rankTo select an ' +
+        'Read annotation rows as ranked at question time. Window mode (default): rankFrom/rankTo select an ' +
         'INCLUSIVE 1-based rank range over the FULL result set in stable panel rank order — default rank 1–10, ' +
         "any rank reachable (rank 20–30 = rankFrom 20 + rankTo 30); windowing ignores the panel's current " +
         'filters/sorting, which the panel header reports separately. Exact mode: ranks fetch specific full ' +
@@ -777,7 +794,7 @@ export function apply(ctx: Context) {
           throw new Error('matchMode is only valid with molecule/molecules reverse lookup')
         }
         const exact = reverse || args.ranks != null
-        const rows = exact ? getAnnotationRows() : undefined
+        const rows = exact ? getAnnotationRows(exec.turnPage) : undefined
         const windowed = args.rankFrom != null || args.rankTo != null
         if (exact && windowed) {
           throw new Error(
@@ -785,7 +802,8 @@ export function apply(ctx: Context) {
           )
         }
         if (exact && !rows) return unavailable('Annotation data')
-        if (!exact && !hasAnnotationContext()) return unavailable('Annotation data')
+        if (!exact && !(exec.turnPage ? exec.turnPage.annotations : hasAnnotationContext()))
+          return unavailable('Annotation data')
 
         if (reverse) {
           const queries = batchInput<string>(args.molecules, args.molecule)
@@ -840,7 +858,7 @@ export function apply(ctx: Context) {
         }
 
         const { rankFrom, rankTo } = resolveRankRange(args.rankFrom, args.rankTo)
-        const page = annotationPage(rankFrom, rankTo)
+        const page = annotationPage(exec.turnPage, rankFrom, rankTo)
         return page ? page.json : unavailable('Annotation data')
       },
     }),
@@ -869,7 +887,7 @@ export function apply(ctx: Context) {
         'and overlay visibility. With withImage (default true) attaches the overlay PNG with a color legend ' +
         '(cluster id, pixel count), transparent background, unselected clusters hidden, nearest-neighbor ' +
         'upscaled — same logic as the export button. Images may be omitted when labels or dimensions are ' +
-        'unusable.',
+        'unusable. For KMeans, copy this result’s figure reference exactly. Never substitute a UMAP image.',
       parameters: {
         withImage: {
           type: 'boolean',
@@ -878,19 +896,21 @@ export function apply(ctx: Context) {
         },
       },
       timeoutMs: 60000,
-      async execute(args) {
-        const k = buildKmeansState()
+      async execute(args, { session, turnPage }) {
+        const k = turnPage ? turnPage.kmeans : buildKmeansState()
         if (!k) {
-          return hasKmeansContext()
+          return (turnPage ? turnPage.hasKmeans : hasKmeansContext())
             ? notComputed(
                 'KMeans clustering',
-                'Ask the user to enable UMAP / KMeans and run KMeans clustering, then call this again.',
+                turnPage
+                  ? 'Ask for a new question after KMeans has completed.'
+                  : 'Ask the user to enable UMAP / KMeans and run KMeans clustering, then call this again.',
               )
             : unavailable('KMeans clustering')
         }
-        let images: import('../llm').ToolImage[] | undefined
+        let image: ToolImage | undefined
         if (args.withImage !== false) {
-          const data = getKmeansOverlayData()
+          const data = turnPage ? turnPage.kmeansOverlay : getKmeansOverlayData()
           const dims = data?.dims
           if (
             data &&
@@ -910,37 +930,22 @@ export function apply(ctx: Context) {
                   color: cluster.color as readonly [number, number, number],
                   label: `#${cluster.id} (${cluster.count} px)`,
                 }))
-              images = [
-                renderOverlayImage(
-                  data.rgb,
-                  dims.width,
-                  dims.height,
-                  'KMeans overlay',
-                  {
-                    labels: data.labels,
-                    visibleIds: data.visibleIds,
-                  },
-                  legend,
-                ),
-              ]
+              image = renderOverlayImage(
+                data.rgb,
+                dims.width,
+                dims.height,
+                k.k == null ? 'KMeans overlay' : `KMeans overlay (k=${k.k})`,
+                { labels: data.labels, visibleIds: data.visibleIds },
+                legend,
+              )
             } catch {
               // No usable canvas/image: omit attachments.
             }
           }
         }
-        return { state: k, images }
+        return overlayResult(k, image, session)
       },
-      output: {
-        render: (_args, value) =>
-          typeof value === 'string'
-            ? value
-            : JSON.stringify({
-                ...value.state,
-                ...(value.images?.length ? { imageAttached: true } : {}),
-              }),
-        images: (args, value) =>
-          typeof value === 'string' || args.withImage === false ? undefined : value.images,
-      },
+      output: overlayOutput,
     }),
   )
 
@@ -964,7 +969,8 @@ export function apply(ctx: Context) {
         'Reports whether the clustering zarr is loaded (ready), whether the backend task is still computing, ' +
         'any load error, the raster grid size, and whether the overlay currently shows. With withImage ' +
         '(default true) attaches the overlay PNG (transparent background; foreground is decided by embedding ' +
-        'coordinates, not by color). The image may be omitted when the raster is not loaded or invalid.',
+        'coordinates, not by color). The image may be omitted when the raster is not loaded or invalid. ' +
+        'For UMAP, copy this result’s figure reference exactly. Use get_kmeans for discrete cluster IDs.',
       parameters: {
         withImage: {
           type: 'boolean',
@@ -972,12 +978,12 @@ export function apply(ctx: Context) {
         },
       },
       timeoutMs: 60000,
-      async execute(args) {
-        const u = buildUmapState()
+      async execute(args, { session, turnPage }) {
+        const u = turnPage ? turnPage.umap : buildUmapState()
         if (!u) return unavailable('UMAP clustering overlay')
-        let images: import('../llm').ToolImage[] | undefined
+        let image: ToolImage | undefined
         if (args.withImage !== false) {
-          const data = getUmapOverlayData()
+          const data = turnPage ? turnPage.umapOverlay : getUmapOverlayData()
           const { width, height } = data?.dims ?? { width: 0, height: 0 }
           if (
             data &&
@@ -989,29 +995,17 @@ export function apply(ctx: Context) {
             data.occupancy.length === width * height
           ) {
             try {
-              images = [
-                renderOverlayImage(data.rgb, width, height, 'UMAP overlay', {
-                  occupancy: data.occupancy,
-                }),
-              ]
+              image = renderOverlayImage(data.rgb, width, height, 'UMAP overlay', {
+                occupancy: data.occupancy,
+              })
             } catch {
               // No usable canvas/image: omit attachments.
             }
           }
         }
-        return { state: u, images }
+        return overlayResult(u, image, session)
       },
-      output: {
-        render: (_args, value) =>
-          typeof value === 'string'
-            ? value
-            : JSON.stringify({
-                ...value.state,
-                ...(value.images?.length ? { imageAttached: true } : {}),
-              }),
-        images: (args, value) =>
-          typeof value === 'string' || args.withImage === false ? undefined : value.images,
-      },
+      output: overlayOutput,
     }),
   )
 
@@ -1046,11 +1040,17 @@ export function apply(ctx: Context) {
         mzMin: { type: 'number', description: 'Inclusive lower m/z bound applied before ranking.' },
         mzMax: { type: 'number', description: 'Inclusive upper m/z bound; must be ≥ mzMin.' },
       },
-      async execute(args) {
+      async execute(args, exec) {
         if (args.mzMin != null && args.mzMax != null && args.mzMin > args.mzMax)
           throw new Error('mzMin must be at most mzMax')
         const { offset, limit } = resolveRankWindow(args.offset, args.limit)
-        const { window, peaks } = buildMeanSpectrumPeakWindow(offset, limit, args.mzMin, args.mzMax)
+        const { window, peaks } = buildMeanSpectrumPeakWindow(
+          offset,
+          limit,
+          args.mzMin,
+          args.mzMax,
+          exec.turnPage,
+        )
         if (!window.total) return renderPeaks([])
         return `${JSON.stringify({ window, peaks })}`
       },
@@ -1085,7 +1085,7 @@ export function apply(ctx: Context) {
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       description:
         'Read single-pixel spectrum peaks ranked by descending intensity, paged by a zero-based rank window. ' +
-        'Pixel source: the last clicked pixel (no selector), a pixelIndex, up to 4 pixelIndices, or an x/y ' +
+        'Pixel source: the selected pixel at question time (no selector), a pixelIndex, up to 4 pixelIndices, or an x/y ' +
         'pair in 1-based acquisition coordinates (explicit reads leave the page selection unchanged). Default ' +
         'window rank 1–10; offset reaches any rank. Each pixel returns its own JSON with window metadata. ' +
         'With withImage (default true) attaches one stick-spectrum PNG per pixel: full spectrum in gray with ' +
@@ -1113,6 +1113,8 @@ export function apply(ctx: Context) {
         pixelIndices: {
           type: 'array',
           items: { type: 'integer' },
+          minItems: 1,
+          maxItems: 4,
           description: '1–4 zero-based spectrum row indices; more or negative values error.',
         },
         x: {
@@ -1125,86 +1127,66 @@ export function apply(ctx: Context) {
       async execute(args, exec) {
         const { offset, limit } = resolveRankWindow(args.offset, args.limit)
         const wantImage = args.withImage !== false
-        const explicit =
-          args.pixelIndex != null || args.pixelIndices != null || args.x != null || args.y != null
-        if (explicit) {
-          const requestStore = store
-          if (!requestStore) throw new Error('Zarr store is unavailable')
-          if (args.pixelIndex != null && args.pixelIndices != null)
-            throw new Error('Provide pixelIndex or pixelIndices, not both')
-          let indices: number[] =
-            args.pixelIndices ?? (args.pixelIndex != null ? [args.pixelIndex] : [])
-          if (args.x != null || args.y != null) {
-            if (args.x == null || args.y == null || indices.length)
-              throw new Error('Provide an x/y pair or pixel indices')
-            const index = await requestStore.findPixelByXY(args.x, args.y)
-            exec.signal.throwIfAborted()
-            if (index < 0) throw new Error(`No acquired pixel at (${args.x}, ${args.y})`)
-            indices = [index]
-          }
-          if (!indices.length || indices.length > 4 || indices.some((index) => index < 0))
-            throw new Error('Provide 1–4 nonnegative pixel indices')
-          const results: string[] = []
-          const images: import('../llm').ToolImage[] = []
-          for (const index of indices) {
-            exec.signal.throwIfAborted()
-            if (store !== requestStore) throw new Error('Zarr session changed')
-            const spectrum = await requestStore.getPixelSpectrum(index)
-            exec.signal.throwIfAborted()
-            if (store !== requestStore) throw new Error('Zarr session changed')
-            const page = buildPixelSpectrumPeakWindow(offset, limit, spectrum)
+        const results: string[] = []
+        const images: ToolImage[] = []
+        function append(page: ReturnType<typeof buildPixelSpectrumPeakWindow>, index?: number) {
+          if (!page) {
             results.push(
-              page
-                ? `pixel #${index} (x=${page.pixel.x}, y=${page.pixel.y}): ${JSON.stringify({ window: page.window, peaks: page.peaks })}`
+              index === undefined
+                ? 'No pixel spectrum was loaded at question time. Use explicit coordinates or ask for a new question after selecting a pixel.'
                 : `pixel #${index}: no spectrum peaks`,
             )
-            if (wantImage && page) {
-              try {
-                const all = buildPixelSpectrumAllPeaks(spectrum)
-                if (all.length > 0) {
-                  images.push(
-                    renderSpectrumPlot(all, {
-                      label: `pixel #${index} (x=${page.pixel.x}, y=${page.pixel.y})`,
-                      highlightMzs: page.peaks.map((peak) => peak.mz),
-                    }),
-                  )
-                }
-              } catch {
-                // No usable canvas/image: omit attachments for this pixel.
-              }
-            }
+            return
           }
-          if (images.length > 0) return { text: results.join('\n\n'), images }
-          return results.join('\n\n')
-        }
-        const page = buildPixelSpectrumPeakWindow(offset, limit)
-        if (!page) {
-          return 'No single-pixel spectrum loaded yet. Ask the user to click a pixel on the ion image, then call this again.'
-        }
-        const text = `pixel #${page.pixel.index} (x=${page.pixel.x}, y=${page.pixel.y}): ${JSON.stringify({ window: page.window, peaks: page.peaks })}`
-        if (!wantImage) return text
-        try {
-          const all = buildPixelSpectrumAllPeaks(getLoadedPixelSpectrum())
-          if (all.length > 0) {
-            return {
-              text,
-              images: [
-                renderSpectrumPlot(all, {
-                  label: `pixel #${page.pixel.index} (x=${page.pixel.x}, y=${page.pixel.y})`,
-                  highlightMzs: page.peaks.map((peak) => peak.mz),
-                }),
-              ],
-            }
+          const { pixel, window, peaks, all } = page
+          const label = `pixel #${pixel.index} (x=${pixel.x}, y=${pixel.y})`
+          results.push(`${label}: ${JSON.stringify({ window, peaks })}`)
+          if (!all?.length) return
+          try {
+            images.push(
+              renderSpectrumPlot(all, { label, highlightMzs: peaks.map((peak) => peak.mz) }),
+            )
+          } catch {
+            // The peak data is useful even when canvas rendering is unavailable.
           }
-        } catch {
-          // No usable canvas/image: omit attachments.
         }
-        return text
+
+        const { pixelIndex, pixelIndices, x, y } = args
+        if (pixelIndex == null && !pixelIndices && x == null && y == null) {
+          append(buildPixelSpectrumPeakWindow(offset, limit, exec.turnPage?.pixel, wantImage))
+        } else {
+          const requestStore = store
+          if (!requestStore) throw new Error('Zarr store is unavailable')
+          if (pixelIndex != null && pixelIndices)
+            throw new Error('Provide pixelIndex or pixelIndices, not both')
+          let indices = pixelIndices ?? (pixelIndex == null ? [] : [pixelIndex])
+          const { signal } = exec
+          const check = () => {
+            signal.throwIfAborted()
+            if (store !== requestStore) throw new Error('Zarr session changed')
+          }
+          if (x != null || y != null) {
+            if (x == null || y == null || indices.length)
+              throw new Error('Provide an x/y pair or pixel indices')
+            const index = await requestStore.findPixelByXY(x, y, { signal })
+            check()
+            if (index < 0) throw new Error(`No acquired pixel at (${x}, ${y})`)
+            indices = [index]
+          }
+          if (indices.some((index) => index < 0))
+            throw new Error('Provide 1–4 nonnegative pixel indices')
+          for (const index of indices) {
+            check()
+            const spectrum = await requestStore.getPixelSpectrum(index, { signal })
+            check()
+            append(buildPixelSpectrumPeakWindow(offset, limit, spectrum, wantImage), index)
+          }
+        }
+        return { text: results.join('\n\n'), images: images.length ? images : undefined }
       },
       output: {
-        render: (_args, value) => (typeof value === 'string' ? value : value.text),
-        images: (args, value) =>
-          typeof value === 'string' || args.withImage === false ? undefined : value.images,
+        render: (_, value) => value.text,
+        images: (_, value) => value.images,
       },
     }),
   )

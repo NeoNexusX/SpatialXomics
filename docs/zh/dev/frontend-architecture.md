@@ -70,9 +70,9 @@
 - `plugins/session` 先持久化事件批次再发布事实；`session-projection` 管理一致的读取模型，`session-transcript`、`token-meter` 和 `agent-instructions` 分别维护对话、统计与指令投影。流式输出是叠加态，失败尝试不会写进模型消息历史。
 - `session-persistence` 是存储契约，OPFS 插件是实现。会话按数据集分组，支持恢复、跨标签页只读、临时降级及带图片的 ZIP 导入导出；不能把日志、模型可见 surface 和 UI 消息数组当作同一份状态。
 - `connection` 解析成组的地址/密钥，`llm` 提供协议无关契约，`llm-anthropic` 隔离 SDK，`model-catalog` 实际探测识图能力。领域工具和内置技能通过注册表扩展。
-- `FloatingAgent.vue` 异步加载工作面板并在空闲时预取；关闭面板保留模块级运行时，正在执行的轮次需显式停止。
+- `FloatingAgent.vue` 首次打开面板时才异步加载工作区；关闭面板保留模块级运行时，正在执行的轮次需显式停止。
 
-ESLint 限制插件之间只经 `index.ts` 引用，插件不能依赖界面，AI SDK 只能在 `llm-anthropic` 中使用，bridge 不能加载插件运行时。新增能力先明确其门面、驱动器、策略或读取模型职责，避免把插件间调用收回一个大循环。
+ESLint 限制插件之间只经 `index.ts` 引用，插件不能依赖界面，Anthropic SDK 只能在 `llm-anthropic` 中使用，bridge 不能加载插件运行时。新增能力先明确其门面、驱动器、策略或读取模型职责，避免把插件间调用收回一个大循环。
 
 ## 自动化检查
 

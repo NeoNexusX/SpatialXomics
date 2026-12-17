@@ -1,4 +1,5 @@
-import { buildLUT } from '@/shared/viz/colormapLut'
+import type { IonBounds } from '@/features/vizworkbench/utils/ionBounds'
+import { paintIonPixels } from '@/features/vizworkbench/utils/ionScene'
 import type { ToolImage } from '../llm'
 
 export interface IonRaster {
@@ -24,9 +25,16 @@ export interface RenderOptions {
   width: number
   /** 显式显示范围 [min,max]；缺省按 display 从矩阵推导（get_ion 复刻用户真实范围用） */
   range?: [number, number]
+  bounds?: IonBounds
 }
 
 export function displayRange(images: IonRaster[], display: string): [number, number] {
+  if (display === 'max') {
+    let max = 0
+    for (const image of images)
+      for (const value of image.matrix) if (Number.isFinite(value) && value > max) max = value
+    return [0, max]
+  }
   const sampled: number[] = []
   for (const image of images) {
     const stride = Math.max(1, Math.ceil(image.matrix.length / 10000))
@@ -38,39 +46,7 @@ export function displayRange(images: IonRaster[], display: string): [number, num
   sampled.sort((a, b) => a - b)
   const percentile = (p: number) =>
     sampled[Math.min(sampled.length - 1, Math.floor(sampled.length * p))] ?? 0
-  // Max display must include isolated hotspots, even when they fall between samples.
-  let max = 0
-  if (display === 'max')
-    for (const image of images)
-      for (const value of image.matrix) if (Number.isFinite(value)) max = Math.max(max, value)
-  return display === 'p1p95'
-    ? [percentile(0.01), percentile(0.95)]
-    : [0, display === 'max' ? max : percentile(0.99)]
-}
-
-function rasterize(
-  image: IonRaster,
-  range: [number, number],
-  options: RenderOptions,
-): Uint8ClampedArray {
-  const pixels = new Uint8ClampedArray(image.width * image.height * 4)
-  const lut = buildLUT(options.colormap)
-  const transform = (value: number) =>
-    options.scale === 'log' ? Math.log1p(Math.max(0, value)) : value
-  const low = transform(range[0])
-  const high = transform(range[1])
-  for (let i = 0; i < image.matrix.length; i++) {
-    const value = image.matrix[i]!
-    let normalized = high > low ? (transform(value) - low) / (high - low) : Number(value > 0)
-    normalized = Math.pow(Math.max(0, Math.min(1, normalized)), 1 / options.gamma)
-    const color =
-      Number.isFinite(value) && value > 0 ? lut[Math.round(normalized * 255)]! : [0, 0, 0]
-    pixels[i * 4] = color[0]!
-    pixels[i * 4 + 1] = color[1]!
-    pixels[i * 4 + 2] = color[2]!
-    pixels[i * 4 + 3] = 255
-  }
-  return pixels
+  return display === 'p1p95' ? [percentile(0.01), percentile(0.95)] : [0, percentile(0.99)]
 }
 
 /**
@@ -313,41 +289,55 @@ export function renderIonImages(
   images: IonRaster[],
   options: RenderOptions,
 ): { images: ToolImage[]; description: string } {
-  const shared = displayRange(images, options.display)
-  const ranges = images.map((image) =>
-    options.range
-      ? options.range
-      : options.normalize === 'shared'
-        ? shared
-        : displayRange([image], options.display),
-  )
+  if (!images.length) throw new Error('No images to render')
+  const shared =
+    options.range ??
+    (options.normalize === 'shared' ? displayRange(images, options.display) : undefined)
+  const ranges = images.map((image) => shared ?? displayRange([image], options.display))
   const montage = options.layout === 'montage'
   const columns = montage ? Math.min(options.columns, images.length) : 1
-  const rows = Math.ceil(images.length / columns)
+  const rows = montage ? Math.ceil(images.length / columns) : 1
   // Limit final montage dimensions as well as individual panels.
   // 单图标题交给 Markdown figcaption；拼图只保留短序号，避免长标题在画布里截断。
   const labelHeight = montage ? 22 : 0
-  const side = Math.min(
-    options.width,
-    Math.floor(1536 / columns),
-    Math.floor(1536 / rows) - labelHeight,
-  )
+  const size = (image: IonRaster) => {
+    const bounds = options.bounds ?? { left: 0, top: 0, width: image.width, height: image.height }
+    const ratio = Math.min(
+      options.width / Math.max(bounds.width, bounds.height),
+      Math.floor(1536 / columns) / bounds.width,
+      (Math.floor(1536 / rows) - labelHeight) / bounds.height,
+    )
+    return {
+      bounds,
+      width: Math.max(1, Math.round(bounds.width * ratio)),
+      height: Math.max(1, Math.round(bounds.height * ratio)),
+    }
+  }
   const panels = images.map((image, index) => {
     const raw = canvas2d(image.width, image.height)
     const data = raw.ctx.createImageData(image.width, image.height)
-    data.data.set(rasterize(image, ranges[index]!, options))
+    const [min, max] = ranges[index]!
+    paintIonPixels(
+      data.data,
+      image.matrix,
+      { colormap: options.colormap, gamma: options.gamma, intensityScale: options.scale },
+      min,
+      max,
+    )
     raw.ctx.putImageData(data, 0, 0)
-    const ratio = side / Math.max(image.width, image.height)
-    const width = Math.max(1, Math.round(image.width * ratio))
-    const height = Math.max(1, Math.round(image.height * ratio))
-    const panel = canvas2d(side, side + labelHeight)
+    const { bounds, width, height } = size(image)
+    const panel = canvas2d(width, height + labelHeight)
     panel.ctx.fillStyle = '#080808'
     panel.ctx.fillRect(0, 0, panel.canvas.width, panel.canvas.height)
     panel.ctx.imageSmoothingEnabled = false
     panel.ctx.drawImage(
       raw.canvas,
-      (side - width) / 2,
-      labelHeight + (side - height) / 2,
+      bounds.left,
+      bounds.top,
+      bounds.width,
+      bounds.height,
+      0,
+      labelHeight,
       width,
       height,
     )
@@ -356,18 +346,20 @@ export function renderIonImages(
       panel.ctx.font = '12px sans-serif'
       panel.ctx.textAlign = 'center'
       panel.ctx.textBaseline = 'middle'
-      panel.ctx.fillText(`#${image.panel ?? index + 1}`, side / 2, labelHeight / 2)
+      panel.ctx.fillText(`#${image.panel ?? index + 1}`, width / 2, labelHeight / 2)
     }
     return panel.canvas
   })
   let canvases = panels
   if (montage) {
-    const sheet = canvas2d(columns * side, rows * (side + labelHeight))
+    const cellWidth = Math.max(...panels.map((panel) => panel.width))
+    const cellHeight = Math.max(...panels.map((panel) => panel.height))
+    const sheet = canvas2d(columns * cellWidth, rows * cellHeight)
     panels.forEach((panel, index) =>
       sheet.ctx.drawImage(
         panel,
-        (index % columns) * side,
-        Math.floor(index / columns) * (side + labelHeight),
+        (index % columns) * cellWidth,
+        Math.floor(index / columns) * cellHeight,
       ),
     )
     canvases = [sheet.canvas]

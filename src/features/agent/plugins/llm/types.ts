@@ -13,9 +13,26 @@ import type { ResolvedRetryPolicy } from './retryPolicy'
  */
 export type VisionProbeResult = 'vision' | 'no-vision' | 'unavailable' | 'no-response'
 
+/** 搜索结果里的一个来源。只有 url 和 title 一定有，其余字段看端点 */
+export interface WebSource {
+  url: string
+  title: string
+  snippet?: string
+  siteName?: string
+  /** 端点给的页面日期，原样保存 */
+  publishedAt?: string
+}
+
+/** 端点给正文附的结构化引用（Anthropic 的 web_search_result_location） */
+export interface TextCitation {
+  url: string
+  title?: string
+  citedText?: string
+}
+
 /** 模型回复的内容块，顺序与模型返回的一致，回传时不能打乱 */
 export type AssistantPart =
-  | { type: 'text'; text: string }
+  | { type: 'text'; text: string; citations?: TextCitation[] }
   | { type: 'reasoning'; text: string }
   | {
       type: 'tool-call'
@@ -23,6 +40,21 @@ export type AssistantPart =
       name: string
       /** 模型生成的原始 JSON 文本，可能不合法，用 parseToolArguments 解析 */
       arguments: string
+    }
+  /** 端点自己执行的工具调用（如 web_search）。我们不执行，也不回 tool_result */
+  | { type: 'server-tool-call'; id: string; name: string; input: string }
+  /**
+   * 服务端工具的结果。按 callId 和调用配对，可能和调用不在同一条消息里：
+   * Anthropic 在同时调用客户端工具时，下一次响应才带结果。
+   */
+  | {
+      type: 'server-tool-result'
+      callId: string
+      name: string
+      /** 成功时的来源；空数组表示搜索成功但没有结果 */
+      sources?: WebSource[]
+      /** 失败时端点给的错误码，如 max_uses_exceeded */
+      errorCode?: string
     }
 
 /** 适配器私有的回放元数据（如思考块签名），上层只负责原样保存。blocks 与内容块按位置对应 */
@@ -40,20 +72,29 @@ export interface AssistantSource {
 }
 
 export interface ImageAttachment {
+  /** Optional unmarked companion; never a separate figure or model input. */
+  cleanId?: string
+  overview?: boolean
   id: string
   mime: string
   bytes: number
   width?: number
   height?: number
   label?: string
+  /** Tool-owned JSON for redrawing this image; the reading tool validates it. */
+  view?: unknown
 }
 
 export interface ToolImage {
+  cleanDataUrl?: string
+  overview?: boolean
   dataUrl: string
   mime: 'image/png' | 'image/jpeg'
   width: number
   height: number
   label?: string
+  /** Saved with the image so a tool can redraw it later. JSON only. */
+  view?: unknown
 }
 
 export interface UserMessage {
@@ -61,6 +102,8 @@ export interface UserMessage {
   content: string
   /** 附带的图片（多模态）：base64 dataURL（`data:image/png;base64,…`） */
   images?: string[]
+  /** Request-only references, separate from user text and structured tool output. */
+  imageNote?: string
   attachments?: ImageAttachment[]
 }
 
@@ -77,6 +120,8 @@ export interface ToolMessage {
   name: string
   content: string
   isError?: boolean
+  /** Request-only references, separate from user text and structured tool output. */
+  imageNote?: string
   attachments?: ImageAttachment[]
   /** Request-only data, never persisted. */
   images?: string[]
@@ -89,6 +134,14 @@ export interface JsonSchemaObject {
   type: 'object'
   properties: Record<string, Record<string, unknown>>
   required?: string[]
+  additionalProperties?: boolean
+}
+
+/** 由模型端点执行的工具。适配器按协议把它翻译成服务端工具声明 */
+export interface ServerToolSpec {
+  kind: 'web-search'
+  /** 单个回合最多搜索几次 */
+  maxUses: number
 }
 
 /** 注册进 LLM tools 字段的工具描述 */
@@ -96,6 +149,8 @@ export interface ToolSchema {
   name: string
   description: string
   parameters: JsonSchemaObject
+  /** 有值时是服务端工具：只声明，不发 description 和 parameters */
+  server?: ServerToolSpec
 }
 
 /** 一次模型调用失败的事实，可序列化。按 code 路由，不要解析 message（code 见 llm/error.ts） */
@@ -120,14 +175,20 @@ export interface TokenUsage {
   cacheReadTokens?: number
   cacheWriteTokens?: number
   reasoningTokens?: number
+  /** 端点执行的网页搜索次数，含失败的调用 */
+  webSearchRequests?: number
 }
 
-/** 一次模型调用的结束原因。max-tokens = 达到输出上限；refusal = 模型或安全策略拒绝回答 */
+/**
+ * 一次模型调用的结束原因。max-tokens = 达到输出上限；refusal = 模型或安全策略拒绝回答；
+ * pause = 端点暂停了服务端工具循环，要把这段回复原样发回去继续
+ */
 export type FinishReason =
   | { kind: 'stop' }
   | { kind: 'tool-calls' }
   | { kind: 'max-tokens' }
   | { kind: 'refusal' }
+  | { kind: 'pause' }
   | { kind: 'aborted'; failure: LlmFailure }
   | { kind: 'error'; failure: LlmFailure }
 
@@ -142,18 +203,19 @@ export type StreamChunk =
   | { type: 'text-delta'; index: number; text: string }
   | { type: 'reasoning-delta'; index: number; text: string }
   | { type: 'tool-call-delta'; index: number; id: string; name?: string; argumentsDelta: string }
+  | { type: 'server-tool-call-delta'; index: number; id: string; name: string; inputDelta: string }
   | { type: 'block-end'; index: number; block: AssistantPart }
   | { type: 'usage'; usage: TokenUsage }
   | { type: 'finish'; reason: FinishReason; replayState?: ReplayEnvelope }
+
+export type ReasoningEffort = 'low' | 'high' | 'max'
 
 export interface GenerateOptions {
   system?: string
   messages: ChatMessage[]
   tools?: ToolSchema[]
   maxTokens?: number
-  /** Index of the actual user question, independent of injected context roles. */
-  turnStart?: number
-  onCompatibility?: (strategy: { replay: string; thinking: string }) => Promise<void>
+  effort?: ReasoningEffort
 }
 
 export type ModelModality = 'text' | 'image'
@@ -165,6 +227,7 @@ export interface DiscoveredModel {
   contextWindow?: number
   /** 单次输出上限（token） */
   maxTokens?: number
+  efforts?: readonly ReasoningEffort[]
   inputModalities?: ModelModality[]
 }
 
@@ -175,8 +238,9 @@ export interface LlmResolvedModelInfo {
   /** 明确不含 image 时拒绝准备 Agent 请求 */
   inputModalities?: readonly ModelModality[]
   context?: { contextWindow: number }
-  /** 请求没有指定输出上限时用这个值 */
-  defaultMaxTokens?: number
+  /** 模型声明的硬上限，与每轮实际申请的额度分开。 */
+  maxOutputTokens?: number
+  efforts?: readonly ReasoningEffort[]
 }
 
 /**
@@ -186,10 +250,12 @@ export interface LlmResolvedModelInfo {
 export interface PreparedLlmCall {
   readonly connection: ResolvedConnection
   readonly model: LlmResolvedModelInfo
+  readonly contextWindow: number
+  readonly effort: ReasoningEffort
   readonly maxTokens: number
   readonly retryPolicy: ResolvedRetryPolicy
-  /** New one-shot dispatch bound to the same adapter, model facts and controls. */
-  again(): PreparedLlmCall
+  /** 新调用继承本轮的模型和设置。摘要可以额外限制输出长度。 */
+  again(outputLimit?: number): PreparedLlmCall
   stream(options: GenerateOptions, signal: AbortSignal): AsyncIterable<StreamChunk>
 }
 

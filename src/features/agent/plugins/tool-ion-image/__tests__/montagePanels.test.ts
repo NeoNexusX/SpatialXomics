@@ -50,7 +50,10 @@ const raster = (label: string, panel: number) => ({
 it('numbers montage panels by requested target so a failed target does not shift the rest', () => {
   // 请求 5 个目标、第 2 个取不到：成功数组下标 0..3 对应请求序号 1,3,4,5。
   const { labels } = recordingCanvas()
-  const out = renderIonImages([raster('A', 1), raster('C', 3), raster('D', 4), raster('E', 5)], options)
+  const out = renderIonImages(
+    [raster('A', 1), raster('C', 3), raster('D', 4), raster('E', 5)],
+    options,
+  )
   expect(labels).toEqual(['#1', '#3', '#4', '#5'])
   expect(out.description).toContain('ranges #1 ')
   expect(out.description).toContain('#5 ')
@@ -60,7 +63,26 @@ it('numbers montage panels by requested target so a failed target does not shift
 
 it('falls back to array order when no requested numbers are supplied', () => {
   const { labels } = recordingCanvas()
-  const images = [{ ...raster('A', 0), panel: undefined }, { ...raster('B', 0), panel: undefined }]
+  const images = [
+    { ...raster('A', 0), panel: undefined },
+    { ...raster('B', 0), panel: undefined },
+  ]
   renderIonImages(images, options)
   expect(labels).toEqual(['#1', '#2'])
+})
+it('renders the acquisition bounds at their own aspect for both separate images and montages', () => {
+  recordingCanvas()
+  const images = Array.from({ length: 4 }, (_, index) => ({
+    ...raster('A', index + 1),
+    width: 200,
+    height: 160,
+    matrix: new Float32Array(200 * 160),
+  }))
+  const bounds = { left: 0, top: 30, width: 200, height: 100 }
+  const separate = renderIonImages(images, { ...options, bounds, layout: 'separate' })
+  expect(separate.images.map((i) => [i.width, i.height])).toEqual(Array(4).fill([384, 192]))
+  expect(renderIonImages(images, { ...options, bounds }).images[0]).toMatchObject({
+    width: 768,
+    height: 428,
+  })
 })

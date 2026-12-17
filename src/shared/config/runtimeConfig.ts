@@ -235,21 +235,12 @@ interface FabConfig {
   items: FabItem[]
 }
 
-/**
- * OSS 直连配置（config.json 的 `oss` 块）。
- *
- * 预览图等公共读资源不走后端换签名 URL，而是前端直连 OSS；bucket/region 因
- * 部署环境而异（测试/正式服务器不同），故域名放运行时配置：各服务器直接改
- * 服务器上的 config.json 即可切换，无需重新构建。
- */
+/** OSS 直连配置（config.json 的 `oss` 块）：这里是测试服的值，正式服的差异见 env/config.prod.overrides.json */
 interface OssConfig {
-  /**
-   * 预览图直连 base（末尾不带斜杠）。测试环境形如 https://{bucket}.oss-{region}.aliyuncs.com，
-   * 正式环境为绑定该 bucket 的 CDN 域名（https://cdn.neonexus.top）。
-   * 完整 URL = {previewImageBase}/{image_path}/preview.jpg（目录取自后端 image_path）；
-   * 缺省时在 loadConfig 里回退测试环境域名。
-   */
-  previewImageBase?: string
+  /** 预览图 base（末尾不带斜杠），完整 URL = {previewImageBase}/{image_path}/preview.jpg */
+  previewImageBase: string
+  /** 上传 endpoint（裸域名）；不写按 region 走地域域名，正式服设为传输加速域名 */
+  uploadEndpoint?: string
 }
 
 /** config.json 的结构 */
@@ -275,8 +266,8 @@ export interface AppConfig {
   }
   /** 云端 zarr 读取调优参数；缺省时用内置默认（64 并发 / 512 MiB 缓存 / 扫描窗口 16） */
   zarr?: Partial<ZarrConfig>
-  /** OSS 直连域名等；缺省时回退内置默认（测试环境 bucket） */
-  oss?: OssConfig
+  /** OSS 预览图与上传域名 */
+  oss: OssConfig
   /** 分页 */
   pagination: {
     /** 列表默认每页条数 */
@@ -318,9 +309,7 @@ export async function loadConfig(): Promise<AppConfig> {
   }
   _config = (await res.json()) as AppConfig
   _config.zarr = zarrSettings(_config.zarr)
-  _config.oss ??= {}
-  // 缺省回退测试环境域名（测试服 bucket 已迁到香港 region），保证未配置 oss 块的旧配置行为不变
-  _config.oss.previewImageBase ??= 'https://test-dev-oss.oss-cn-hongkong.aliyuncs.com'
+  _config.oss ??= { previewImageBase: '' }
   _config.nav ??= { items: [], userMenu: [], guestLinks: [] }
   _config.fab ??= { main: { iconClosed: 'home', iconOpen: 'close' }, items: [] }
   return _config

@@ -94,6 +94,12 @@ describe('backoffDelayMs', () => {
 })
 
 describe('nextRetryDelayMs', () => {
+  it.each([400, 422])('never retries HTTP %i even with explicit retry codes', (status) => {
+    const config = policy({ retryableCodes: ['SERVER', 'INVALID_REQUEST'] })
+    expect(nextRetryDelayMs(config, 1, failure('SERVER', { status }))).toBeUndefined()
+    expect(nextRetryDelayMs(config, 1, failure('INVALID_REQUEST'))).toBeUndefined()
+  })
+
   const noJitter = policy({ maxRetries: 2, backoff: { jitterRatio: 0 } })
 
   it('retries only the configured codes', () => {

@@ -76,7 +76,13 @@ describe('compiling the parameter DSL', () => {
   })
 
   it('writes keys as type, annotations, then constraints so the schema bytes stay stable', () => {
-    const node = compileValueSchema({ enum: ['a'], examples: ['a'], title: 't', type: 'string', description: 'd' })
+    const node = compileValueSchema({
+      enum: ['a'],
+      examples: ['a'],
+      title: 't',
+      type: 'string',
+      description: 'd',
+    })
     expect(Object.keys(node)).toEqual(['type', 'description', 'title', 'examples', 'enum'])
   })
 
@@ -140,8 +146,14 @@ describe('compiling the parameter DSL', () => {
       { x: { type: 'string', enum: ['a'], const: 'b' } },
       'parameters.x.const must be one of parameters.x.enum when both are declared',
     ],
-    [{ x: { type: 'array', maxItems: -1 } }, 'parameters.x.maxItems must be a non-negative integer'],
-    [{ x: { type: 'string', maxItems: 2 } }, 'parameters.x.maxItems is not supported by the value schema DSL'],
+    [
+      { x: { type: 'array', maxItems: -1 } },
+      'parameters.x.maxItems must be a non-negative integer',
+    ],
+    [
+      { x: { type: 'string', maxItems: 2 } },
+      'parameters.x.maxItems is not supported by the value schema DSL',
+    ],
     [{ x: { type: 'string', description: 3 } }, 'parameters.x.description must be a string'],
     [
       { x: { type: 'string', default: undefined } },
@@ -208,9 +220,9 @@ describe('validating arguments', () => {
   })
 
   it('rejects arrays longer than maxItems instead of truncating them', () => {
-    expect(validateArgs(questionSpec, { questions: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] })).toEqual([
-      '"questions" must contain at most 2 items',
-    ])
+    expect(
+      validateArgs(questionSpec, { questions: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }),
+    ).toEqual(['"questions" must contain at most 2 items'])
   })
 
   it('accepts undeclared keys at the open root and inside open objects', () => {
@@ -272,4 +284,13 @@ describe('type inference', () => {
     >().toEqualTypeOf<string | null>()
     expectTypeOf<InferValue<{ type: 'integer'; const: 3 }>>().toEqualTypeOf<3>()
   })
+})
+
+it('publishes and validates bounded array lengths', () => {
+  const spec = { points: { type: 'array', minItems: 2, maxItems: 2 } } as const
+  expect(compileParameters(spec).properties.points).toMatchObject({ minItems: 2, maxItems: 2 })
+  expect(validateArgs(spec, { points: [1] })).toEqual(['"points" must contain at least 2 items'])
+  expect(validateArgs(spec, { points: [1, 2] })).toEqual([])
+  expect(() => compileValueSchema({ type: 'array', minItems: -1 })).toThrow(/minItems/)
+  expect(() => compileValueSchema({ type: 'array', minItems: 2, maxItems: 1 })).toThrow(/minItems/)
 })

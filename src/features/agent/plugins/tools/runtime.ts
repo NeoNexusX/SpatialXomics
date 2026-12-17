@@ -8,9 +8,15 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
-import type { ToolSchema, ToolImage } from '../llm'
+import type { ImageAttachment, ToolSchema, ToolImage } from '../llm'
 import type { Session } from '../session'
-import { toToolSchema, type ToolDefinition, type ToolRunContext } from './defineTool'
+import {
+  toServerToolSchema,
+  toToolSchema,
+  type ServerToolDefinition,
+  type ToolDefinition,
+  type ToolRunContext,
+} from './defineTool'
 import { deepFreeze } from './json'
 import { abortable } from '../llm'
 import { validateToolImages } from '../attachments'
@@ -34,6 +40,7 @@ export interface ToolExecutionResult {
    *  是否截断——以本字段为准（存档据此写全文）。 */
   fullContent?: string
   images?: ToolImage[]
+  recalled?: ImageAttachment[]
   maxResultChars?: number
 }
 
@@ -91,6 +98,8 @@ export class ToolRuntime extends Service {
   static inject = ['systemPrompt']
 
   private registry = new Map<string, ToolDefinition>()
+  /** 端点执行的工具，和本地工具共用一个名字空间：端点要求工具名唯一 */
+  private servers = new Map<string, ServerToolDefinition>()
 
   constructor(ctx: Context) {
     super(ctx, 'tools')
@@ -99,19 +108,29 @@ export class ToolRuntime extends Service {
       order: 30,
       render: () =>
         '## Available Tools\n' +
-        this.list()
+        [
+          ...this.list().map((tool) => ({ name: tool.name, label: tool.category ?? 'system' })),
+          ...[...this.servers.values()].map((tool) => ({
+            name: tool.name,
+            label: `${tool.category ?? 'system'}, run by the model endpoint`,
+          })),
+        ]
           .sort((a, b) => a.name.localeCompare(b.name))
           // Full descriptions already travel in the model's tool schemas on every request.
-          .map((tool) => `- ${tool.name} (${tool.category ?? 'system'})`)
+          .map((tool) => `- ${tool.name} (${tool.label})`)
           .join('\n'),
     })
   }
 
+  private assertFreeName(name: string): void {
+    if (this.registry.has(name) || this.servers.has(name)) {
+      throw new Error(`tool "${name}" is already registered`)
+    }
+  }
+
   /** 注册一个工具定义；重名抛错。返回注销函数，也随注册方的 fiber 自动注销。 */
   register(def: ToolDefinition): () => void {
-    if (this.registry.has(def.name)) {
-      throw new Error(`tool "${def.name}" is already registered`)
-    }
+    this.assertFreeName(def.name)
     const { registry } = this
     return this.ctx.effect(() => {
       registry.set(def.name, def)
@@ -121,9 +140,28 @@ export class ToolRuntime extends Service {
     })
   }
 
-  /** 获取所有已注册工具 schema（供 LLM tools 字段 + system prompt 工具列表） */
+  /** 注册一个端点执行的工具；规则同 register。它不进执行管线 */
+  registerServer(def: ServerToolDefinition): () => void {
+    this.assertFreeName(def.name)
+    const { maxUses } = def.server
+    if (!Number.isSafeInteger(maxUses) || maxUses < 1) {
+      throw new Error(`server tool "${def.name}": maxUses must be a positive integer`)
+    }
+    const { servers } = this
+    return this.ctx.effect(() => {
+      servers.set(def.name, def)
+      return () => {
+        servers.delete(def.name)
+      }
+    })
+  }
+
+  /** 获取所有已注册工具 schema（供 LLM tools 字段与请求快照），含服务端工具 */
   schemas(): ToolSchema[] {
-    return [...this.registry.values()].map((d) => toToolSchema(d))
+    return [
+      ...[...this.registry.values()].map((d) => toToolSchema(d)),
+      ...[...this.servers.values()].map((d) => toServerToolSchema(d)),
+    ]
   }
 
   /** 获取所有已注册工具定义（含 category 等本地元数据，供 prompt 分组展示） */
@@ -147,20 +185,31 @@ export class ToolRuntime extends Service {
     signal: AbortSignal
     allowedTools?: string[]
     session?: Session
+    turnPage?: ToolRunContext['turnPage']
   }): Promise<ToolExecutionResult> {
     const exec: ToolRunContext = {
       signal: call.signal,
       callId: call.callId,
       name: call.name,
       session: call.session,
+      turnPage: call.turnPage,
       arguments: deepFreeze(structuredClone(call.arguments)),
     }
     const def = this.registry.get(call.name)
+    const disallowed = Boolean(call.allowedTools && !call.allowedTools.includes(call.name))
     const result = exec.signal.aborted
       ? abortedBeforeDispatch()
-      : !def || (call.allowedTools && !call.allowedTools.includes(call.name))
+      : disallowed
         ? toolError(`unknown tool "${call.name}"`, 'UNKNOWN_TOOL')
-        : await this.dispatch(def, exec)
+        : this.servers.has(call.name)
+          ? // 端点去掉了服务端工具时，模型可能把它当普通工具调用
+            toolError(
+              `"${call.name}" runs on the model endpoint, which did not run it for this request; use another tool`,
+              'SERVER_TOOL',
+            )
+          : !def
+            ? toolError(`unknown tool "${call.name}"`, 'UNKNOWN_TOOL')
+            : await this.dispatch(def, exec)
 
     // cordis waterfall 语义：末参是内置 next 回调；无监听器时 next() 即返回默认值。
     const output = this.ctx.waterfall('tools/post-execute', exec, () => result)
@@ -194,6 +243,7 @@ export class ToolRuntime extends Service {
         return { value, images }
       }
       const { value, images } = await abortable(work, signal)
+      const recalled = def.output?.recalled?.(value)
       const rendered = def.output
         ? def.output.render(exec.arguments, value)
         : typeof value === 'string'
@@ -207,6 +257,7 @@ export class ToolRuntime extends Service {
         content: truncated ? truncate(rendered, Math.max(0, limit - 160)) : rendered,
         maxResultChars: limit,
         ...(images?.length ? { images } : {}),
+        ...(recalled?.length ? { recalled } : {}),
         ...(truncated ? { fullContent: rendered } : {}),
       }
     } catch (error) {

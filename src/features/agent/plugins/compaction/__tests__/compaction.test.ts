@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { saveContextWindow, LlmCode, type ChatMessage, type StreamChunk } from '../../llm'
+import { saveModelPreferences, LlmCode, type ChatMessage, type StreamChunk } from '../../llm'
 import { setAgentDataset } from '../../../bridge/datasetBinding'
 import {
   createLockedAgent,
@@ -23,7 +23,7 @@ const open: LockedAgent[] = []
 async function setup(script: ScriptStep[], window = 64_000) {
   const h = await createLockedAgent(script)
   open.push(h)
-  saveContextWindow(endpoint, 'm', window)
+  saveModelPreferences(endpoint, 'm', { contextWindow: window })
   return h
 }
 async function turn(h: LockedAgent, value: string, images?: string[]) {
@@ -133,6 +133,19 @@ describe('summary request', () => {
     expect(JSON.stringify(h.calls[2]!.messages)).toContain('q'.repeat(100))
   })
 
+  it('stops before sending the conversation when summary parameters are rejected', async () => {
+    const h = await setup([
+      text('e'.repeat(75_000)),
+      fail(LlmCode.INVALID_REQUEST, 'thinking.type unsupported'),
+      text('unexpected'),
+    ])
+    await turn(h, 'q'.repeat(60_000))
+    await turn(h, 'next question')
+    expect(h.calls).toHaveLength(2)
+    expect(h.agent.snapshot().error).toContain('thinking.type unsupported')
+    expect(replacements(await eventsOf(h))).toEqual([])
+  })
+
   it('rejects a summary that is no shorter than what it replaces', async () => {
     const h = await setup(
       [text('e'.repeat(9_000)), text('s'.repeat(40_000)), text('second')],
@@ -174,6 +187,33 @@ describe('what gets compacted', () => {
     const summary = h.calls.find((call) => isInstruction(call.messages[call.messages.length - 1]!))!
     expect(JSON.stringify(summary.messages)).toContain('qqq')
     expect(JSON.stringify(summary.messages)).not.toContain('rrr')
+  })
+})
+
+describe('images under pressure', () => {
+  const png =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAEBgIApD5fRAAAAABJRU5ErkJggg=='
+
+  it('offloads images from earlier turns even when nothing new can be summarised', async () => {
+    const h = await setup([
+      text('e'.repeat(60_000)),
+      text('checkpoint'),
+      text('ok'),
+      text('third answer'),
+    ])
+    await turn(h, 'q'.repeat(3_000))
+    await turn(h, 'look at this', [png])
+    await turn(h, 'third question')
+    expect(h.agent.snapshot().error).toBeNull()
+    const images = h.calls.map((call) =>
+      call.messages.flatMap((m) => (m.role === 'assistant' ? [] : (m.images ?? []))),
+    )
+    expect(images).toEqual([[], [], [png], []])
+    const events = (await storedEvents(h)) as { type: string; reason?: string }[]
+    expect(events.filter((event) => event.type === 'image/offload')).toEqual([
+      expect.objectContaining({ reason: 'compaction' }),
+    ])
+    expect(JSON.stringify(h.calls[3]!.messages)).toContain('upload-1 (turn 2) · metadata only here')
   })
 })
 

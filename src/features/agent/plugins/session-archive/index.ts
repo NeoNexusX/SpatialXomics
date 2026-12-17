@@ -41,7 +41,8 @@ function assertComplete(session: Session, artifacts: Map<string, Blob>): void {
           ? event.message.attachments
           : undefined
     for (const ref of refs ?? [])
-      if (!artifacts.has(ref.id)) throw new Error(`Missing attachment ${ref.id}`)
+      for (const id of [ref.id, ref.cleanId])
+        if (id !== undefined && !artifacts.has(id)) throw new Error(`Missing attachment ${id}`)
   }
 }
 
