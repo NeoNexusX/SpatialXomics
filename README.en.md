@@ -29,7 +29,7 @@ This repository contains the frontend application (Vue 3 + TypeScript + Vite) an
 | Visualization | ECharts, Canvas, vue3-calendar-heatmap |
 | MSI / Zarr | Custom chunked Zarr v3 reader, zstddec, `@zip.js/zip.js`, hash-wasm, ml-kmeans |
 | Network and storage | Axios, ali-oss with temporary STS credentials for uploads, OPFS for assistant sessions |
-| SXO-Harness | @deepseek-ai/cordis, AI SDK (`@ai-sdk/anthropic`), comark, KaTeX, Shiki, Exa web search |
+| SXO-Harness | @deepseek-ai/cordis, Anthropic TypeScript SDK (`@anthropic-ai/sdk`), comark, KaTeX, Shiki, endpoint server-side search + Exa web search |
 | Testing | Vitest, Playwright |
 | Documentation | Bilingual VitePress site |
 
@@ -84,14 +84,13 @@ npm ci
 
 ### Environment
 
-`env/` is Vite's `envDir`; the repository already contains:
+`env/` is Vite's `envDir`. The test and production images come from the same build, so configuration lives in three places:
 
-| File | Contents |
+| Location | Contents |
 |---|---|
-| `env/.env` | Values shared by all environments: `VITE_API_BASE`, `VITE_OSS_ENDPOINT` |
-| `env/.env.development` | Dev proxy target `VITE_BACKEND_URL` |
-| `env/.env.production` | Production build/preview values; add `VITE_LLM_PROXY_URL`, `VITE_LLM_API_KEY`, `VITE_LLM_MODEL` for a deployment-wide default connection |
-| `env/config.prod.overrides.json` | Overrides merged into `config.json` for production (see [Deployment](#deployment)) |
+| `env/.env` | The only env file, shared by local dev, `vite preview` and the image build: `VITE_API_BASE`, plus `VITE_BACKEND_URL` and `VITE_REFDB_URL`, which only the local proxies use and deployments never read. A deployment-wide default connection (`VITE_LLM_PROXY_URL`, `VITE_LLM_API_KEY`, `VITE_LLM_MODEL`) also goes here and is shared by both servers |
+| `env/config.prod.overrides.json` | Browser-side differences between production and test (OSS preview domain, upload acceleration endpoint), merged into `config.json` before the production build (see [Deployment](#deployment)) |
+| `env` block of `.github/workflows/deploy-*.yml` | Container-side differences: the nginx forwarding targets `BACKEND_HOST`, `BACKEND_PORT`, `REFDB_URL` |
 
 Put machine-specific overrides in the ignored `env/.env.development.local`:
 
@@ -101,7 +100,7 @@ VITE_BACKEND_URL=http://localhost:8000
 
 When pointing at the test server's nginx, include `/api` (e.g. `https://sxo.neonexus.top/api`): the Vite proxy strips the browser's `/api` prefix and then prepends the target path. For a direct backend port, use the backend origin (e.g. `http://localhost:8000`).
 
-`VITE_BACKEND_URL` only affects the development proxy; in the production container nginx forwards `/api/` to the runtime `BACKEND_HOST:BACKEND_PORT`. Assistant traffic is also relayed in development: the deployment default endpoint goes through `/llm-proxy`, while user-supplied endpoints go through `/llm-relay` with the target origin in the `x-llm-target` header, which keeps local proxy interference away from SSE streams.
+`VITE_BACKEND_URL` and `VITE_REFDB_URL` only affect the local dev / preview proxies and never reach the bundle; in the deployed container nginx forwards `/api/` to the runtime `BACKEND_HOST:BACKEND_PORT` and `/sxo-refdb/` to `REFDB_URL`. Assistant traffic is also relayed in development: the deployment default endpoint goes through `/llm-proxy`, while user-supplied endpoints go through `/llm-relay` with the target origin in the `x-llm-target` header, which keeps local proxy interference away from SSE streams.
 
 Every `VITE_*` variable is compiled into the browser bundle: only put a restricted relay sub-key in `VITE_LLM_API_KEY`, and only a publishable Exa sub-key in `VITE_EXA_API_KEY`. Never place an official master key in either.
 
@@ -146,12 +145,12 @@ The assistant runs in the browser and answers analysis questions about the datas
 - The assistant currently supports **Anthropic Messages** endpoints (`/v1/messages`) only; OpenAI Chat Completions and other protocols cannot be used directly.
 - A user-supplied address and key are kept in local `localStorage` and never pass through the platform backend. User credentials and the deployment default are never mixed.
 - The deployment default requires both `VITE_LLM_PROXY_URL` and `VITE_LLM_API_KEY`; the model comes from `VITE_LLM_MODEL` or the user's choice.
-- "Fetch available models" lists the endpoint's models and sends each a small image to probe multimodal support; only models that pass can be saved. The context limit defaults to 256,000 tokens and is saved per endpoint and model.
+- "Fetch available models" lists the endpoint's models and sends each a small image to probe multimodal support; only models that pass can be saved. The context limit defaults to 1,048,576 tokens and is saved per endpoint and model.
 - Session instructions accept `.md` / `.txt` files (such as `AGENTS.md`, up to 64 KiB) and are stored with the conversation and included in the system prompt.
 
 ### Tool Catalog
 
-Tools are registered by Cordis plugins: 11 domains, 39 tools. Page tools page through rank windows (default rank 1–10, page cap 25); the model continues with the returned cursor.
+Tools are registered by Cordis plugins: 12 domains, 40 tools. Page tools page through rank windows (default rank 1–10, page cap 25); the model continues with the returned cursor.
 
 | Domain plugin | Tools | Purpose |
 |---|---|---|
@@ -160,8 +159,9 @@ Tools are registered by Cordis plugins: 11 domains, 39 tools. Page tools page th
 | `tool-knowledge` | `pubchem_compound_lookup`, `pubchem_formula_search`, `chebi_lookup`, `sxo_hmdb_lookup` | Chemical identity checks; HMDB reads SXO RefDB snapshot XML |
 | `tool-kegg` | `kegg_find`, `kegg_compound`, `kegg_pathway`, `kegg_pathway_annotations`, `kegg_mass_search` | Live KEGG REST queries, no local index; pathway annotation scan covers every loaded annotation row |
 | `tool-sxo-kegg` | `sxo_kegg_search`, `sxo_kegg_compound`, `sxo_kegg_pathway`, `sxo_kegg_reaction`, `sxo_kegg_tree`, `sxo_kegg_link`, `sxo_kegg_mass_search`, `sxo_kegg_pathway_reverse_search` | SXO RefDB KEGG JSON snapshot; per-entry details, bounded BRITE tree and graded pathway scans |
-| `tool-literature` | `pubmed_search`, `europepmc_search` | Literature search |
-| `tool-web-search` | `web_search` | Exa web search (anonymous allowance or `VITE_EXA_API_KEY`) |
+| `tool-literature` | `pubmed_search`, `europepmc_search`, `europepmc_fulltext` | Literature search and open-access full text |
+| `tool-web-search` | `web_search` | Server-side search run by the model endpoint (`web_search_20250305`, up to 20 per turn); result blocks are stored and replayed verbatim |
+| `tool-exa-search` | `exa_web_search` | Exa web search, an independent index (anonymous allowance or `VITE_EXA_API_KEY`) |
 | `tool-backend-api` | `list_files`, `list_my_files`, `get_file_metadata`, `list_my_processes`, `get_user_quota` | Files, jobs, and quota queries |
 | `tool-archive` | `read_archived_result` | Read back a truncated archived result by offset |
 | `tool-skill` | `skill` | Load a bundled skill's instructions on demand |
@@ -172,7 +172,7 @@ External queries use same-origin relays; custom hosting must provide them too:
 | Path | Upstream | Limits |
 |---|---|---|
 | `/kegg-rest/` | `https://rest.kegg.jp/` | 3 requests/s shared across the site, `burst=10`, GET only |
-| `/sxo-refdb/` | HMDB XML, KEGG JSON and pathway PNGs at `https://sxo.neonexus.top/refdb/` | 5 requests/s, `burst=10`, GET only; dev target via `VITE_REFDB_URL` |
+| `/sxo-refdb/` | HMDB XML, KEGG JSON and pathway PNGs from Kawaru RefDB; on servers the deployment workflow's `REFDB_URL` sets it (test and production each use their own RefDB), locally `VITE_REFDB_URL` | 5 requests/s, `burst=10`, GET only |
 
 Each live official KEGG tool call makes at most one upstream request. `kegg_find` accepts multiple ANDed keywords in one `query`. Compound and pathway details accept 1–10 IDs per call. The agent submits additional IDs in separate calls. `kegg_pathway(membersOf=[...])` retrieves compound IDs for multiple pathways in one request. `kegg_mass_search` searches one observed m/z and one specified adduct per call. Prefer `sxo_kegg_*` by default; fall back to `kegg_*` only on a snapshot miss, unavailability, or when current official data is specifically required — do not query both sources for the same fact.
 
@@ -209,7 +209,7 @@ Skills are prompt-level workflows, not separate processes; the model reads a ski
 ## Deployment
 
 - `docker/Dockerfile` is a multi-stage build: `node:22-alpine` runs `npm ci`, `npm run build`, and `npm run docs:build`; `dist/` and `dist-docs/` are copied into an nginx image with the docs served under `/docs/`.
-- `docker/entrypoint.sh` substitutes the runtime `BACKEND_HOST` / `BACKEND_PORT` (default `host.docker.internal:8000`) with `envsubst`, validates the configuration, and starts nginx; without the brotli module it falls back to `gzip_static`.
+- `docker/entrypoint.sh` substitutes the runtime `BACKEND_HOST` / `BACKEND_PORT` (default `host.docker.internal:8000`) and `REFDB_URL` (required, no default) with `envsubst`, validates the configuration, and starts nginx; without the brotli module it falls back to `gzip_static`.
 - nginx handles static-asset caching and precompressed `.gz` / `.br` files, the `/api/` reverse proxy (10 GB request body, 300 s timeouts), the `/kegg-rest/` and `/sxo-refdb/` relays, the Vue Router history fallback, and a separate fallback for the `/docs/` site.
 - Production builds run `node scripts/apply-prod-config.mjs` first to merge production config overrides (`deploy-main.yml` already does this).
 - Branch flow: `test` runs checks and tests; pushes to `dev` build an image tagged with the commit SHA and deploy to the development server; pushes to `main` build and deploy production with the `latest` tag.

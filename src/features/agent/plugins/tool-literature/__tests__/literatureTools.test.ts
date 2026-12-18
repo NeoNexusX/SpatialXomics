@@ -1,231 +1,376 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { apply as applyLiterature, europepmcSearch, pubmedSearch } from '../index'
 import { Context } from '@deepseek-ai/cordis'
-import { ToolRuntime } from '../../tools'
+import { TOOL_RESULT_CHARS_EVIDENCE, ToolRuntime } from '../../tools'
 import { SystemPrompt } from '../../system-prompt'
+import {
+  apply as applyLiterature,
+  buildEuropePmcQuery,
+  europepmcFulltext,
+  europepmcSearch,
+  MAX_ABSTRACT_CHARS,
+  normalizePmcid,
+  parseJatsFulltext,
+  pubmedSearch,
+} from '../index'
+import { decodeHtmlEntities } from '../shared'
 
 afterEach(() => vi.unstubAllGlobals())
 
 function respond(body: unknown) {
-  const fetcher = vi.fn(async () => Response.json(body))
+  const fetcher = vi.fn(async (..._args: unknown[]) => Response.json(body))
   vi.stubGlobal('fetch', fetcher)
   return fetcher
 }
 
-describe('Europe PMC response contract', () => {
-  it('reads core results, abstracts, MED identifiers and full text from the public REST shape', async () => {
-    const fetcher = respond({
-      hitCount: 42,
+describe('tool-literature plugin contract', () => {
+  it('registers all three tools with flexible selection descriptions and expected limits', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    try {
+      applyLiterature(ctx)
+      const tool = (name: string) => ctx.tools.list().find((c) => c.name === name)!
+
+      const pm = tool('pubmed_search')
+      const ep = tool('europepmc_search')
+      const ft = tool('europepmc_fulltext')
+
+      expect(pm.timeoutMs).toBe(60000)
+      expect(ep.timeoutMs).toBe(60000)
+      expect(ft.timeoutMs).toBe(90000)
+      for (const t of [pm, ep, ft]) expect(t.maxResultChars).toBe(TOOL_RESULT_CHARS_EVIDENCE)
+
+      expect(pm.parameters.properties).toMatchObject({
+        sort: {},
+        fromYear: {},
+        toYear: {},
+        pubType: {},
+        excludeIds: {},
+      })
+      expect(ep.parameters.properties).toMatchObject({
+        sort: {},
+        fromYear: {},
+        toYear: {},
+        openAccessOnly: {},
+        source: {},
+        cursor: {},
+        excludeIds: {},
+      })
+      expect(ft.parameters.properties).toMatchObject({ pmcid: {}, section: {}, keywords: {} })
+
+      for (const desc of [pm.description, ep.description]) {
+        expect(desc).not.toContain('Search PubMed first')
+        expect(desc).not.toContain('Use only after pubmed_search has errored')
+        expect(desc).not.toContain('then stop')
+        expect(desc).toContain('Choose freely')
+      }
+      expect(ep.description).toContain('[tiab]')
+      expect(ep.description).toContain('not peer-reviewed')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+})
+
+describe('Europe PMC search', () => {
+  it('builds filtered, sorted, cursor-paginated requests safely', async () => {
+    expect(
+      buildEuropePmcQuery('taurine OR hypotaurine', {
+        fromYear: 2021,
+        toYear: 2025,
+        openAccessOnly: true,
+        source: 'peer_reviewed',
+      }),
+    ).toBe('(taurine OR hypotaurine) AND PUB_YEAR:[2021 TO 2025] AND OPEN_ACCESS:y AND NOT SRC:PPR')
+    expect(buildEuropePmcQuery('maldi', { fromYear: 2023, source: 'preprint' })).toBe(
+      '(maldi) AND PUB_YEAR:[2023 TO 9999] AND SRC:PPR',
+    )
+    expect(() => buildEuropePmcQuery('q', { fromYear: 2025, toYear: 2020 })).toThrow('fromYear')
+
+    const fetcher = respond({ hitCount: 0, resultList: { result: [] } })
+    await europepmcSearch('lipids', { sort: 'cited', cursor: 'AoII+1/2=', maxResults: 3 })
+    const url = String(fetcher.mock.calls[0]![0])
+    expect(url).toContain('resultType=core')
+    expect(url).toContain('sort=CITED%20desc')
+    expect(url).toContain('cursorMark=AoII%2B1%2F2%3D')
+  })
+
+  it('formats enriched fields, full abstracts up to 2000 chars, preprint notice, and OA status', async () => {
+    const longAbs = 'A'.repeat(1500)
+    const tooLong = 'B'.repeat(2100)
+    respond({
+      hitCount: 2,
+      nextCursorMark: 'NEXT',
       resultList: {
         result: [
           {
             id: '12345',
             source: 'MED',
             title: 'Imaging lipids.',
-            pubYear: '2024',
-            journalInfo: { journal: { title: 'Example journal' } },
-            abstractText: '<h4>Results</h4><p>A tissue-specific distribution was observed.</p>',
+            firstPublicationDate: '2024-03-15',
+            journalInfo: { journal: { title: 'Anal Chem' } },
+            authorList: {
+              author: [
+                { fullName: 'Smith J' },
+                { fullName: 'Doe A' },
+                { fullName: 'Lee C' },
+                { fullName: 'Ng D' },
+              ],
+            },
+            pubTypeList: { pubType: ['Journal Article', 'Research Support, N.I.H., Extramural'] },
+            citedByCount: 27,
+            keywordList: { keyword: ['MALDI', 'lipids'] },
+            abstractText: `<h4>Results</h4><p>${longAbs}</p>`,
             doi: '10.1234/example',
             pmcid: 'PMC1234',
             isOpenAccess: 'Y',
           },
-        ],
-      },
-    })
-    const signal = new AbortController().signal
-    const result = await europepmcSearch('lipids brain', 3, signal)
-    expect(result).toContain('total_hits: 42')
-    expect(result).toContain('PMID 12345 | PMCID PMC1234 | doi:10.1234/example')
-    expect(result).toContain(
-      'paper_ids: PMID:12345 | PMCID:PMC1234 | DOI:10.1234/example | Provider:MED:12345',
-    )
-    expect(result).toContain('abstract: Results A tissue-specific distribution was observed.')
-    expect(result).toContain('https://europepmc.org/articles/PMC1234')
-    expect(result).not.toContain('<p>')
-    expect(fetcher).toHaveBeenCalledWith(
-      expect.stringContaining('resultType=core'),
-      expect.objectContaining({ signal }),
-    )
-  })
-
-  it('does not assign a PubMed id to a preprint', async () => {
-    respond({
-      hitCount: 1,
-      resultList: { result: [{ id: 'PPR1', source: 'PPR', title: 'Preprint' }] },
-    })
-    expect(await europepmcSearch('q', 1)).not.toContain('PMID')
-  })
-
-  it('exposes excludeIds for complementary searches on both literature tools', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    try {
-      applyLiterature(ctx)
-      for (const name of ['europepmc_search', 'pubmed_search']) {
-        const tool = ctx.tools.list().find((candidate) => candidate.name === name)!
-        expect(tool.parameters.properties).toHaveProperty('excludeIds')
-      }
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
-
-  it('tells the model the fallback chain in order: pubmed, then europepmc, then web_search', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    try {
-      applyLiterature(ctx)
-      const tool = (name: string) => ctx.tools.list().find((candidate) => candidate.name === name)!
-      expect(tool('pubmed_search').description).toContain('Search PubMed first')
-      expect(tool('pubmed_search').description).not.toMatch(/TIER/)
-      expect(tool('pubmed_search').description).toContain(
-        'fall back to europepmc_search, then web_search',
-      )
-      expect(tool('europepmc_search').description).toContain(
-        'Use only after pubmed_search has errored',
-      )
-      expect(tool('europepmc_search').description).not.toMatch(/TIER/)
-      expect(tool('europepmc_search').description).not.toContain('fall back to pubmed_search')
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
-
-  it('filters first-pass records by normalized DOI, PMID and PMCID identifiers', async () => {
-    respond({
-      hitCount: 3,
-      resultList: {
-        result: [
-          { id: 'A1', source: 'MED', pmid: '111', doi: '10.1234/first', title: 'First paper' },
           {
-            id: 'PMC22',
-            source: 'PMC',
-            pmcid: 'PMC22',
-            doi: '10.1234/second',
-            title: 'Second paper',
+            id: 'PPR9',
+            source: 'PPR',
+            title: 'Fresh <i>preprint</i>',
+            pubYear: '2026',
+            bookOrReportDetails: { publisher: 'bioRxiv' },
+            pubTypeList: { pubType: ['Preprint'] },
+            abstractText: tooLong,
           },
-          { id: 'PPR3', source: 'PPR', title: 'New paper', abstractText: 'New abstract.' },
         ],
       },
     })
-    const out = await europepmcSearch('claim', 2, undefined, [
-      'https://doi.org/10.1234/FIRST',
-      'pmcid:pmc22',
-    ])
-    expect(out).not.toContain('First paper')
-    expect(out).not.toContain('Second paper')
-    expect(out).toContain('New paper')
-    expect(out).toContain('paper_ids: Provider:PPR:PPR3')
+
+    const out = await europepmcSearch('lipids', { maxResults: 2 })
+    expect(out).not.toContain('next_cursor:') // hitCount === returned on first page
+    expect(out).toContain('Anal Chem 2024-03-15 | PMID 12345 | PMCID PMC1234 | doi:10.1234/example')
+    expect(out).toContain('authors: Smith J, Doe A, Lee C, et al.')
+    expect(out).toContain('types: Journal Article')
+    expect(out).not.toContain('Research Support')
+    expect(out).toContain('cited_by: 27')
+    expect(out).toContain('keywords: MALDI, lipids')
+    expect(out).toContain('fulltext: available (OA PMCID PMC1234; use europepmc_fulltext)')
+    expect(out).toContain(longAbs)
+    expect(out).toContain('Fresh preprint [PREPRINT — NOT PEER-REVIEWED]')
+    expect(out).toContain('types: Preprint (not peer-reviewed)')
+    expect(out).toContain('fulltext: unavailable')
+    expect(out).toContain(`${'B'.repeat(MAX_ABSTRACT_CHARS)}…`)
+    expect(out).not.toContain('PMID PPR9')
   })
 
-  it('excludes a provider-only record when its emitted paper_ids token is passed back', async () => {
-    // 预印本没有 PMID/PMCID/DOI，唯一标识就是 provider id。工具输出
-    // `Provider:PPR:PPR3` 并要求模型原样回传，这条回路必须真的排得掉。
+  it('handles pagination cursor, excludeIds (including Provider tokens), and retries 503 once', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('busy', { status: 503 }))
+      .mockResolvedValueOnce(
+        Response.json({
+          hitCount: 50,
+          nextCursorMark: 'CUR2',
+          resultList: {
+            result: [
+              { id: 'PPR1', source: 'PPR', title: 'Seen' },
+              { id: 'PPR2', source: 'PPR', title: 'Kept' },
+            ],
+          },
+        }),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    const paged = await europepmcSearch('q', { maxResults: 2, retryDelayMs: 0 })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(paged).toContain('next_cursor: CUR2')
+
     respond({
-      hitCount: 2,
+      hitCount: 50,
+      nextCursorMark: 'CUR3',
       resultList: {
         result: [
-          { id: 'PPR3', source: 'PPR', title: 'Seen preprint', abstractText: 'Old abstract.' },
-          { id: 'PPR9', source: 'PPR', title: 'Fresh preprint', abstractText: 'New abstract.' },
+          { id: 'PPR1', source: 'PPR', title: 'Seen' },
+          { id: 'PPR2', source: 'PPR', title: 'Kept' },
+          { id: 'PPR3', source: 'PPR', title: 'Extra' },
         ],
       },
     })
-    const out = await europepmcSearch('claim', 2, undefined, ['Provider:PPR:PPR3'])
-    expect(out).not.toContain('Seen preprint')
-    expect(out).toContain('Fresh preprint')
-  })
-
-  it('reports no non-excluded results when all returned records were already seen', async () => {
-    respond({
-      hitCount: 1,
-      resultList: { result: [{ id: '1', source: 'MED', pmid: '123', title: 'Already found' }] },
+    const excluded = await europepmcSearch('q', {
+      maxResults: 1,
+      excludeIds: ['Provider:PPR:PPR1'],
     })
-    const out = await europepmcSearch('claim', 2, undefined, ['123'])
-    expect(out).toContain('No non-excluded Europe PMC results')
-  })
-
-  it('distinguishes an empty result from an invalid upstream response', async () => {
-    respond({ hitCount: 0, resultList: { result: [] } })
-    expect(await europepmcSearch('q', 3)).toContain('No Europe PMC results')
-    respond({ error: 'upstream error' })
-    await expect(europepmcSearch('q', 3)).rejects.toThrow('Invalid Europe PMC')
+    expect(excluded).not.toContain('Seen')
+    expect(excluded).toContain('Kept')
+    expect(excluded).not.toContain('next_cursor:') // overfetch truncated locally
   })
 })
 
-describe('PubMed', () => {
-  const efetchXml = `<?xml version="1.0"?>
-<PubmedArticleSet>
-  <PubmedArticle><MedlineCitation><PMID>111</PMID><Article><Abstract>
-    <AbstractText Label="BACKGROUND">Lipids vary by region.</AbstractText>
-    <AbstractText Label="RESULTS">Taurine concentrates in the medulla.</AbstractText>
-  </Abstract></Article></MedlineCitation></PubmedArticle>
-  <PubmedArticle><MedlineCitation><PMID>222</PMID><Article><Abstract>
-    <AbstractText>A broad MSI review.</AbstractText>
-  </Abstract></Article></MedlineCitation></PubmedArticle>
-</PubmedArticleSet>`
+describe('PubMed search', () => {
+  it('supports date sort, year range, pubType, enriched fields, and 2000-char abstracts', async () => {
+    const absText = 'Taurine signal '.repeat(80).trim()
+    const efetchXml = `<?xml version="1.0"?><PubmedArticleSet><PubmedArticle><MedlineCitation>
+      <PMID>111</PMID>
+      <Article><Abstract><AbstractText Label="RESULTS">${absText}</AbstractText></Abstract></Article>
+      <KeywordList><Keyword>MALDI-MSI</Keyword><Keyword>taurine</Keyword></KeywordList>
+    </MedlineCitation></PubmedArticle></PubmedArticleSet>`
 
-  const searchAndSummary = () =>
-    vi
+    const fetcher = vi
       .fn()
+      .mockResolvedValueOnce(Response.json({ esearchresult: { count: '12', idlist: ['111'] } }))
       .mockResolvedValueOnce(
-        Response.json({ esearchresult: { count: '1024', idlist: ['111', '222'] } }),
+        Response.json({
+          result: {
+            uids: ['111'],
+            '111': {
+              title: 'Lipid imaging.',
+              fulljournalname: 'Anal Chem',
+              pubdate: '2024 Mar',
+              authors: [{ name: 'A1' }, { name: 'A2' }, { name: 'A3' }, { name: 'A4' }],
+              pubtype: ['Review', 'Research Support, Non-U.S. Gov\'t'],
+              articleids: [
+                { idtype: 'doi', value: '10.1021/test' },
+                { idtype: 'pmc', value: 'PMC7777' },
+              ],
+            },
+          },
+        }),
       )
+      .mockResolvedValueOnce(new Response(efetchXml))
+    vi.stubGlobal('fetch', fetcher)
+
+    const out = await pubmedSearch('taurine OR lipid', {
+      maxResults: 2,
+      sort: 'date',
+      fromYear: 2022,
+      pubType: 'review',
+    })
+    const esearchUrl = String(fetcher.mock.calls[0]![0])
+    expect(esearchUrl).toContain('sort=pub_date')
+    expect(esearchUrl).toContain('datetype=pdat&mindate=2022/01/01&maxdate=3000/12/31')
+    expect(decodeURIComponent(esearchUrl)).toContain('(taurine OR lipid) AND "Review"[pt]')
+    expect(out).toContain('Anal Chem 2024 Mar | PMID 111 | PMCID PMC7777 | doi:10.1021/test')
+    expect(out).toContain('authors: A1, A2, A3, et al.')
+    expect(out).toContain('types: Review')
+    expect(out).toContain('keywords: MALDI-MSI, taurine')
+    expect(out).toContain('paper_ids: PMID:111 | PMCID:PMC7777 | DOI:10.1021/test')
+    expect(out).toContain(`abstract: RESULTS: ${absText}`)
+  })
+
+  it('degrades gracefully when efetch fails and short-circuits zero hits', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ esearchresult: { count: '1', idlist: ['111'] } }))
+      .mockResolvedValueOnce(
+        Response.json({ result: { uids: ['111'], '111': { title: 'Only title', pubdate: '2023' } } }),
+      )
+      .mockRejectedValueOnce(new Error('efetch down'))
+    vi.stubGlobal('fetch', fetcher)
+
+    const partial = await pubmedSearch('q', { maxResults: 1 })
+    expect(partial).toContain('PMID 111')
+    expect(partial).toContain('abstract fetch failed')
+
+    const emptyFetch = respond({ esearchresult: { idlist: [], count: '0' } })
+    expect(await pubmedSearch('nothing')).toContain('No PubMed results')
+    expect(emptyFetch).toHaveBeenCalledOnce()
+  })
+
+  it('excludes PubMed hits by DOI/PMCID and retries transient 429 on efetch', async () => {
+    const efetchXml = `<?xml version="1.0"?><PubmedArticleSet><PubmedArticle><MedlineCitation>
+      <PMID>222</PMID>
+      <Article><Abstract><AbstractText>Kept abstract.</AbstractText></Abstract></Article>
+    </MedlineCitation></PubmedArticle></PubmedArticleSet>`
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ esearchresult: { count: '2', idlist: ['111', '222'] } }))
       .mockResolvedValueOnce(
         Response.json({
           result: {
             uids: ['111', '222'],
             '111': {
-              title: 'Lipid imaging in brain.',
-              fulljournalname: 'J Mass Spectrom',
-              pubdate: '2020 Mar',
+              title: 'Already seen by DOI.',
+              pubdate: '2024',
+              articleids: [{ idtype: 'doi', value: '10.1021/seen' }],
             },
-            '222': { title: 'MSI review.', source: 'Anal Chem', pubdate: '2021 Jan 15' },
+            '222': {
+              title: 'Fresh hit.',
+              pubdate: '2025',
+              articleids: [{ idtype: 'doi', value: '10.1021/fresh' }],
+            },
           },
         }),
       )
-
-  it('searches, summarises, then fetches abstracts, taking the total from the search', async () => {
-    const fetcher = searchAndSummary().mockResolvedValueOnce(new Response(efetchXml))
+      .mockResolvedValueOnce(new Response('rate limited', { status: 429 }))
+      .mockResolvedValueOnce(new Response(efetchXml))
     vi.stubGlobal('fetch', fetcher)
-    const signal = new AbortController().signal
-    const out = await pubmedSearch('lipid imaging', 2, signal)
-    expect(fetcher).toHaveBeenCalledTimes(3)
-    expect(fetcher.mock.calls[0]![0]).toContain('term=lipid%20imaging')
-    expect(fetcher.mock.calls[2]![0]).toContain('efetch.fcgi')
-    expect(fetcher.mock.calls[2]![0]).toContain('id=111,222')
-    for (const call of fetcher.mock.calls) expect(call[1].signal).toBe(signal)
-    expect(out).toContain('total_hits: 1024')
-    expect(out).toContain('- Lipid imaging in brain')
-    expect(out).toContain('J Mass Spectrom 2020 | PMID 111 | https://pubmed.ncbi.nlm.nih.gov/111/')
-    expect(out).toContain('Anal Chem 2021 | PMID 222')
-    // 结构化摘要保留 Label；每条摘要跟在自己的条目下
-    expect(out).toContain(
-      'abstract: BACKGROUND: Lipids vary by region. RESULTS: Taurine concentrates in the medulla.',
-    )
-    expect(out).toContain('abstract: A broad MSI review.')
-  })
 
-  it('keeps the citation list when the abstract fetch fails', async () => {
-    const fetcher = searchAndSummary().mockRejectedValueOnce(new Error('efetch down'))
-    vi.stubGlobal('fetch', fetcher)
-    const out = await pubmedSearch('lipid imaging', 2)
-    expect(out).toContain('PMID 111')
+    const out = await pubmedSearch('lipids', {
+      maxResults: 1,
+      excludeIds: ['DOI:10.1021/seen'],
+      retryDelayMs: 0,
+    })
+    expect(fetcher).toHaveBeenCalledTimes(4)
+    expect(out).not.toContain('Already seen by DOI')
     expect(out).toContain('PMID 222')
-    expect(out).not.toContain('abstract:')
-  })
-
-  it('reports no hits without asking for a summary', async () => {
-    const fetcher = respond({ esearchresult: { idlist: [], count: '0' } })
-    expect(await pubmedSearch('nothing', 5)).toContain('No PubMed results')
-    expect(fetcher).toHaveBeenCalledOnce()
+    expect(out).toContain('Kept abstract.')
   })
 })
 
-it('rejects empty searches without making requests', async () => {
+describe('Europe PMC fulltext', () => {
+  const jatsXml = `<?xml version="1.0"?>
+  <article>
+    <front><article-meta>
+      <article-id pub-id-type="pmid">999</article-id>
+      <article-id pub-id-type="doi">10.1000/oa</article-id>
+      <title-group><article-title>MSI Methods Study.</article-title></title-group>
+      <pub-date><year>2025</year></pub-date>
+      <abstract><p>Abstract overview of MALDI.</p></abstract>
+    </article-meta></front>
+    <body>
+      <sec sec-type="methods"><title>Materials and Methods</title>
+        <p>Tissue sections were coated with DHB matrix.</p>
+        <p>Spectra were acquired in negative ion mode.</p>
+      </sec>
+      <sec><title>Results and Discussion</title>
+        <p>Taurine localized in renal cortex.</p>
+      </sec>
+    </body>
+    <back><ref-list><ref><p>Reference entry DHB should be skipped.</p></ref></ref-list></back>
+  </article>`
+
+  it('validates PMCID and reports clear 404 for non-OA papers', async () => {
+    expect(normalizePmcid('pmcid:pmc42')).toBe('PMC42')
+    expect(() => normalizePmcid('12345')).toThrow('Invalid PMCID')
+
+    const fetcher = vi.fn(async () => new Response('not found', { status: 404 }))
+    vi.stubGlobal('fetch', fetcher)
+    await expect(europepmcFulltext('PMC42', { retryDelayMs: 0 })).rejects.toThrow('not open access')
+    expect(fetcher).toHaveBeenCalledOnce() // 404 must not retry
+  })
+
+  it('extracts by section and keywords while skipping <back> references', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(jatsXml)))
+
+    const methods = await europepmcFulltext('PMC100', { section: 'methods', keywords: ['DHB'] })
+    expect(methods).toContain('## Materials and Methods')
+    expect(methods).toContain('DHB matrix')
+    expect(methods).not.toContain('negative ion mode')
+    expect(methods).not.toContain('Reference entry')
+
+    const merged = await europepmcFulltext('PMC100', { section: 'discussion' })
+    expect(merged).toContain('## Results and Discussion')
+    expect(merged).toContain('renal cortex')
+
+    const missing = await europepmcFulltext('PMC100', { section: 'conclusion' })
+    expect(missing).toContain('available_sections: Abstract | Materials and Methods | Results and Discussion')
+  })
+
+  it('preserves angle-bracket math expressions in XML titles and decodes entities without double-unescaping', () => {
+    const mathXml = `<?xml version="1.0"?><article><front><article-meta>
+      <title-group><article-title>Lipids with m/z &lt; 500 and &gt; 200.</article-title></title-group>
+      <abstract><p>Summary.</p></abstract>
+    </article-meta></front></article>`
+    expect(parseJatsFulltext(mathXml, 'PMC200')).toContain('title: Lipids with m/z < 500 and > 200')
+    expect(decodeHtmlEntities('&amp;lt; &#177; &#x2264;')).toBe('&lt; ± ≤')
+  })
+})
+
+it('rejects empty queries without issuing requests', async () => {
   const fetcher = respond({})
-  for (const search of [pubmedSearch, europepmcSearch])
-    await expect(search('  ', 3)).rejects.toThrow('nonempty')
+  await expect(pubmedSearch('  ')).rejects.toThrow('nonempty')
+  await expect(europepmcSearch('  ')).rejects.toThrow('nonempty')
   expect(fetcher).not.toHaveBeenCalled()
 })

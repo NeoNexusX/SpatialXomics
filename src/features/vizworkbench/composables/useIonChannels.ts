@@ -1,3 +1,4 @@
+import { zarrErrorMessage } from '@/features/vizworkbench/utils/zarrErrorMessage'
 import { computed, reactive, ref, shallowRef, watch, type Ref } from 'vue'
 import { t } from '@/i18n'
 import { useToast } from '@/shared/composables/useToast'
@@ -11,6 +12,7 @@ export interface IonChannel {
   colorIndex: number
   color: RGB
   mzIndex: number
+  tolerance: number
   mz: number
   matrix: Float32Array | null
   loading: boolean
@@ -39,13 +41,17 @@ export interface IonChannelDeps {
   currentMzIndex: Ref<number>
   /** Currently selected m/z value. */
   currentMz: Ref<number>
-  /** Current m/z tolerance, read live at add/retry time. */
+  /** Capture the integration window when adding a channel. Retries keep that window. */
   tolerance: Ref<number>
   isContinuous: Ref<boolean>
   ready: Ref<boolean>
   /** Loads one ion image by index. Injected for testing; wired to
    *  `loadIonMatrixByIndex` in the app. */
-  loadMatrix: (idx: number, tolerance: number) => Promise<Float32Array>
+  loadMatrix: (
+    idx: number,
+    tolerance: number,
+    options: { signal: AbortSignal },
+  ) => Promise<Float32Array>
 }
 
 /**
@@ -66,9 +72,6 @@ export function useIonChannels(deps: IonChannelDeps) {
   // mutated), so deep reactivity would only proxy every pixel read.
   const channels = shallowRef<IonChannel[]>([])
 
-  /** Bumped whenever the whole list is invalidated (reset), so in-flight
-   *  loads from before are discarded. */
-  let generation = 0
   let nextId = 1
 
   /** True when the overlay should actually be rendered. */
@@ -94,29 +97,28 @@ export function useIonChannels(deps: IonChannelDeps) {
     replace(channels.value.map((c) => (c.id === id ? { ...c, ...fields } : c)))
   }
 
-  /**
-   * Load a channel's matrix in the background and patch it in. Stale results
-   * are discarded when the whole list was reset (generation) or this channel
-   * was removed while the read was in flight.
-   */
+  // Removing a channel or resetting the page aborts its own read.
+  const requests = new Map<number, AbortController>()
   function loadInto(channelId: number, mzIndex: number, tolerance: number) {
-    const gen = generation
+    const controller = new AbortController()
+    requests.set(channelId, controller)
     deps
-      .loadMatrix(mzIndex, tolerance)
+      .loadMatrix(mzIndex, tolerance, { signal: controller.signal })
       .then((matrix) => {
-        if (gen !== generation) return
-        if (!channels.value.some((c) => c.id === channelId)) return
+        if (controller.signal.aborted) return
         patch(channelId, { matrix, loading: false, error: null })
       })
       .catch((e: unknown) => {
-        if (gen !== generation) return
-        if (!channels.value.some((c) => c.id === channelId)) return
+        if (controller.signal.aborted) return
         console.error('[useIonChannels] load failed:', e)
         patch(channelId, {
           matrix: null,
           loading: false,
-          error: t('vizworkbench.channels.loadFailed'),
+          error: zarrErrorMessage(e) ?? t('vizworkbench.channels.loadFailed'),
         })
+      })
+      .finally(() => {
+        if (requests.get(channelId) === controller) requests.delete(channelId)
       })
   }
 
@@ -135,6 +137,7 @@ export function useIonChannels(deps: IonChannelDeps) {
       colorIndex,
       color: ION_CHANNEL_COLORS[colorIndex]!,
       mzIndex,
+      tolerance: deps.tolerance.value,
       mz: deps.currentMz.value,
       matrix: null,
       loading: true,
@@ -143,12 +146,14 @@ export function useIonChannels(deps: IonChannelDeps) {
       opacity: 1,
     }
     replace([...list, channel])
-    loadInto(channel.id, mzIndex, deps.tolerance.value)
+    loadInto(channel.id, mzIndex, channel.tolerance)
 
     return { ok: true, channel }
   }
 
   function removeChannel(id: number) {
+    requests.get(id)?.abort()
+    requests.delete(id)
     replace(channels.value.filter((c) => c.id !== id))
   }
 
@@ -193,13 +198,14 @@ export function useIonChannels(deps: IonChannelDeps) {
   }
 
   function clearChannels() {
+    for (const controller of requests.values()) controller.abort()
+    requests.clear()
     replace([])
   }
 
   /** Drop every channel and leave the mode; in-flight loads are discarded. Called on unmount. */
   function reset() {
-    generation++
-    replace([])
+    clearChannels()
     enabled.value = false
     batchAddMode.value = false
   }
@@ -209,7 +215,7 @@ export function useIonChannels(deps: IonChannelDeps) {
     const channel = channels.value.find((c) => c.id === id)
     if (!channel || channel.loading) return
     patch(id, { loading: true, error: null })
-    loadInto(id, channel.mzIndex, deps.tolerance.value)
+    loadInto(id, channel.mzIndex, channel.tolerance)
   }
 
   /** Visible, fully-loaded channels in render order, for the canvas and the hover readout.

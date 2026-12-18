@@ -3,25 +3,28 @@
  *
  * Compares two region GROUPS (each a non-empty set of KMeans clusters and/or
  * ROIs) by OR-combining the member masks into one raster per side, then
- * streaming through the entire intensity array once and accumulating per-ion
- * statistics (sum, sum-of-squares, non-zero count) for each side. From these
- * it derives mean intensity, detection rate, both ratios (mean and detection),
- * and a category (A-only / B-only / A-enriched / B-enriched / shared, where
- * "enriched" means a higher detection-rate ratio, threshold user-adjustable
- * and re-applied at display time). The
- * streaming/stats pipeline only ever sees two masks, so group semantics live
+ * reading only the spectra of the pixels inside them (ZarrStore.compareRegions)
+ * and accumulating per-bin statistics (intensity sum, number of pixels with
+ * signal) for each side. From these it derives mean intensity, detection rate,
+ * both ratios (mean and detection), and a category (A-only / B-only /
+ * A-enriched / B-enriched / shared, where "enriched" means a higher
+ * detection-rate ratio, threshold user-adjustable and re-applied at display
+ * time). The stats pipeline only ever sees two masks, so group semantics live
  * entirely in mask construction.
  *
- * Continuous mode (ion-major storage): every ion has one intensity value
- * per pixel, indexed by axes/coordinates order. Processed mode (pixel-major):
- * intensities are aggregated into fixed-width m/z bins via
- * streamIonStatsProcessed, so results are per bin rather than per ion.
+ * Both data modes go through the same pipeline. Continuous rows are dense, so
+ * a bin is a position on the shared m/z axis; processed points carry their own
+ * m/z and are aggregated into fixed-width m/z bins, so results are per bin
+ * rather than per ion.
  *
- * Region inputs use row-major binary rasters before conversion to spectra order.
+ * Region inputs are row-major binary rasters; each pixel is matched by its own
+ * coordinates, so regions may be scattered and storage order does not matter.
+ * When the estimated download is large, the scan waits for the user to confirm.
  * Results are dropped once a region they were computed from disappears (a
  * deleted ROI, a re-run KMeans).
  */
 
+import { zarrErrorMessage } from '@/features/vizworkbench/utils/zarrErrorMessage'
 import { ref, computed, reactive, shallowRef, watch, onScopeDispose, type Ref } from 'vue'
 import {
   getSharedZarrContext,
@@ -34,6 +37,12 @@ import {
   type RGB,
 } from '@/features/vizworkbench/utils/regionPalette'
 import type { DataMode } from '@/services/zarr/types/zarr'
+import {
+  RegionScanDeclinedError,
+  RegionStatsUnavailableError,
+  type ScanEstimate,
+} from '@/services/zarr/zarrStore'
+import { isAbortError } from '@/services/zarr/zarrReader'
 import { t } from '@/i18n'
 
 // ---------- types ----------
@@ -83,6 +92,9 @@ function categorize(
 /** m/z bin width (Da) for processed-mode region comparison. */
 const PROCESSED_BIN_WIDTH = 0.01
 
+/** Estimated downloads above this size wait for the user to confirm. */
+const CONFIRM_DOWNLOAD_BYTES = 2 * 1024 ** 3
+
 // ---------- composable ----------
 
 export function useRegionComparison(deps: {
@@ -123,11 +135,40 @@ export function useRegionComparison(deps: {
 
   /** 每次比较一个代次，取消或开始新比较都会让进行中的那次作废 */
   let currentRun = 0
+  /** 进行中那次比较的请求，取消时一并中止（排队中的请求直接移除） */
+  let controller: AbortController | null = null
+
+  /** 本次比较预计下载的字节数（扫描前算出，显示在进度旁） */
+  const downloadBytes = ref<number | null>(null)
+  /** 预计下载量超过阈值、正在等用户确认时的估算 */
+  const pendingDownload = shallowRef<ScanEstimate | null>(null)
+  let answerPending: ((proceed: boolean) => void) | null = null
+
+  function askToDownload(estimate: ScanEstimate): Promise<boolean> {
+    pendingDownload.value = estimate
+    return new Promise((resolve) => {
+      answerPending = (proceed) => {
+        answerPending = null
+        pendingDownload.value = null
+        resolve(proceed)
+      }
+    })
+  }
+
+  /** 用户确认继续下载 */
+  function confirmDownload() {
+    answerPending?.(true)
+  }
+
+  function stopRun() {
+    currentRun++
+    controller?.abort()
+    controller = null
+    answerPending?.(false)
+  }
 
   // 组件卸载时取消进行中的比较，避免后台扫描继续吃 CPU/网络
-  onScopeDispose(() => {
-    currentRun++
-  })
+  onScopeDispose(stopRun)
   /** Ids of the regions behind the current results. */
   let lastRegionIds: string[] = []
 
@@ -282,10 +323,14 @@ export function useRegionComparison(deps: {
       return
     }
 
-    const run = ++currentRun
+    stopRun()
+    const run = currentRun
     const cancelled = () => run !== currentRun
+    const ctrl = new AbortController()
+    controller = ctrl
     comparing.value = true
     progress.value = 0
+    downloadBytes.value = null
     error.value = null
     results.value = []
 
@@ -298,102 +343,69 @@ export function useRegionComparison(deps: {
       }
       lastRegionIds = [...regionAIds.value, ...regionBIds.value]
 
-      // Convert to 1D coordinates-order masks
-      const [maskA, maskB] = await Promise.all([
-        store.buildPixelMask(rasterA),
-        store.buildPixelMask(rasterB),
-      ])
+      // 两种模式同一条流程：只读区域内像素的谱。continuous 按共享 m/z 轴的位置分箱，
+      // processed 按固定宽度分箱
+      const data = await store.compareRegions([rasterA, rasterB], {
+        binWidth: PROCESSED_BIN_WIDTH,
+        signal: ctrl.signal,
+        onProgress: (done, total) => {
+          if (!cancelled()) progress.value = Math.round((done / total) * 100)
+        },
+        confirm: (estimate) => {
+          if (cancelled()) return false
+          downloadBytes.value = estimate.bytes
+          return estimate.bytes <= CONFIRM_DOWNLOAD_BYTES || askToDownload(estimate)
+        },
+      })
       if (cancelled()) return
 
-      if (maskA.pixelCount === 0 || maskB.pixelCount === 0) {
+      const [pixelCountA = 0, pixelCountB = 0] = data.pixelCount
+      if (pixelCountA === 0 || pixelCountB === 0) {
         error.value = t('vizworkbench.compare.emptyRegion')
         return
       }
+      const binCount = data.mz.length
+      if (binCount === 0) {
+        error.value = t('vizworkbench.compare.noBins')
+        return
+      }
 
-      const isProcessed = deps.dataMode.value === 'processed'
-
-      let comparisons: IonComparison[]
-
-      if (isProcessed) {
-        // ---- Processed mode: m/z binning ----
-        const { bins, binCount } = await store.streamIonStatsProcessed(
-          [maskA.mask, maskB.mask],
-          PROCESSED_BIN_WIDTH,
-          (done, total) => {
-            progress.value = Math.round((done / total) * 100)
-          },
-          cancelled,
-        )
-        if (cancelled()) return
-        if (binCount === 0) {
-          error.value = t('vizworkbench.compare.noBins')
-          return
-        }
-
+      let noiseFloor: number
+      if (deps.dataMode.value === 'processed') {
         // Noise floor: percentile of non-zero bin means across both regions
         const allMeans: number[] = []
         for (let b = 0; b < binCount; b++) {
-          const mA = maskA.pixelCount > 0 ? bins[b]!.sum[0]! / maskA.pixelCount : 0
-          const mB = maskB.pixelCount > 0 ? bins[b]!.sum[1]! / maskB.pixelCount : 0
+          const mA = data.sum[0]![b]! / pixelCountA
+          const mB = data.sum[1]![b]! / pixelCountB
           const mx = Math.max(mA, mB)
           if (mx > 0 && Number.isFinite(mx)) allMeans.push(mx)
         }
-        const noiseFloor = percentile(allMeans, noiseFloorPercentile.value)
-
-        comparisons = buildComparisons(
-          binCount,
-          (i) => bins[i]!.mz,
-          Float64Array.from(bins, (b) => b.sum[0]!),
-          Int32Array.from(bins, (b) => b.count[0]!),
-          Float64Array.from(bins, (b) => b.sum[1]!),
-          Int32Array.from(bins, (b) => b.count[1]!),
-          maskA.pixelCount,
-          maskB.pixelCount,
-          noiseFloor,
-        )
+        noiseFloor = percentile(allMeans, noiseFloorPercentile.value)
       } else {
-        // ---- Continuous mode: shared m/z axis ----
-        // 按 spectra 组只取选中区域内像素的谱，工作量与区域大小成正比。
-        const stats = await store.streamRegionStatsBySpectra(
-          [maskA.mask, maskB.mask],
-          (done, total) => {
-            progress.value = Math.round((done / total) * 100)
-          },
-          cancelled,
-        )
-        if (cancelled()) return
-        if (!stats) {
-          error.value = t('vizworkbench.compare.needsPixelMajor')
-          return
-        }
-
-        const mzAxis = ctx.mzAxis
-        if (!mzAxis) {
-          error.value = t('vizworkbench.compare.noMzAxis')
-          return
-        }
-
-        const noiseFloor = computeNoiseFloor()
-
-        comparisons = buildComparisons(
-          mzAxis.length,
-          (i) => mzAxis[i]!,
-          stats[0]!.sum,
-          stats[0]!.count,
-          stats[1]!.sum,
-          stats[1]!.count,
-          maskA.pixelCount,
-          maskB.pixelCount,
-          noiseFloor,
-        )
+        noiseFloor = computeNoiseFloor()
       }
 
-      results.value = comparisons
+      results.value = buildComparisons(
+        binCount,
+        (i) => data.mz[i]!,
+        data.sum[0]!,
+        data.count[0]!,
+        data.sum[1]!,
+        data.count[1]!,
+        pixelCountA,
+        pixelCountB,
+        noiseFloor,
+      )
     } catch (e) {
-      if (cancelled()) return
+      if (cancelled() || e instanceof RegionScanDeclinedError || isAbortError(e)) return
+      if (e instanceof RegionStatsUnavailableError) {
+        error.value = t('vizworkbench.compare.needsPixelMajor')
+        return
+      }
       console.error('[useRegionComparison] compare failed:', e)
-      error.value = t('vizworkbench.compare.failed')
+      error.value = zarrErrorMessage(e) ?? t('vizworkbench.compare.failed')
     } finally {
+      if (controller === ctrl) controller = null
       if (!cancelled()) comparing.value = false
     }
   }
@@ -401,12 +413,13 @@ export function useRegionComparison(deps: {
   // ---------- cleanup ----------
 
   function cancel() {
-    currentRun++
+    stopRun()
     comparing.value = false
   }
 
   function reset() {
-    currentRun++
+    stopRun()
+    downloadBytes.value = null
     results.value = []
     error.value = null
     progress.value = 0
@@ -433,9 +446,12 @@ export function useRegionComparison(deps: {
     canCompare,
     colorA,
     colorB,
+    downloadBytes,
+    pendingDownload,
     // Actions
     compare,
     cancel,
+    confirmDownload,
   })
 }
 

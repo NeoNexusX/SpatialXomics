@@ -6,7 +6,7 @@ import {
 } from '../tools'
 export { refdbUrl, refdbXml } from './refdb'
 import { adductShiftTable } from '@/shared/chem/adducts'
-import { getAnnotationRows } from '../../bridge/analysisContext'
+import { getAnnotationRows, type TurnPage } from '../../bridge/analysisContext'
 import type { AnnotationRow } from '../../bridge/analysisTypes'
 import {
   mapBounded, normalizeEntryId, SxoKeggClient, sourceLink,
@@ -190,10 +190,10 @@ function matchAnnotation(row: AnnotationRow, index: MemberIndex) {
 }
 
 /** One bounded continuation; never pretend a page's counts cover an unscanned pathway. */
-export async function sxoKeggPathwayAnnotations(pathwayId: string, signal: AbortSignal, memberOffset = 0): Promise<string> {
+export async function sxoKeggPathwayAnnotations(pathwayId: string, signal: AbortSignal, memberOffset = 0, turn?: TurnPage): Promise<string> {
   const map = normalizeEntryId(pathwayId, 'pathways')
   if (!Number.isInteger(memberOffset) || memberOffset < 0) throw new Error('memberOffset must be a non-negative integer')
-  const rows = getAnnotationRows()
+  const rows = getAnnotationRows(turn)
   if (!rows?.length) throw new Error('Annotation data is unavailable; load annotations before scanning a pathway')
   const client = new SxoKeggClient(signal)
   const pathway = await client.entry<SxoPathway>('pathways', map)
@@ -332,6 +332,6 @@ export function apply(ctx: Context) {
     name: 'sxo_kegg_pathway_reverse_search', category: 'biology', timeoutMs: 180_000, maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
     description: 'DEFAULT PATHWAY REVERSE SEARCH: given one SXO RefDB reference pathway, reverse-search EVERY loaded MassVision annotation row for members. This is not just pathway detail/membership lookup. Fetches its compounds and individual compound details (up to 100 members per call), then grades evidence per KEGG id: id > exact name > formula. Formula-only hits are isomer candidates. No DBLINKS/HMDB cross-references exist in this snapshot, so no HMDB-id matching is claimed. Continue with nextMemberOffset; until scanComplete=true, all counts are lower bounds. A completed zero-match result is a result, not a reason to repeat with live KEGG. Descriptive co-membership, not enrichment, activity or biological absence.',
     parameters: { pathwayId: { type: 'string', required: true, description: 'Reference map id, e.g. map00010 or path:map00010.' }, memberOffset: { type: 'integer', description: 'Sorted member start (default 0); continue with nextMemberOffset.' } },
-    execute: (args, exec) => sxoKeggPathwayAnnotations(args.pathwayId, exec.signal, args.memberOffset ?? 0),
+    execute: (args, exec) => sxoKeggPathwayAnnotations(args.pathwayId, exec.signal, args.memberOffset ?? 0, exec.turnPage),
   }))
 }

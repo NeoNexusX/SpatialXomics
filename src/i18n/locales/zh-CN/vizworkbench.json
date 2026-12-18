@@ -17,7 +17,17 @@
     },
     "ionImage": {
       "title": "图像视图",
-      "computingTic": "正在计算 TIC 图像，请稍候…",
+      "appliedTolerance": "当前图像容差 ±{tolerance} Da",
+      "loadingTic": "正在加载 TIC 图像…",
+      "retry": "重试",
+      "timeout": "首图加载超时，请重试以继续加载。",
+      "progress": {
+        "coordinates": "正在加载空间坐标 {done} / {total}",
+        "tic": "正在加载 TIC 图像 {done} / {total}",
+        "axis": "正在加载 m/z 轴 {done} / {total}",
+        "intensity": "正在加载离子图 {done} / {total}",
+        "retry": "正在重试 {attempt} / {max}"
+      },
       "loadingResult": "正在加载结果…",
       "loading": "正在加载离子图，请稍候…",
       "noResult": "未选择结果",
@@ -29,6 +39,14 @@
       "rangeDisabled": "多离子叠加模式下不使用",
       "resetRange": "重置为自动范围",
       "noTic": "该数据集没有预计算的 TIC（stats/tic）"
+    },
+    "dataRequest": {
+      "timeout": "数据请求超时，请重试。",
+      "failed": "数据请求失败，请检查网络连接后重试。",
+      "incomplete": "数据下载中断，请重试。",
+      "forbidden": "数据访问被拒绝（HTTP 403）。",
+      "notFound": "找不到所需的数据文件（HTTP 404）。",
+      "http": "数据服务器返回 HTTP {status}。"
     },
     "spectrum": {
       "noData": "暂无谱图数据",
@@ -177,6 +195,9 @@
       "noAnnotationRun": "请先运行注释，再导出带注释的结果",
       "noAnnotatedEnriched": "这些差异结果中没有已注释到的离子",
       "scanning": "扫描中…",
+      "largeDownload": "本次比较预计要下载约 {size}，确定继续？",
+      "continueDownload": "继续",
+      "downloadSize": "约 {size}",
       "compare": "比较",
       "results": "比较结果",
       "ionCount": "{count} 个离子",

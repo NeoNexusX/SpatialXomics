@@ -86,7 +86,7 @@
                 ? normalizationError
                 : undefined
           "
-          :value="intensityScale"
+          :value="normalizationLoading ? 'tic' : intensityScale"
           @change="$emit('update:intensityScale', ($event.target as HTMLSelectElement).value)"
         >
           <option value="linear">{{ $t('vizworkbench.toolbar.linear') }}</option>
@@ -99,6 +99,12 @@
             {{ $t('vizworkbench.toolbar.ticNorm') }}
           </option>
         </select>
+        <span
+          v-if="normalizationError && !channelsMode"
+          role="status"
+          class="text-error kawaru-text-68 max-w-56"
+          >{{ normalizationError }}</span
+        >
       </div>
       <button
         class="btn btn-fluid btn-ghost kawaru-text-81"
@@ -145,7 +151,7 @@
 <script setup lang="ts">
 import { ref, watch, nextTick } from 'vue'
 import type { DataMode } from '@/services/zarr/types/zarr'
-import { ZARR_STORE } from '@/shared/config/defaults'
+import { clampMzTolerance, ZARR_STORE } from '@/shared/config/defaults'
 import SvgIcon from '@/shared/components/SvgIcon.vue'
 import { DEFAULT_ION_IMAGE_FORMAT, type IonImageFormat } from '../../utils/ionImageExport'
 
@@ -221,21 +227,12 @@ function onMzBlur() {
   if (!(raw > 0)) mzInput.value = props.selectedMz.toFixed(6)
 }
 
-/** 发起搜索：解析、最近峰命中与容差判定在父级完成（需要 m/z 轴与 tolerance）。
- *  emit 后父级会同步更新 selectedMz（loadForMzIndex 在首个 await 前赋值索引），
- *  nextTick 强制回显实际命中值——命中的就是当前峰时 selectedMz 不变、
- *  watch 不触发，输入框会停留在用户的查询文本（如搜 445.0497 命中
- *  445.0494）；命中其他峰时 watch 也会同步，两种情况都收敛到实际值。 */
+/** 搜索提交后先恢复已加载图像的中心值；命中其他峰时由上面的 watch 回显新图。 */
 function onSearchMz() {
   emit('search-mz', mzInput.value)
   void nextTick(() => {
     mzInput.value = props.selectedMz.toFixed(6)
   })
-}
-
-/** 容差钳位到 [min, max] 的公共逻辑 */
-function clampTolerance(raw: number) {
-  return Math.min(ZARR_STORE.maxMzTolerance, Math.max(ZARR_STORE.minMzTolerance, raw))
 }
 
 /**
@@ -247,14 +244,14 @@ function clampTolerance(raw: number) {
 function onToleranceInput(e: Event) {
   const raw = Number((e.target as HTMLInputElement).value)
   if (!(raw > 0)) return
-  emit('update:mzTolerance', clampTolerance(raw))
+  emit('update:mzTolerance', clampMzTolerance(raw))
 }
 
 /** 失焦时校验：清空/非法输入回退到默认容差（0.0001），合法值则钳位后同步显示 */
 function onToleranceBlur(e: Event) {
   const el = e.target as HTMLInputElement
   const raw = Number(el.value)
-  const v = raw > 0 ? clampTolerance(raw) : ZARR_STORE.defaultMzTolerance
+  const v = raw > 0 ? clampMzTolerance(raw) : ZARR_STORE.defaultMzTolerance
   el.value = String(v)
   emit('update:mzTolerance', v)
 }

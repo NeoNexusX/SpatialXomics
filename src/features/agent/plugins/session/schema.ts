@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { EFFORTS } from '../llm'
 import type { SessionEvent } from './types'
 
 const count = z.number().int().nonnegative()
@@ -18,9 +19,22 @@ const usage = z.object({
   cacheReadTokens: count.optional(),
   cacheWriteTokens: count.optional(),
   reasoningTokens: count.optional(),
+  webSearchRequests: count.optional(),
+})
+const webSource = z.object({
+  url: z.string(),
+  title: z.string(),
+  snippet: z.string().optional(),
+  siteName: z.string().optional(),
+  publishedAt: z.string().optional(),
+})
+const citation = z.object({
+  url: z.string(),
+  title: z.string().optional(),
+  citedText: z.string().optional(),
 })
 const part = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('text'), text: z.string() }),
+  z.object({ type: z.literal('text'), text: z.string(), citations: z.array(citation).optional() }),
   z.object({ type: z.literal('reasoning'), text: z.string() }),
   z.object({
     type: z.literal('tool-call'),
@@ -28,14 +42,30 @@ const part = z.discriminatedUnion('type', [
     name: z.string(),
     arguments: z.string(),
   }),
+  z.object({
+    type: z.literal('server-tool-call'),
+    id: z.string(),
+    name: z.string(),
+    input: z.string(),
+  }),
+  z.object({
+    type: z.literal('server-tool-result'),
+    callId: z.string(),
+    name: z.string(),
+    sources: z.array(webSource).optional(),
+    errorCode: z.string().optional(),
+  }),
 ])
 const attachment = z.object({
+  cleanId: z.string().optional(),
+  overview: z.boolean().optional(),
   id: z.string(),
   mime: z.string(),
   bytes: count,
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
   label: z.string().optional(),
+  view: z.unknown().optional(),
 })
 const user = z.object({
   role: z.literal('user'),
@@ -82,13 +112,22 @@ const request = z.object({
           properties: z.record(z.string(), z.record(z.string(), z.unknown())),
           required: z.array(z.string()).optional(),
         }),
+        server: z.object({ kind: z.literal('web-search'), maxUses: count.min(1) }).optional(),
       }),
     )
     .optional(),
   maxTokens: count.optional(),
   contextWindow: count,
   imageMode: z.enum(['image', 'placeholder']),
+  imageContext: z
+    .object({
+      images: z.array(z.object({ seq: count, index: count, handle: z.string() })),
+      tokens: count,
+      encodedBytes: count,
+    })
+    .optional(),
   purpose: z.enum(['conversation', 'compaction']),
+  effort: z.enum(EFFORTS).optional(),
   turnStart: count.optional(),
 })
 const schemas = [
@@ -167,6 +206,11 @@ const schemas = [
   }),
   z.object({ type: z.literal('surface/reset'), nodes }),
   z.object({
+    type: z.literal('image/offload'),
+    targets: z.array(z.object({ seq: count, index: count })).min(1),
+    reason: z.enum(['limit', 'compaction', 'error', 'missing']),
+  }),
+  z.object({
     type: z.literal('compaction/request'),
     compactionId: z.string(),
     inputId: z.string(),
@@ -179,6 +223,7 @@ const schemas = [
     summary: z.string(),
     route,
     maxTokens: count,
+    effort: z.enum(EFFORTS).optional(),
   }),
   z.object({
     type: z.literal('compaction/end'),

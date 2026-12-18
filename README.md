@@ -29,7 +29,7 @@ SpatialXomics 是一个面向质谱成像（MSI）的 Web 数据管理与分析�
 | 可视化 | ECharts、Canvas、vue3-calendar-heatmap |
 | MSI / Zarr | 自研 Zarr v3 分块读取器、zstddec、`@zip.js/zip.js`、hash-wasm、ml-kmeans |
 | 网络与存储 | Axios、ali-oss（上传用 STS 临时凭证）、OPFS（助手会话） |
-| SXO-Harness | @deepseek-ai/cordis、AI SDK（`@ai-sdk/anthropic`）、comark、KaTeX、Shiki、Exa 联网搜索 |
+| SXO-Harness | @deepseek-ai/cordis、Anthropic 官方 SDK（`@anthropic-ai/sdk`）、comark、KaTeX、Shiki、端点服务端搜索 + Exa 联网搜索 |
 | 测试 | Vitest、Playwright |
 | 文档 | VitePress（中英文） |
 
@@ -84,14 +84,13 @@ npm ci
 
 ### 环境配置
 
-`env/` 是 Vite 的 `envDir`，仓库已提供以下文件：
+`env/` 是 Vite 的 `envDir`。测试服和正式服的镜像用同一套构建，配置分三处：
 
-| 文件 | 内容 |
+| 位置 | 内容 |
 |---|---|
-| `env/.env` | 所有环境共享的公共值：`VITE_API_BASE`、`VITE_OSS_ENDPOINT` |
-| `env/.env.development` | 开发服务器代理目标 `VITE_BACKEND_URL` |
-| `env/.env.production` | 生产构建/预览使用的值；需要部署级默认连接时补 `VITE_LLM_PROXY_URL`、`VITE_LLM_API_KEY`、`VITE_LLM_MODEL` |
-| `env/config.prod.overrides.json` | 正式环境 `config.json` 的覆盖项（见[部署](#部署)） |
+| `env/.env` | 唯一的 env 文件，本地 dev、`vite preview` 和镜像构建共用：`VITE_API_BASE`，以及只给本地代理用、部署不读的 `VITE_BACKEND_URL`、`VITE_REFDB_URL`。部署级默认连接（`VITE_LLM_PROXY_URL`、`VITE_LLM_API_KEY`、`VITE_LLM_MODEL`）也写这里，两台服务器共用 |
+| `env/config.prod.overrides.json` | 正式服与测试服在浏览器侧的差异（OSS 预览图域名、上传加速域名），正式构建前合并进 `config.json`（见[部署](#部署)） |
+| `.github/workflows/deploy-*.yml` 的 `env` 块 | 容器侧的差异：nginx 转发目标 `BACKEND_HOST`、`BACKEND_PORT`、`REFDB_URL` |
 
 本机覆盖写入不会被提交的 `env/.env.development.local`：
 
@@ -101,7 +100,7 @@ VITE_BACKEND_URL=http://localhost:8000
 
 指向测试服 nginx 时地址要带上 `/api`（例如 `https://sxo.neonexus.top/api`）：Vite 代理会先去掉浏览器的 `/api` 前缀，再把 target 路径拼上去；直连后端端口时则填后端 origin（如 `http://localhost:8000`）。
 
-`VITE_BACKEND_URL` 只影响开发环境的 Vite 代理；生产容器由 nginx 把 `/api/` 转发到运行时传入的 `BACKEND_HOST:BACKEND_PORT`。开发环境的助手请求也经 Vite 转发：部署默认端点走 `/llm-proxy`，用户自填端点走 `/llm-relay`（目标 origin 放在 `x-llm-target` 头里），避免本机代理干扰 SSE 流。
+`VITE_BACKEND_URL`、`VITE_REFDB_URL` 只影响本地 dev / preview 的 Vite 代理，不会打进产物；部署后的容器由 nginx 把 `/api/` 转发到运行时传入的 `BACKEND_HOST:BACKEND_PORT`，把 `/sxo-refdb/` 转发到 `REFDB_URL`。开发环境的助手请求也经 Vite 转发：部署默认端点走 `/llm-proxy`，用户自填端点走 `/llm-relay`（目标 origin 放在 `x-llm-target` 头里），避免本机代理干扰 SSE 流。
 
 所有 `VITE_*` 变量都会编译进浏览器包：`VITE_LLM_API_KEY` 只能放中转站的受限子 key，`VITE_EXA_API_KEY` 也只能放可公开的 Exa 子 key，不要放官方主 key。
 
@@ -146,12 +145,12 @@ npm run dev:app   # 只启动 SPA
 - 助手目前只支持 **Anthropic Messages 协议**（`/v1/messages`）的端点，OpenAI Chat Completions 等其他协议不能直接使用。
 - 用户填写的地址与密钥只保存在本机 `localStorage`，不经过平台后端；用户这一组与部署默认一组不会混用。
 - 部署默认连接需要同时配置 `VITE_LLM_PROXY_URL` 与 `VITE_LLM_API_KEY`，模型名由 `VITE_LLM_MODEL` 或用户选择决定。
-- 「获取可用模型」会拉取端点模型列表并逐个发送一张小图做多模态探测，只有通过的模型才能保存；上下文上限默认 256,000 tokens，可按端点与模型保存。
+- 「获取可用模型」会拉取端点模型列表并逐个发送一张小图做多模态探测，只有通过的模型才能保存；上下文上限默认 1,048,576 tokens，可按端点与模型保存。
 - 会话指令可导入 `.md` / `.txt`（如 `AGENTS.md`，最大 64 KiB），随当前对话保存并进入系统提示词。
 
 ### 工具目录
 
-工具由 Cordis 插件注册，共 11 个领域、39 个工具；页面类工具支持排名窗口翻页（默认 1–10，页上限 25，模型按返回的游标续页）。
+工具由 Cordis 插件注册，共 12 个领域、40 个工具；页面类工具支持排名窗口翻页（默认 1–10，页上限 25，模型按返回的游标续页）。
 
 | 领域插件 | 工具 | 说明 |
 |---|---|---|
@@ -160,8 +159,9 @@ npm run dev:app   # 只启动 SPA
 | `tool-knowledge` | `pubchem_compound_lookup`、`pubchem_formula_search`、`chebi_lookup`、`sxo_hmdb_lookup` | 化学身份核验；HMDB 读取 SXO RefDB 快照 XML |
 | `tool-kegg` | `kegg_find`、`kegg_compound`、`kegg_pathway`、`kegg_pathway_annotations`、`kegg_mass_search` | 运行时查询 KEGG 官方 REST API，无本地索引；通路注释扫描覆盖全部已加载注释行 |
 | `tool-sxo-kegg` | `sxo_kegg_search`、`sxo_kegg_compound`、`sxo_kegg_pathway`、`sxo_kegg_reaction`、`sxo_kegg_tree`、`sxo_kegg_link`、`sxo_kegg_mass_search`、`sxo_kegg_pathway_reverse_search` | 查询 SXO RefDB 的 KEGG JSON 快照；详情逐条获取，BRITE 树分页/摘要展示，反查保留证据分级 |
-| `tool-literature` | `pubmed_search`、`europepmc_search` | 文献检索 |
-| `tool-web-search` | `web_search` | Exa 联网搜索（匿名额度或 `VITE_EXA_API_KEY`） |
+| `tool-literature` | `pubmed_search`、`europepmc_search`、`europepmc_fulltext` | 文献检索与开放获取全文读取 |
+| `tool-web-search` | `web_search` | 端点执行的服务端搜索（`web_search_20250305`，单回合最多 20 次），结果块原样存档回传 |
+| `tool-exa-search` | `exa_web_search` | Exa 联网搜索，独立索引（匿名额度或 `VITE_EXA_API_KEY`） |
 | `tool-backend-api` | `list_files`、`list_my_files`、`get_file_metadata`、`list_my_processes`、`get_user_quota` | 文件、任务与配额查询 |
 | `tool-archive` | `read_archived_result` | 按 offset 读回被截断的存档结果 |
 | `tool-skill` | `skill` | 按需加载内置技能正文 |
@@ -172,7 +172,7 @@ npm run dev:app   # 只启动 SPA
 | 路径 | 上游 | 限制 |
 |---|---|---|
 | `/kegg-rest/` | `https://rest.kegg.jp/` | 全站共享 3 次/秒，`burst=10`，仅 GET |
-| `/sxo-refdb/` | `https://sxo.neonexus.top/refdb/` 的 HMDB XML、KEGG JSON 与通路 PNG | 5 次/秒，`burst=10`，仅 GET；由 `VITE_REFDB_URL` 配置开发代理 |
+| `/sxo-refdb/` | Kawaru RefDB 的 HMDB XML、KEGG JSON 与通路 PNG；服务器上由部署 workflow 的 `REFDB_URL` 指定（测试服、正式服各用自己的 RefDB），本地由 `VITE_REFDB_URL` 指定 | 5 次/秒，`burst=10`，仅 GET |
 
 每次官方 KEGG 工具调用最多发一个上游请求。`kegg_find` 的一个 `query` 可以包含多个按 AND 匹配的关键词。化合物和通路详情每次接受 1–10 个 ID，更多 ID 由 Agent 分次提交。`kegg_pathway(membersOf=[...])` 一次取得多个通路的成员编号，`kegg_mass_search` 每次查询一个 m/z 和一个指定加合物。默认优先用 `sxo_kegg_*`；只在快照查无条目、接口不可用或确需官方最新数据时回退 `kegg_*`，不要对同一事实重复查两套来源。
 
@@ -209,7 +209,7 @@ HMDB 与 SXO KEGG 经 `/sxo-refdb/` 访问 Kawaru RefDB；HMDB 返回 XML，KEGG
 ## 部署
 
 - `docker/Dockerfile` 为多阶段构建：`node:22-alpine` 内 `npm ci`、`npm run build`、`npm run docs:build`，产物 `dist/` 与 `dist-docs/` 复制到 nginx 镜像，文档挂在 `/docs/`。
-- `docker/entrypoint.sh` 用 `envsubst` 把模板里的 `BACKEND_HOST` / `BACKEND_PORT` 替换为运行时值（默认 `host.docker.internal:8000`），校验配置后启动 nginx；缺少 brotli 模块时自动降级为 `gzip_static`。
+- `docker/entrypoint.sh` 用 `envsubst` 把模板里的 `BACKEND_HOST` / `BACKEND_PORT`（默认 `host.docker.internal:8000`）和 `REFDB_URL`（必填，没有默认值）替换为运行时值，校验配置后启动 nginx；缺少 brotli 模块时自动降级为 `gzip_static`。
 - nginx 同时负责：静态资源长缓存与预压缩产物（`.gz` / `.br`）、`/api/` 反向代理（10 GB 请求体、300 s 超时）、`/kegg-rest/` 与 `/sxo-refdb/` 中继、Vue Router history fallback，以及 `/docs/` 文档站独立 fallback。
 - 正式构建前执行 `node scripts/apply-prod-config.mjs` 合并正式配置覆盖（`deploy-main.yml` 已接入）。
 - 分支流程：`test` 分支跑检查与测试；推送到 `dev` 构建镜像（tag 为 commit SHA）并部署开发服务器；推送到 `main` 构建并部署正式环境（tag 为 `latest`）。

@@ -1,7 +1,7 @@
 /** Vue bridge. Durable state comes exclusively from the active session projection. */
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { AgentSnapshot } from '../plugins/agent'
+import type { AgentSnapshot, UploadImage } from '../plugins/agent'
 import { whenAgentReady } from '../bootstrap'
 import { buildPageState } from '../bridge/analysisContext'
 
@@ -95,7 +95,7 @@ export function useAgent() {
     )
   }
 
-  async function send(text: string, images?: string[]): Promise<boolean> {
+  async function send(text: string, images?: UploadImage[]): Promise<boolean> {
     refreshContext()
     const ctx = await whenAgentReady()
     return ctx.agent.send(text, images)

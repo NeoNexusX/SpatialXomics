@@ -27,6 +27,8 @@ export type ProbeStatus = 'pending' | 'testing' | VisionProbeResult
 export interface CatalogModel {
   id: string
   status: ProbeStatus
+  /** 本次测试的错误详情，不写入存储 */
+  error?: string
 }
 
 export interface CatalogSnapshot {
@@ -190,6 +192,7 @@ export class ModelCatalog extends Service {
   /** 清掉结果，从头测第一批 */
   retest(): void {
     for (const model of this.models) {
+      delete model.error
       if (model.status !== 'testing') model.status = 'pending'
     }
     this.allowed = PROBE_BATCH_SIZE
@@ -239,8 +242,12 @@ export class ModelCatalog extends Service {
     let result: VisionProbeResult = 'unavailable'
     try {
       result = await this.ctx.llm.probeVision({ ...endpoint, model: model.id }, signal)
-    } catch {
-      // 探测本身失败按没测出结论处理
+    } catch (error) {
+      if (!signal.aborted)
+        model.error = describeFailure(normalizeLlmFailure(error), {
+          baseUrl: endpoint.baseUrl,
+          model: model.id,
+        })
     }
     if (signal.aborted) return
     model.status = result
@@ -279,4 +286,3 @@ export class ModelCatalog extends Service {
     }
   }
 }
-

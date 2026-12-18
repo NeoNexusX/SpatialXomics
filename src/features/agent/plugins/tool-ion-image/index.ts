@@ -1,10 +1,19 @@
 import type { Context } from '@deepseek-ai/cordis'
-import { defineTool, TOOL_RESULT_CHARS_EVIDENCE } from '../tools'
-import { buildIonImageStats, getSelectedIon, getAnnotationRows } from '../../bridge/analysisContext'
-import { store, mzAxisRef, dataModeRef, ionDims, ticMatrix } from '@/services/zarr/zarrSharedState'
-import { findClosestMzIndex, loadIonMatrixByIndex } from '@/services/zarr/ionRead'
-import { ZARR_STORE } from '@/shared/config/defaults'
+import { datasetBinding } from '../../bridge/datasetBinding'
+import { defineTool, TOOL_RESULT_CHARS_EVIDENCE, type ToolRunContext } from '../tools'
 import {
+  type TurnPage,
+  getAcquiredMask,
+  buildIonImageStats,
+  getSelectedIon,
+  getAnnotationRows,
+} from '../../bridge/analysisContext'
+import { mzAxisRef, dataModeRef, ionDims, ticMatrix } from '@/services/zarr/zarrSharedState'
+import { findClosestMzIndex, readIonImage } from '@/services/zarr/ionRead'
+import { ZARR_STORE, clampMzTolerance } from '@/shared/config/defaults'
+import { acquiredBounds, type IonBounds } from '@/features/vizworkbench/utils/ionBounds'
+import {
+  displayRange,
   renderIonImages,
   renderOverlayImage,
   renderSpectrumPlot,
@@ -12,7 +21,7 @@ import {
   type RenderOptions,
 } from './render'
 
-export { renderIonImages, renderOverlayImage, renderSpectrumPlot }
+export { displayRange, renderIonImages, renderOverlayImage, renderSpectrumPlot }
 export type { RenderOptions }
 
 export const name = 'tool-ion-image'
@@ -27,14 +36,6 @@ export async function readIon(
   if (mz != null && (!Number.isFinite(mz) || mz <= 0)) throw new Error('m/z must be positive')
   if (tolerance != null && (!Number.isFinite(tolerance) || tolerance <= 0))
     throw new Error('tolerance must be positive')
-  const selected = getSelectedIon()
-  const tol = Math.min(
-    ZARR_STORE.maxMzTolerance,
-    Math.max(
-      ZARR_STORE.minMzTolerance,
-      tolerance ?? selected?.tolerance ?? ZARR_STORE.defaultMzTolerance,
-    ),
-  )
   if (dataModeRef.value === 'processed') {
     if (mz !== undefined)
       throw new Error('Ion extraction is unavailable for processed data. Only TIC is available.')
@@ -46,24 +47,22 @@ export async function readIon(
       throw new Error('TIC image is unavailable or has invalid dimensions')
     return { ...ionDims.value, matrix: ticMatrix.value, mz: 0, tolerance: 0, label: 'TIC' }
   }
+  const selected = mz == null || tolerance == null ? getSelectedIon() : null
+  const tol = clampMzTolerance(tolerance ?? selected?.tolerance ?? ZARR_STORE.defaultMzTolerance)
   const target = mz ?? selected?.mz
   if (target === undefined) throw new Error('Select an ion or supply mz')
   const axis = mzAxisRef.value
   const dims = ionDims.value
-  const requestStore = store
-  if (!axis || !dims || !requestStore) throw new Error('Ion-image dataset is unavailable')
+  if (!axis || !dims) throw new Error('Ion-image dataset is unavailable')
   const index = findClosestMzIndex(target)
   if (index < 0 || Math.abs(axis[index]! - target) > tol)
     throw new Error(`No m/z axis value within ${tol} Da of ${target}`)
-  const matrix = await loadIonMatrixByIndex(index, tol)
-  signal.throwIfAborted()
-  if (store !== requestStore) throw new Error('Zarr session changed')
-  const matched = axis[index]!
+  const { matrix, mz: matched, tolerance: applied } = await readIonImage(index, tol, { signal })
   return {
     ...dims,
     matrix,
     mz: matched,
-    tolerance: tol,
+    tolerance: applied,
     label: `m/z ${target} (axis ${matched}, window ${matched - tol}–${matched + tol} Da)`,
   }
 }
@@ -88,19 +87,21 @@ function renderOptions(targetCount: number): RenderOptions {
   }
 }
 
-function capturedTolerance(
-  tolerance: number | undefined,
-  session: { events?: readonly unknown[] } | undefined,
-): number | undefined {
-  const turn = [...(session?.events ?? [])]
-    .reverse()
-    .find((event) => (event as { type?: string }).type === 'turn/start') as
-    | { binding?: { page?: { selectedIon?: { tolerance?: number } } } }
-    | undefined
-  return (
-    tolerance ??
-    (dataModeRef.value === 'continuous' ? turn?.binding?.page?.selectedIon?.tolerance : undefined)
-  )
+/** Callers without a runtime snapshot can still have a persisted turn binding. */
+export function questionIon({ turnPage, session }: ToolRunContext) {
+  if (turnPage) return turnPage.target
+  const events = session?.events ?? []
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!
+    if (event.type === 'turn/start') return event.binding.page.selectedIon
+  }
+}
+
+function capturedTolerance(tolerance: number | undefined, exec: ToolRunContext) {
+  if (tolerance !== undefined) return tolerance
+  const captured = questionIon(exec)?.tolerance
+  if (exec.turnPage) return captured || ZARR_STORE.defaultMzTolerance
+  return dataModeRef.value === 'continuous' ? captured : undefined
 }
 
 /**
@@ -120,30 +121,116 @@ export function targetSummary(
     : `#${panel} ${ion.label}${rest}`
 }
 
+// Saved with the image so operate_ion_view can redraw it on the same grid and
+// display range, also after a reload. Never holds matrix data.
+export interface RasterView {
+  type: 'raster'
+  datasetId: string
+  cols: number
+  rows: number
+  bounds: IonBounds
+  colormap: string
+  scale: string
+  gamma: number
+  /** One entry, or every panel of a montage. m/z 0 is TIC. */
+  panels: { panel: number; mz: number; tolerance: number; range: [number, number] }[]
+}
+
+export function rasterView(
+  grid: { width: number; height: number },
+  bounds: IonBounds,
+  display: Pick<RenderOptions, 'colormap' | 'scale' | 'gamma'>,
+  panels: RasterView['panels'],
+): RasterView {
+  return {
+    type: 'raster',
+    datasetId: datasetBinding().id,
+    cols: grid.width,
+    rows: grid.height,
+    bounds,
+    colormap: display.colormap,
+    scale: display.scale,
+    gamma: display.gamma,
+    panels,
+  }
+}
+
+// At most two requested ions can be in flight. Keep results in input order
+// and reuse exact repeats only within this call and its integration window.
+export async function mapIonBatch<T>(
+  mzs: number[],
+  signal: AbortSignal,
+  read: (mz: number, signal: AbortSignal) => Promise<T>,
+): Promise<T[]> {
+  signal.throwIfAborted()
+  const unique = [...new Set(mzs)]
+  const results = new Map<number, T>()
+  const stop = new AbortController()
+  const combined = AbortSignal.any([signal, stop.signal])
+  let next = 0
+  async function worker() {
+    while (next < unique.length) {
+      combined.throwIfAborted()
+      const mz = unique[next++]!
+      results.set(mz, await read(mz, combined))
+      combined.throwIfAborted()
+    }
+  }
+  try {
+    await Promise.all(Array.from({ length: Math.min(2, unique.length) }, worker))
+    signal.throwIfAborted()
+    return mzs.map((mz) => results.get(mz)!)
+  } finally {
+    stop.abort()
+  }
+}
+
 async function renderIonTargets(
   targets: { mz: number; label?: string }[],
   tolerance: number | undefined,
   signal: AbortSignal,
+  turn?: TurnPage,
 ) {
   if (!targets.length || targets.length > 9) throw new Error('Provide 1–9 image targets')
-  const images: IonRaster[] = []
+  const images: (IonRaster & { mz: number; tolerance: number; panel: number })[] = []
   const summaries: string[] = []
   const failures: string[] = []
+  const loaded = await mapIonBatch(
+    targets.map((t) => t.mz),
+    signal,
+    async (mz, readSignal) => {
+      try {
+        const ion = await readIon(mz, tolerance, readSignal)
+        readSignal.throwIfAborted()
+        return { ion, stats: buildIonImageStats(ion) }
+      } catch (error) {
+        readSignal.throwIfAborted()
+        return { error: String(error) }
+      }
+    },
+  )
   for (const [index, target] of targets.entries()) {
-    try {
-      const ion = await readIon(target.mz, tolerance, signal)
-      const label = target.label ?? ion.label
-      images.push({ ...ion, label, panel: index + 1 })
-      summaries.push(targetSummary(index + 1, target.label, ion, buildIonImageStats(ion)))
-    } catch (error) {
-      signal.throwIfAborted()
-      failures.push(`Image #${index + 1} (${target.mz}) unavailable: ${String(error)}`)
+    const { ion, stats, error } = loaded[index]!
+    if (!ion) {
+      failures.push(`Image #${index + 1} (${target.mz}) unavailable: ${error}`)
+      continue
     }
+    images.push({ ...ion, label: target.label ?? ion.label, panel: index + 1 })
+    summaries.push(targetSummary(index + 1, target.label, ion, stats))
   }
-  signal.throwIfAborted()
   if (!images.length) throw new Error(failures.join('; '))
   // 排版按真正拿到的图数决定：5 个目标只成功 1 个时不该拼成一张「拼图」。
-  return { ...renderIonImages(images, renderOptions(images.length)), summaries, failures }
+  const options = renderOptions(images.length)
+  const first = images[0]!
+  const bounds = acquiredBounds(first.width, first.height, getAcquiredMask(turn))
+  const range = displayRange(images, options.display)
+  const rendered = renderIonImages(images, { ...options, bounds, range })
+  const panels = images.map(({ panel, mz, tolerance }) => ({ panel, mz, tolerance, range }))
+  rendered.images.forEach((image, i) => {
+    const shown = options.layout === 'separate' ? [panels[i]!] : panels
+    image.view = rasterView(first, bounds, options, shown)
+  })
+  return { ...rendered, summaries, failures }
 }
 
 const ionImageOutput = {
@@ -168,16 +255,17 @@ export function apply(ctx: Context) {
         "per-molecule review, pass one molecule's own ranks per call (its adduct rows together): each " +
         'returned image then shows that molecule alone and can be placed under its evidence. A montage ' +
         'mixing several molecules cannot be attributed to any one of them; use it only for cross-molecule ' +
-        'comparison. Each target returns ' +
+        'comparison. Use fig-N images as operate_ion_view sources for regional claims (a montage needs panel). Each target returns ' +
         'grid dimensions and quantitative statistics alongside its image. Unavailable targets are reported ' +
         'separately while successful images are retained; an unavailable m/z is not evidence that an isotope ' +
         'or molecule is absent. Requires continuous ion data and loaded annotations.',
-      timeoutMs: 60000,
+      timeoutMs: ZARR_STORE.ionToolTimeoutMs,
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       parameters: {
         ranks: {
           type: 'array',
           items: { type: 'integer' },
+          minItems: 1,
           required: true,
           description:
             "Annotation panel ranks; rows sharing an obsMz are grouped into one labeled target (1–9 grouped targets). For a per-molecule review pass one molecule's own ranks per call.",
@@ -185,7 +273,7 @@ export function apply(ctx: Context) {
         tolerance: toleranceParameter,
       },
       async execute(args, exec) {
-        const rows = getAnnotationRows()
+        const rows = getAnnotationRows(exec.turnPage)
         if (!rows?.length) throw new Error('Annotation data is unavailable')
         const selected = args.ranks.map((rank) => {
           const row = rows.find((row) => row.rank === rank)
@@ -201,8 +289,9 @@ export function apply(ctx: Context) {
         const targets = [...grouped].map(([mz, labels]) => ({ mz, label: labels.join(' | ') }))
         return renderIonTargets(
           targets,
-          capturedTolerance(args.tolerance, exec.session),
+          capturedTolerance(args.tolerance, exec),
           exec.signal,
+          exec.turnPage,
         )
       },
       output: ionImageOutput,
@@ -220,18 +309,18 @@ export function apply(ctx: Context) {
       description:
         'View spatial ion heatmaps for 1–9 explicit m/z values, including unannotated peaks. Display is fixed ' +
         'to p99 with a shared color range for comparison; up to 4 targets render as separate images, more as ' +
-        'a 2-column montage. Up to 4 targets give one image each; a larger batch is a single montage that ' +
-        'cannot be split per target. ' +
+        'a 2-column montage. Use fig-N images as operate_ion_view sources for regional claims (a montage needs panel). ' +
         'Each target returns grid dimensions and quantitative statistics alongside its image. ' +
         'Unavailable targets are reported separately while successful images are retained; an unavailable m/z ' +
         'is not evidence that an isotope or molecule is absent. Requires continuous ion data; processed data ' +
         'rejects explicit m/z values (use get_ion for TIC).',
-      timeoutMs: 60000,
+      timeoutMs: ZARR_STORE.ionToolTimeoutMs,
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       parameters: {
         mzs: {
           type: 'array',
           items: { type: 'number' },
+          minItems: 1,
           maxItems: 9,
           required: true,
           description:
@@ -243,8 +332,9 @@ export function apply(ctx: Context) {
         const targets = args.mzs.map((mz) => ({ mz }))
         return renderIonTargets(
           targets,
-          capturedTolerance(args.tolerance, exec.session),
+          capturedTolerance(args.tolerance, exec),
           exec.signal,
+          exec.turnPage,
         )
       },
       output: ionImageOutput,

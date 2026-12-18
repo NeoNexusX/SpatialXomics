@@ -1,3 +1,6 @@
+import { mkdirSync } from 'node:fs'
+import { release, tmpdir } from 'node:os'
+import { join } from 'node:path'
 import process from 'node:process'
 import { defineConfig, devices } from '@playwright/test'
 
@@ -24,6 +27,18 @@ const CHROMIUM_ONLY = /@chromium-only/
 /** WebKit 默认不跑；设 E2E_WEBKIT=1 才加入 webkit 和 offline-webkit 两个项目 */
 const WEBKIT_ENABLED = process.env.E2E_WEBKIT === '1'
 const serverPort = Number(process.env.E2E_PORT || (process.env.CI ? 4173 : 5173))
+
+// macOS 27 限制读取个人 Firefox 目录，Playwright 1.60 的无头 Firefox 会卡在启动阶段。
+// https://github.com/microsoft/playwright/issues/42768
+function firefoxOptions() {
+  if (process.platform !== 'darwin' || process.env.CFFIXED_USER_HOME) return {}
+  if (Number.parseInt(release(), 10) < 26) return {}
+  // 系统会限制删除此目录下的 Library 等文件夹。复用应用目录，每次启动的浏览器 profile 仍由 Playwright 隔离。
+  const home = join(tmpdir(), 'sxo-playwright-firefox')
+  mkdirSync(home, { recursive: true, mode: 0o700 })
+  return { launchOptions: { env: { ...process.env, CFFIXED_USER_HOME: home } } }
+}
+const firefox = firefoxOptions()
 
 export default defineConfig({
   testDir: './e2e',
@@ -91,6 +106,7 @@ export default defineConfig({
       retries: process.env.CI ? 1 : 0,
       use: {
         browserName,
+        ...(browserName === 'firefox' ? firefox : {}),
         headless: true,
         storageState: { cookies: [], origins: [] },
         trace: 'retain-on-failure' as const,
@@ -117,6 +133,7 @@ export default defineConfig({
       grepInvert: CHROMIUM_ONLY,
       use: {
         ...devices['Desktop Firefox'],
+        ...firefox,
         storageState: '.auth/user.json',
       },
       dependencies: ['setup'],

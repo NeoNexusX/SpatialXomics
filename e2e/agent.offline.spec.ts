@@ -1,5 +1,13 @@
-import type { Page } from '@playwright/test'
-import { test, expect, openAgent, fulfillSse, sseText, sseTool, PNG, type OfflineBackend } from './fixtures/offline.js'
+import type { Locator, Page } from '@playwright/test'
+import { test, expect, openAgent, fulfillSse, sseText, sseTool, sseWebSearch, PNG, type OfflineBackend } from './fixtures/offline.js'
+
+/** 会话恢复时输入框已可编辑，但此时按 Enter 不会发送。省略 text 时提交已有草稿。 */
+async function sendWithEnter(panel: Locator, text?: string) {
+  const input = panel.getByPlaceholder('Message SXO Harness Agent')
+  if (text !== undefined) await input.fill(text)
+  await expect(panel.getByRole('button', { name: 'Send', exact: true })).toBeEnabled()
+  await input.press('Enter')
+}
 
 /** 选一张图发出去，并确认它进了模型请求；结束时输入区已清空 */
 async function sendImage(page: Page, backend: OfflineBackend) {
@@ -17,10 +25,98 @@ async function sendImage(page: Page, backend: OfflineBackend) {
   await expect(panel.getByRole('button', { name: 'Remove image' })).toHaveCount(0)
 }
 
-// 连接面板用例（探测/过滤/持久化/清除）已删（2026-12-03）：探测过滤逻辑与
-// modelListing/modelCatalog 单测同契约，此处只是面板布线复测。
-
 test.describe('Agent browser journeys', () => {
+  test('applies the saved output limit and effort and restores automatic settings', async ({
+    page,
+    backend,
+  }) => {
+    await page.goto('/vizworkbench')
+    const panel = await openAgent(page)
+    const settings = panel.getByRole('button', { name: 'Connection', exact: true })
+    await settings.click()
+    await panel.getByRole('button', { name: 'Fetch models' }).click()
+    const save = panel.getByRole('button', { name: 'Save', exact: true })
+    await expect(save).toBeEnabled()
+    await expect(panel.getByText(/Default · 1M · 1,048,576/)).toBeVisible()
+    await panel.locator('#sxo-effort').selectOption('max')
+    await expect(panel.locator('#sxo-output option:checked')).toContainText('128K')
+    await panel.locator('#sxo-output').selectOption('custom')
+    await panel.locator('#sxo-output-custom').fill('393217')
+    await expect(save).toBeDisabled()
+    await panel.locator('#sxo-output-custom').fill('393216')
+    await save.click()
+    await sendWithEnter(panel, 'First question')
+    await expect(panel.getByText('E2E answer ready.', { exact: true })).toBeVisible()
+    expect(backend.requests[0]).toMatchObject({
+      max_tokens: 393216,
+      thinking: { type: 'adaptive', display: 'summarized' },
+      output_config: { effort: 'max' },
+    })
+    await settings.click()
+    await expect(panel.locator('#sxo-effort')).toHaveValue('max')
+    await panel.getByRole('button', { name: 'Restore defaults' }).click()
+    await save.click()
+    backend.reply = (route) =>
+      route.fulfill({
+        status: 422,
+        headers: { 'access-control-allow-origin': '*' },
+        json: {
+          error: { type: 'invalid_request_error', message: 'thinking.display is unsupported' },
+          request_id: 'req-chat',
+        },
+      })
+    await sendWithEnter(panel, 'Second question')
+    await expect(panel.getByText(/e2e-vision.*422.*thinking.display.*req-chat/)).toBeVisible()
+    expect(backend.requests).toHaveLength(2)
+    expect(backend.requests[1]).toMatchObject({
+      max_tokens: 65536,
+      thinking: { type: 'adaptive', display: 'summarized' },
+      output_config: { effort: 'high' },
+    })
+  })
+
+  test('shows a rejected vision probe and retests only when explicitly requested', async ({
+    page,
+    backend,
+  }) => {
+    const efforts: (string | undefined)[] = []
+    backend.probe = async (route, req) => {
+      if (req.model !== 'e2e-blind') return fulfillSse(route, sseText('green'))
+      efforts.push(req.output_config?.effort)
+      expect(req.thinking).toEqual({ type: 'adaptive', display: 'summarized' })
+      if (req.output_config?.effort === 'low') return fulfillSse(route, sseText('green'))
+      await route.fulfill({
+        status: 400,
+        headers: { 'access-control-allow-origin': '*' },
+        json: {
+          error: { type: 'invalid_request_error', message: 'output_config.effort is not supported' },
+          request_id: 'req-probe',
+        },
+      })
+    }
+    await page.goto('/vizworkbench')
+    const panel = await openAgent(page)
+    await panel.getByRole('button', { name: 'Connection', exact: true }).click()
+    await panel.getByPlaceholder('Enter a model ID').fill('e2e-blind')
+    await panel.getByRole('button', { name: 'Test', exact: true }).click()
+    await expect(
+      panel
+        .getByRole('alert')
+        .filter({ hasText: /e2e-blind.*400.*output_config.effort.*req-probe/ }),
+    ).toBeVisible()
+    expect(efforts).toEqual(['high'])
+    await panel.getByRole('button', { name: 'Edit settings' }).click()
+    await panel.getByRole('button', { name: 'Fetch models' }).click()
+    await expect(panel.getByRole('radiogroup').getByText('e2e-vision')).toBeVisible()
+    const active = await page.evaluate(() => JSON.parse(localStorage.getItem('assistant_connection')!).model)
+    expect(active).toBe('e2e-vision')
+    expect(efforts).toEqual(['high'])
+    await panel.locator('#sxo-effort').selectOption('low')
+    await panel.getByRole('button', { name: 'Save settings and retest' }).click()
+    await expect(panel.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
+    expect(efforts).toEqual(['high', 'low'])
+  })
+
   test('keeps drafts across settings and sends multiline input exactly once', async ({ page, backend }) => {
     await page.goto('/vizworkbench')
     const panel = await openAgent(page)
@@ -34,7 +130,7 @@ test.describe('Agent browser journeys', () => {
     await panel.getByRole('button', { name: 'Connection', exact: true }).click()
     await panel.getByRole('button', { name: 'Back', exact: true }).click()
     await expect(input).toHaveValue(draft)
-    await input.press('Enter')
+    await sendWithEnter(panel)
     await expect(panel.getByText('E2E answer ready.', { exact: true })).toBeVisible()
     await expect(input).toHaveValue('')
     expect(backend.requests).toHaveLength(1)
@@ -64,6 +160,36 @@ test.describe('Agent browser journeys', () => {
     expect(() => JSON.parse(text)).not.toThrow()
   })
 
+  test('shows a search the endpoint ran and sends its blocks back unchanged', async ({ page, backend }) => {
+    const source = { title: 'MALDI methods', url: 'https://example.org/methods' }
+    backend.reply = (route) => fulfillSse(route, backend.requests.length === 1
+      ? sseWebSearch('MALDI imaging methods', [source], 'Found the methods page.')
+      : sseText('Follow-up answer.'))
+    await page.goto('/vizworkbench')
+    const panel = await openAgent(page)
+    const composer = panel.getByPlaceholder('Message SXO Harness Agent')
+    await composer.fill('Find MALDI imaging methods')
+    await panel.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(panel.getByText('Found the methods page.', { exact: true })).toBeVisible()
+    expect(backend.requests[0]!.tools).toContainEqual({ type: 'web_search_20250305', name: 'web_search', max_uses: 20 })
+    expect(backend.requests[0]!.tools).toContainEqual(expect.objectContaining({ name: 'exa_web_search' }))
+    const step = panel.getByRole('button', { name: /web_search/ })
+    await expect(step).toContainText('"MALDI imaging methods" · 1 source')
+    await step.click()
+    await expect(panel.getByRole('link', { name: 'MALDI methods' })).toHaveAttribute('href', source.url)
+
+    await composer.fill('And the protocol?')
+    await panel.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(panel.getByText('Follow-up answer.', { exact: true })).toBeVisible()
+    const replayed = backend.requests[1]!.messages[1]!.content
+    expect(replayed.map((block) => block.type)).toEqual(['server_tool_use', 'web_search_tool_result', 'text'])
+    expect(replayed[0]).toMatchObject({ id: 'e2e-search', name: 'web_search', input: { query: 'MALDI imaging methods' } })
+    expect(replayed[1]).toMatchObject({
+      tool_use_id: 'e2e-search',
+      content: [{ type: 'web_search_result', ...source, encrypted_content: 'e2e-enc', page_age: null }],
+    })
+  })
+
   test('asks the user in place of the composer and returns the answers to the model', async ({ page, backend }) => {
     const questions = [
       {
@@ -77,10 +203,7 @@ test.describe('Agent browser journeys', () => {
     await page.goto('/vizworkbench')
     const panel = await openAgent(page)
     const input = panel.getByPlaceholder('Message SXO Harness Agent')
-    await input.fill('Annotate the selected ion')
-    // 面板出现时会话可能仍在恢复；Enter 不会像点击 Send 那样自动等到可发送。
-    await expect(panel.getByRole('button', { name: 'Send', exact: true })).toBeEnabled()
-    await input.press('Enter')
+    await sendWithEnter(panel, 'Annotate the selected ion')
 
     const adduct = panel.getByRole('group', { name: 'Which adduct should the annotation assume?' })
     await expect(adduct).toBeVisible()
@@ -214,4 +337,37 @@ test.describe('Agent storage fallback', () => {
     await expect(restored.getByText('Temporary conversation. Reloading clears it.')).toBeVisible()
     await expect(restored.getByText('Temporary question', { exact: true })).toHaveCount(0)
   })
+})
+
+test('shows weighted cache reads for a turn and the whole conversation', async ({ page, backend }) => {
+  await page.goto('/vizworkbench')
+  const panel = await openAgent(page)
+  let step = 0
+  backend.reply = (route) => {
+    step++
+    const sse = step === 1 ? sseTool('list_figures') : sseText('Answer ' + step)
+    return fulfillSse(route, sse.replace('"input_tokens":50', '"input_tokens":50,"cache_read_input_tokens":' + (step === 2 ? 100 : 0)))
+  }
+  await sendWithEnter(panel, 'Read the figure catalog')
+  await panel.getByRole('button', { name: 'View turn usage, cache hit rate 50%' }).click()
+  const popover = page.locator('[data-slot="popover-content"]')
+  await expect(popover).toContainText('Turn total')
+  await expect(popover).toContainText('50%')
+  await page.keyboard.press('Escape')
+  await sendWithEnter(panel, 'Follow up')
+  await expect(panel.getByRole('button', { name: 'View turn usage, cache hit rate 0%' })).toBeVisible()
+  await panel.getByRole('button', { name: /[\d,]+ \/ [\d,]+ tokens/ }).click()
+  await expect(popover).toContainText('Session total')
+  await expect(popover).toContainText('40%')
+  await expect(popover).toContainText('Requests 3')
+  expect(backend.requests[2]!.system).toEqual(backend.requests[0]!.system)
+  expect(backend.requests[2]!.tools).toEqual(backend.requests[0]!.tools)
+  expect(backend.requests[2]!.messages.slice(0, backend.requests[1]!.messages.length))
+    .toEqual(backend.requests[1]!.messages)
+  await page.goto('about:blank')
+  await page.goto('/vizworkbench')
+  const restored = await openAgent(page)
+  await restored.getByRole('button', { name: /[\d,]+ \/ [\d,]+ tokens/ }).click()
+  await expect(popover).toContainText('40%')
+  await expect(popover).toContainText('Requests 3')
 })

@@ -2,12 +2,14 @@
  * ctx.compaction 服务：什么时候压缩。怎么压缩见 region.ts。
  *
  * 占用超过阈值时在请求前压缩，端点确认超窗时压缩后重试，用户也可以手动触发。
- * 压缩失败不影响这一轮：历史保持原样，能不能放下由端点判断。
+ * 压缩同时卸载本轮之前的全部图片。请求参数被拒绝时报告原始错误。
+ * 其他压缩失败保留历史，能不能放下由端点判断。
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { AttemptContext } from '../agent'
-import { LlmCode } from '../llm'
+import { attachedImages } from '../attachments'
+import { describeFailure, LlmCode, LlmError } from '../llm'
 import type { Session } from '../session'
 import { headroomTokens, resolvePolicy } from './policy'
 import { compactRegion, selectRegion } from './region'
@@ -23,7 +25,7 @@ const COMPACTION_RETRIES = 1
 
 export type CompactionRequest = Pick<
   AttemptContext,
-  'session' | 'system' | 'tools' | 'connection' | 'contextWindow' | 'signal' | 'setPhase' | 'notify'
+  'session' | 'system' | 'tools' | 'call' | 'signal' | 'setPhase' | 'notify'
 >
 
 /** 一轮内的压缩状态 */
@@ -36,7 +38,7 @@ interface TurnState {
 }
 
 export class Compaction extends Service {
-  static inject = ['attachments', 'llm', 'tokenMeter']
+  static inject = ['tokenMeter']
 
   private states = new WeakMap<Session, TurnState>()
 
@@ -44,17 +46,16 @@ export class Compaction extends Service {
     super(ctx, 'compaction')
     ctx.on('agent/pre-request', async (attempt) => {
       const { thresholdTokens, retainTokens } = resolvePolicy(
-        attempt.contextWindow,
-        attempt.outputReserve,
+        attempt.call.contextWindow,
+        attempt.call.maxTokens,
       )
-      let compacted = false
       for (let round = 0; round <= COMPACTION_RETRIES; round++) {
         const pressure = this.ctx.tokenMeter.pressure(attempt.session)
         if (!pressure || pressure.inputTokens < thresholdTokens) break
         if (!(await this.compactFor(attempt, retainTokens, attempt.turnId))) break
-        compacted = true
+        // 卸载的图片还算在旧的请求快照里，重新拼一次再看占用
+        await attempt.recordRequest()
       }
-      if (compacted) await attempt.recordRequest()
     })
     // 排在最前面：超窗要先压缩，压缩不动才交给重试策略
     ctx.on(
@@ -85,12 +86,14 @@ export class Compaction extends Service {
     return state
   }
 
+  /** 压缩最早的一段，再卸载本轮之前的全部图片。两者有一个改变了历史就返回 true */
   private async compactFor(
     request: CompactionRequest,
     retainTokens: number,
     protectedTurn: string | undefined,
   ): Promise<boolean> {
-    const { session, system, tools, connection, contextWindow, signal } = request
+    const { session, system, tools, call, signal } = request
+    const { connection, contextWindow } = call
     const count = selectRegion({
       session,
       system,
@@ -99,33 +102,50 @@ export class Compaction extends Service {
       retainTokens,
       protectedTurn,
     })
-    if (count === 0) return false
+    let compacted = false
     const state = this.stateOf(session, protectedTurn)
     const region = JSON.stringify(session.nodes.slice(0, count))
-    if (state.failedRegion === region) return false
-    request.setPhase('compacting')
-    try {
-      await compactRegion({
-        session,
-        system,
-        tools,
-        count,
-        signal,
-        prepareSummary: () =>
-          this.ctx.llm.prepareCall(signal, {
-            connection,
-            maxTokens: headroomTokens(contextWindow),
-          }),
-        hydrate: (messages) => this.ctx.attachments.hydrate(session.storage, messages),
-      })
-      return true
-    } catch (error) {
-      if (signal.aborted || session.hasUnstoredBatch) throw error
-      state.failedRegion = region
-      request.notify()
-      return false
+    if (count > 0 && state.failedRegion !== region) {
+      request.setPhase('compacting')
+      try {
+        await compactRegion({
+          session,
+          system,
+          tools,
+          count,
+          signal,
+          call: call.again(headroomTokens(contextWindow)),
+        })
+        compacted = true
+      } catch (error) {
+        if (signal.aborted || session.hasUnstoredBatch) throw error
+        if (error instanceof LlmError && error.code === LlmCode.INVALID_REQUEST)
+          throw new Error(describeFailure(error.failure, connection))
+        state.failedRegion = region
+        request.notify()
+      }
     }
+    return (await offloadEarlierImages(session, protectedTurn)) || compacted
   }
+}
+
+/** 卸载本轮之前还附带着的图片。没有受保护的轮次（手动压缩）时卸载全部 */
+async function offloadEarlierImages(
+  session: Session,
+  protectedTurn: string | undefined,
+): Promise<boolean> {
+  const nodes = session.nodes
+  const cut =
+    protectedTurn === undefined
+      ? -1
+      : nodes.findIndex((seq) => {
+          const event = session.events[seq]!
+          return 'turnId' in event && event.turnId === protectedTurn
+        })
+  const targets = attachedImages(session, cut < 0 ? nodes : nodes.slice(0, cut))
+  if (!targets.length) return false
+  await session.commit([{ type: 'image/offload', targets, reason: 'compaction' }])
+  return true
 }
 
 export * from './policy'

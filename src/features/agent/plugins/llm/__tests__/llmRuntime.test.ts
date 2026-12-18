@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { ConnectionManager, endpointKey } from '../../connection'
 import { LlmRuntime } from '../runtime'
 import { ModelCatalog } from '../../model-catalog'
-import { MAX_OUTPUT_TOKENS } from '../modelLimits'
+import { DEFAULT_OUTPUT_TOKENS, saveModelPreferences } from '../modelLimits'
 import { LlmError } from '../error'
 import { STORAGE_KEYS } from '@/shared/config/storageKeys'
 import type {
@@ -64,6 +64,7 @@ function failureCode(chunks: StreamChunk[]): string | undefined {
 
 describe('ctx.llm', () => {
   beforeEach(() => {
+    localStorage.removeItem(STORAGE_KEYS.agentModelLimits)
     localStorage.setItem(
       STORAGE_KEYS.agentConnection,
       JSON.stringify({
@@ -297,14 +298,40 @@ describe('ctx.llm', () => {
     })
 
     describe('output limit', () => {
-      const limited = (defaultMaxTokens?: number) =>
+      const limited = (maxOutputTokens?: number) =>
         fakeAdapter({
           resolveModel: async () => ({
             endpoint: 'anthropic',
             id: 'm',
-            ...(defaultMaxTokens === undefined ? {} : { defaultMaxTokens }),
+            ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
           }),
         })
+
+      it('locks the chosen settings for retries, tool steps and summary requests', async () => {
+        const ctx = await setup(limited())
+        const connection = ctx.connection.current()!
+        saveModelPreferences(connection, 'm', { effort: 'max', maxTokens: 393_216 })
+        const initial = await ctx.llm.prepareCall(signal())
+        saveModelPreferences(connection, 'm', { effort: 'low', maxTokens: 32_768 })
+        expect(initial.again()).toMatchObject({
+          effort: 'max',
+          maxTokens: 393_216,
+          contextWindow: 1_048_576,
+        })
+        expect(initial.again(1024)).toMatchObject({ effort: 'max', maxTokens: 1024 })
+        expect(await ctx.llm.prepareCall(signal())).toMatchObject({
+          effort: 'low',
+          maxTokens: 32_768,
+        })
+      })
+
+      it('rejects a manual setting above the declared model ceiling before dispatch', async () => {
+        const ctx = await setup(limited(8192))
+        saveModelPreferences(ctx.connection.current()!, 'm', { maxTokens: 8193 })
+        await expect(ctx.llm.prepareCall(signal())).rejects.toMatchObject({
+          code: 'INVALID_REQUEST',
+        })
+      })
 
       it('uses the limit the model declares', async () => {
         const ctx = await setup(limited(8_192))
@@ -313,7 +340,7 @@ describe('ctx.llm', () => {
 
       it('falls back to the agent default for a model it knows nothing about', async () => {
         const ctx = await setup(limited())
-        expect((await ctx.llm.prepareCall(signal())).maxTokens).toBe(MAX_OUTPUT_TOKENS)
+        expect((await ctx.llm.prepareCall(signal())).maxTokens).toBe(DEFAULT_OUTPUT_TOKENS)
       })
 
       it('keeps a caller limit but never above what the model allows', async () => {
@@ -357,7 +384,7 @@ describe('ctx.llm', () => {
             id: 'm',
             inputModalities: modalities,
             context: { contextWindow: 1000 },
-            defaultMaxTokens: 100,
+            maxOutputTokens: 100,
           }),
         }),
       )
@@ -367,7 +394,7 @@ describe('ctx.llm', () => {
         id: 'm',
         inputModalities: ['text', 'image'],
         context: { contextWindow: 1000 },
-        defaultMaxTokens: 100,
+        maxOutputTokens: 100,
       })
       expect(info.inputModalities).not.toBe(modalities)
     })
@@ -391,8 +418,8 @@ describe('ctx.llm', () => {
       ['another model', { id: 'other' }, 'INVALID_MODEL_INFO'],
       ['a zero context window', { context: { contextWindow: 0 } }, 'INVALID_MODEL_CONTEXT'],
       ['a fractional context window', { context: { contextWindow: 1.5 } }, 'INVALID_MODEL_CONTEXT'],
-      ['a negative output limit', { defaultMaxTokens: -1 }, 'INVALID_MODEL_MAX_TOKENS'],
-      ['an infinite output limit', { defaultMaxTokens: Infinity }, 'INVALID_MODEL_MAX_TOKENS'],
+      ['a negative output limit', { maxOutputTokens: -1 }, 'INVALID_MODEL_MAX_TOKENS'],
+      ['an infinite output limit', { maxOutputTokens: Infinity }, 'INVALID_MODEL_MAX_TOKENS'],
       [
         'an unknown modality',
         { inputModalities: ['audio'] as unknown as LlmResolvedModelInfo['inputModalities'] },
@@ -455,6 +482,22 @@ describe('ctx.llm', () => {
       )
       expect((await ctx.llm.resolveModelInfo(CONNECTION)).inputModalities).toEqual(['text'])
       localStorage.removeItem(STORAGE_KEYS.agentModelCatalog)
+    })
+
+    it('rejects invalid efforts returned by an adapter', async () => {
+      const ctx = await setup(
+        fakeAdapter({
+          resolveModel: async () =>
+            ({
+              endpoint: 'anthropic',
+              id: 'm',
+              efforts: ['medium'],
+            }) as unknown as LlmResolvedModelInfo,
+        }),
+      )
+      await expect(ctx.llm.resolveModelInfo(CONNECTION)).rejects.toMatchObject({
+        code: 'INVALID_MODEL_INFO',
+      })
     })
   })
 

@@ -878,8 +878,12 @@ export function useAnnotation(opts: {
   )
 
   // ---- SXO-Harness -------------------------------------------------------------
-  function toAgentRow(ion: IonAnnotation): AnnotationRow {
-    const m = molecules.value.get(ion.moleculeId)
+  function toAgentRow(
+    ion: IonAnnotation,
+    library: Map<number, Molecule>,
+    index: Map<number, IonAnnotation>,
+  ): AnnotationRow {
+    const m = library.get(ion.moleculeId)
     return {
       id: ion.id,
       rank: ion.rank,
@@ -902,17 +906,30 @@ export function useAnnotation(opts: {
       spatialScore: ion.scores.spatial,
       totalScore: ion.scores.total,
       q: ion.q,
-      siblings: siblingIons(ion, molecules.value, ionById.value).map((s) => ({
+      siblings: siblingIons(ion, library, index).map((s) => ({
         adduct: adductLabel(s.adduct),
         obsMz: s.obsMz,
         rank: s.rank,
       })),
-      samePeak: samePeakIons(ion, ionById.value, molecules.value).map((s) => ({
-        name: moleculeName(molecules.value.get(s.moleculeId)),
+      samePeak: samePeakIons(ion, index, library).map((s) => ({
+        name: moleculeName(library.get(s.moleculeId)),
         adduct: adductLabel(s.adduct),
-        origin: moleculeOrigin(molecules.value.get(s.moleculeId)) ?? null,
+        origin: moleculeOrigin(library.get(s.moleculeId)) ?? null,
       })),
     }
+  }
+
+  // Scoring, reranking and new results replace these shallow refs. Hold their
+  // original values so a delayed tool call cannot mix two annotation runs.
+  function agentRows(list = ions.value, library = molecules.value, index = ionById.value) {
+    return list.map((ion) => toAgentRow(ion, library, index))
+  }
+
+  function captureRows() {
+    const list = ions.value
+    const library = molecules.value
+    const index = ionById.value
+    return () => agentRows(list, library, index)
   }
 
   registerContextProviders({
@@ -920,7 +937,8 @@ export function useAnnotation(opts: {
       runState.value !== 'idle' || ions.value.length > 0
         ? {
             count: ions.value.length,
-            rows: () => ions.value.map(toAgentRow),
+            rows: agentRows,
+            captureRows,
             weights: { ...scoreWeights.value },
             // get_annotation 的面板状态头：与表格筛选/排序解耦（分页读全量 ions）
             panel: () => ({
@@ -948,8 +966,6 @@ export function useAnnotation(opts: {
               dbInfo: db.value ? { label: db.value.label, count: db.value.count } : null,
               peakStats: peakStats.value,
             }),
-            // 全量行（rank 窗口分页的数据源，与 rows computed 的筛选无关）
-            panelRows: () => ions.value.map(toAgentRow),
             // 还没有行时不给签名：首次注释运行中 runState 已非 idle 但 ions 为空，
             // 记下空签名会在打分完成、行出现时变成「rank 变了」，把整轮后续的
             // get_annotation / by_ranks / 通路扫描全部误判为失效。

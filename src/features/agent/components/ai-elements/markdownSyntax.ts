@@ -9,7 +9,8 @@
  */
 
 import { defineAsyncComponent } from 'vue'
-import type { ComarkPlugin } from 'comark'
+import type { ComarkPlugin, Node } from 'comark'
+import { artifactHandle, type FigureReference } from './figureResolver'
 import breaks from 'comark/plugins/breaks'
 import html from 'comark/plugins/html'
 import math from 'comark/plugins/math'
@@ -22,6 +23,27 @@ import MarkdownImage from './MarkdownImage.vue'
 
 type MarkdownIt = Parameters<typeof tex>[0]
 
+// Only group entire image paragraphs. Code, links, lists, inline prose and
+// remote image URLs retain their ordinary Markdown behavior.
+function paragraphFigures(node: Node): FigureReference[] | undefined {
+  if (!Array.isArray(node) || node[0] !== 'p') return
+  const [, , ...children] = node
+  const refs: FigureReference[] = []
+  for (const child of children) {
+    if ((typeof child === 'string' && !child.trim()) || (Array.isArray(child) && child[0] === 'br'))
+      continue
+    if (!Array.isArray(child) || child[0] !== 'img') return
+    const { src, alt, title } = child[1]
+    if (typeof src !== 'string' || !artifactHandle(src)) return
+    refs.push({
+      src,
+      alt: typeof alt === 'string' ? alt : '',
+      title: typeof title === 'string' ? title : undefined,
+    })
+  }
+  return refs.length ? refs : undefined
+}
+
 export const MARKDOWN_PLUGINS: ComarkPlugin[] = [
   html(),
   taskList(),
@@ -30,6 +52,22 @@ export const MARKDOWN_PLUGINS: ComarkPlugin[] = [
   math(),
   {
     name: 'model-output',
+    post({ tree }) {
+      const grouped: Node[] = []
+      let figures: FigureReference[] | undefined
+      for (const node of tree.nodes) {
+        const refs = paragraphFigures(node)
+        if (!refs) {
+          figures = undefined
+          grouped.push(node)
+        } else if (figures) figures.push(...refs)
+        else {
+          figures = refs
+          grouped.push(['img', { src: refs[0]!.src, group: figures }])
+        }
+      }
+      tree.nodes = grouped
+    },
     markdownItPlugins: [
       // 「**结论：**后文」这种全角标点紧贴汉字的写法，默认规则认为 ** 不能闭合
       cjkFriendly,

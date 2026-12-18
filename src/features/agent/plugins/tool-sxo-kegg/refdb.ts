@@ -1,5 +1,5 @@
 /** Same-origin access to the SXO reference snapshot, never the live KEGG API. */
-export const REFDB_SOURCE = 'SXO RefDB (Kawaru reference snapshot; https://sxo.neonexus.top/refdb)'
+export const REFDB_SOURCE = 'SXO RefDB (Kawaru reference snapshot)'
 
 export function refdbUrl(path: string): string {
   return `${import.meta.env.BASE_URL}sxo-refdb/${path.replace(/^\/+/, '')}`

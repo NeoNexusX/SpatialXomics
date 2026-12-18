@@ -7,61 +7,32 @@ import type {
   AttemptContext,
   RequestRecovery,
   StoredToolResult,
+  ToolResultContext,
   TurnPlan,
 } from '../agent'
 import { newId } from '../session-persistence'
-import { figureHandle, sessionFigures } from '../session'
+import { attachedImages, discardAttachments, planOffload, projectImages } from '../attachments'
 import {
   BlockAssembler,
-  DEFAULT_CONTEXT_WINDOW,
   describeFailure,
-  getContextWindow,
   hasDeliverableContent,
-  MAX_OUTPUT_TOKENS,
+  LlmCode,
+  LlmError,
   normalizeLlmFailure,
   parseToolArguments,
 } from '../llm'
 import type { LiveAttempt } from '../session-transcript'
 import { t } from '@/i18n'
 
-/**
- * 把会话里工具附过的图整理成模型可直接复制的 Markdown 引用清单。
- *
- * 引用用短句柄 `fig-N`，不暴露存储 id：模型照抄 36 位 UUID 不可靠——实测 35 个引用
- * 全被截成了前 8 位，一个都渲染不出来。序号来自 session/figures 的同一份顺序，
- * 界面按它解析回去。
- *
- * 每一步的 system 都要重新拼：上一步刚取的图，这一步写报告时就要能用。
- */
-export function withFigureManifest(system: string, session: Session): string {
-  const figures = sessionFigures(session)
-  if (!figures.length) return system
-  // 句柄是会话内的全局序号；超过 80 张时只列最后 80 张，但句柄保持全局编号，
-  // 这样界面上早先写下的引用不会因为新图加入而错位。
-  const lines = figures.map((ref, index) => ({ ref, index })).slice(-80).map(
-    ({ ref, index }) => `- ![${(ref.label ?? 'Tool image').replace(/[\[\]]/g, '')}](session-artifact:${figureHandle(index)})`,
-  )
-  const header = `\n\n## Session figures
-Retrieved images are NOT visible to the user on their own. To show one in your answer, copy its reference below verbatim as a Markdown image, on its own line, with a caption; the app renders the reference into the image. Referring to a figure only in prose (e.g. "montage 1, panel 3") shows the reader nothing. Every image an evidence statement relies on must be embedded this way, and no image may be embedded any other way: never invent a reference, write an external image URL, or alter a handle.
-`
-  // 只截清单，绝不截 system：system 里含用户指令（可达 64 KiB）和排在后面的
-  // 数据集上下文 / 技能目录 / 工具清单，一刀切到 12000 字符会把它们整段丢掉。
-  // 而且必须按整行截断——切在句柄中间会把 fig-23 变成 fig-2，一个合法但指向
-  // 另一张图的句柄，正是最危险的错图。
-  const budget = 12_000 - header.length
-  const kept: string[] = []
-  let used = 0
-  // 从最新的图往回收：预算不够时先丢更早的引用，而不是丢掉刚取到的图。
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i]!
-    if (used + line.length + 1 > budget) break
-    kept.unshift(line)
-    used += line.length + 1
-  }
-  const dropped = lines.length - kept.length
-  const footer = dropped ? `\n[${dropped} earlier figure references omitted; their handles are still valid.]` : ''
-  return `${system}${header}${kept.join('\n')}${footer}`
-}
+/** 端点连续暂停服务端工具循环（pause_turn）的续接上限，防止无限续接 */
+const MAX_PAUSE_RESUMES = 10
+/** 换掉图片也解决不了的失败，直接报错 */
+const UNRECOVERABLE = new Set<string>([
+  LlmCode.AUTH,
+  LlmCode.INVALID_CREDENTIAL,
+  LlmCode.QUOTA,
+  LlmCode.RATE_LIMIT,
+])
 
 /**
  * 循环驱动器：一个任务负责一轮的全部过程，包括取消后的收尾。
@@ -123,8 +94,12 @@ export class LoopDriver implements AgentDriver {
     this.notify()
   }
 
-  private guard(binding: AnalysisBinding, toolName?: string): void {
-    this.ctx.bail('agent/guard', binding, toolName)
+  private guard(
+    binding: AnalysisBinding,
+    toolName?: string,
+    selection?: AnalysisBinding['selection'],
+  ): void {
+    this.ctx.bail('agent/guard', binding, toolName, selection)
   }
 
   /** 顺序要固定：工具列表是请求前缀的一部分，变了端点的提示词缓存就失效了 */
@@ -142,21 +117,10 @@ export class LoopDriver implements AgentDriver {
     let ended = false
     try {
       this.guard(plan.binding)
-      const current = plan.connection ?? this.ctx.connection.current()
-      if (!current) throw new Error(t('common.agent.noApiConfigured'))
-      const connection = Object.freeze({ ...current })
-      const resolved = await this.ctx.llm.prepareCall(signal, { connection })
-      const contextWindow = getContextWindow(
-        connection,
-        connection.model,
-        resolved.model.context?.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
-      )
+      const firstCall = await this.ctx.llm.prepareCall(signal, { connection: plan.connection })
+      const { connection } = firstCall
       const tools = this.toolSchemas()
-      const maxTokens = Math.min(MAX_OUTPUT_TOKENS, Math.floor(contextWindow / 4))
-      const firstCall =
-        maxTokens === resolved.maxTokens
-          ? resolved
-          : await this.ctx.llm.prepareCall(signal, { connection, maxTokens })
+      const allowedTools = tools.map((schema) => schema.name)
       signal.throwIfAborted()
       const baseSurface = plan.baseSurface ?? this.session.nodes
       const start: SessionEventInput[] = []
@@ -177,7 +141,10 @@ export class LoopDriver implements AgentDriver {
       opened = true
       acknowledge(true)
       let call = firstCall
-      // step 数不设上限：模型不再调工具时这一轮结束，失控时靠用户停止或超窗失败
+      let pauses = 0
+      // 之前的请求成功过，出错多半在本轮新加的图上。每轮只换一次
+      let imagesRecovered = false
+      // 模型不再调用工具时结束。用户可以随时停止。
       for (let step = 1; ; step++) {
         signal.throwIfAborted()
         this.guard(plan.binding)
@@ -185,61 +152,46 @@ export class LoopDriver implements AgentDriver {
         while (true) {
           signal.throwIfAborted()
           const attemptId = newId()
-          // 存档快照、pre-request 上下文和真正发出的请求必须用同一份 system：
-          // 图片清单只存在于这里，发给模型的不带它，模型就无从引用任何图。
-          let request = this.requestSnapshot(
-            withFigureManifest(plan.system, this.session),
-            tools,
-            call,
-            contextWindow,
-            turnId,
-          )
-          await this.session.commit([{ type: 'request/context', turnId, attemptId, request }])
+          const prepare = () => this.recordRequest(plan.system, tools, call, attemptId, turnId)
+          let prepared = await prepare()
           const attempt: AttemptContext = {
             session: this.session,
             turnId,
             step,
             attemptId,
-            system: request.system,
+            system: prepared.request.system,
             tools,
-            connection,
-            contextWindow,
-            outputReserve: call.maxTokens,
+            call,
             signal,
             setPhase: (phase) => this.status(phase),
             notify: () => this.notify(),
             recordRequest: async () => {
-              request = this.requestSnapshot(
-                withFigureManifest(plan.system, this.session),
-                tools,
-                call,
-                contextWindow,
-                turnId,
-              )
-              attempt.system = request.system
-              await this.session.commit([{ type: 'request/context', turnId, attemptId, request }])
+              prepared = await prepare()
+              attempt.system = prepared.request.system
             },
           }
           await this.ctx.serial('agent/pre-request', attempt)
-          const storedMessages = this.session.deriveMessages(request.nodes)
-          const messages = await this.ctx.attachments.hydrate(this.session.storage, storedMessages)
+          const { request } = prepared
+          const { messages, missing } = await this.ctx.attachments.hydrate(
+            this.session.storage,
+            prepared.messages,
+            prepared.slots,
+          )
           signal.throwIfAborted()
+          if (missing.length) {
+            // 读不到的图片按元信息发，不让这一轮和之后的请求都失败
+            await this.session.commit([
+              { type: 'image/offload', targets: missing, reason: 'missing' },
+            ])
+            continue
+          }
           await this.session.commit([{ type: 'attempt/start', turnId, step, attemptId, request }])
           this.live = { turnId, attemptId, parts: [] }
           this.status('generating')
           const assembler = new BlockAssembler()
           try {
             for await (const chunk of call.stream(
-              {
-                system: attempt.system,
-                tools,
-                messages,
-                turnStart: request.turnStart,
-                onCompatibility: async (strategy) => {
-                  signal.throwIfAborted()
-                  await this.session.commit([{ type: 'transport/strategy', attemptId, strategy }])
-                },
-              },
+              { system: attempt.system, tools, messages },
               signal,
             )) {
               if (signal.aborted) break
@@ -296,7 +248,7 @@ export class LoopDriver implements AgentDriver {
                 failure: finish.failure,
               },
             ])
-            const recovery = await this.ctx.waterfall(
+            const recovery: RequestRecovery = await this.ctx.waterfall(
               'agent/request-error',
               {
                 ...attempt,
@@ -307,7 +259,18 @@ export class LoopDriver implements AgentDriver {
                   this.notify()
                 },
               },
-              async (): Promise<RequestRecovery> => undefined,
+              async (): Promise<RequestRecovery> => {
+                if (imagesRecovered || UNRECOVERABLE.has(finish.failure.code)) return undefined
+                const turnNodes = this.session.nodes.filter((seq) => {
+                  const event = this.session.events[seq]!
+                  return 'turnId' in event && event.turnId === turnId
+                })
+                const targets = attachedImages(this.session, turnNodes)
+                if (!targets.length) return undefined
+                imagesRecovered = true
+                await this.session.commit([{ type: 'image/offload', targets, reason: 'error' }])
+                return { kind: 'retry' }
+              },
             )
             if (recovery?.kind !== 'retry')
               throw new Error(describeFailure(finish.failure, connection))
@@ -325,7 +288,13 @@ export class LoopDriver implements AgentDriver {
             },
           }
           const settlement: SessionEventInput[] = [
-            { type: 'attempt/end', turnId, attemptId, status: 'committed', usage: assembler.usage },
+            {
+              type: 'attempt/end',
+              turnId,
+              attemptId,
+              status: 'committed',
+              usage: assembler.usage,
+            },
           ]
           if (hasDeliverableContent(message.parts))
             settlement.push({ type: 'message', turnId, message })
@@ -339,6 +308,15 @@ export class LoopDriver implements AgentDriver {
           const calls = message.parts.flatMap((part, index) =>
             part.type === 'tool-call' ? [{ ...part, callKey: `${agentEvent.seq}:${index}` }] : [],
           )
+          if (!calls.length && finish.kind === 'pause') {
+            // 端点暂停了服务端工具循环。这段回复已原样写进历史，再请求一次端点就会接着做；
+            // 不能补用户消息，否则这一轮在端点看来已经结束
+            if (++pauses > MAX_PAUSE_RESUMES)
+              throw new Error(t('common.agent.errors.pausedTooOften', { count: MAX_PAUSE_RESUMES }))
+            await this.session.commit([{ type: 'step/end', turnId, step }])
+            call = firstCall.again()
+            break
+          }
           if (!calls.length) {
             await this.session.commit([
               { type: 'step/end', turnId, step },
@@ -347,10 +325,11 @@ export class LoopDriver implements AgentDriver {
             ended = true
             return
           }
+          pauses = 0
           this.status('executing-tools')
           for (const tool of calls) {
             signal.throwIfAborted()
-            this.guard(plan.binding, tool.name)
+            this.guard(plan.binding, tool.name, plan.turnPage?.selection)
             const input = parseToolArguments(tool.arguments)
             await this.session.commit([
               {
@@ -363,63 +342,17 @@ export class LoopDriver implements AgentDriver {
               },
             ])
             const result = await this.ctx.tools.execute({
+              turnPage: plan.turnPage,
               callId: tool.id,
               name: tool.name,
               arguments: input,
               signal,
-              allowedTools: tools.map((schema) => schema.name),
+              allowedTools,
               session: this.session,
             })
             signal.throwIfAborted()
             this.guard(plan.binding)
-            const pendingImages: ImageAttachment[] = []
-            try {
-              const stored = await this.ctx.waterfall(
-                'agent/tool-result',
-                { session: this.session, signal, result },
-                async (): Promise<StoredToolResult> => {
-                  try {
-                    const attachments = await this.ctx.attachments.saveTools(
-                      this.session.storage,
-                      result.images ?? [],
-                      signal,
-                    )
-                    pendingImages.push(...attachments)
-                    return {
-                      content: result.content,
-                      ...(attachments.length ? { attachments } : {}),
-                    }
-                  } catch (error) {
-                    signal.throwIfAborted()
-                    return { content: `Tool image storage failed: ${String(error)}`, isError: true }
-                  }
-                },
-              )
-              signal.throwIfAborted()
-              await this.session.commit([
-                {
-                  type: 'message',
-                  turnId,
-                  callKey: tool.callKey,
-                  archiveId: stored.archiveId,
-                  message: {
-                    role: 'tool',
-                    toolCallId: tool.id,
-                    name: tool.name,
-                    content: stored.content,
-                    isError: stored.isError ?? result.isError,
-                    ...(stored.attachments?.length ? { attachments: stored.attachments } : {}),
-                  },
-                },
-              ])
-            } catch (error) {
-              if (!this.session.hasUnstoredBatch) {
-                await Promise.allSettled(
-                  pendingImages.map((ref) => this.session.storage.deleteArtifact(ref.id)),
-                )
-              }
-              throw error
-            }
+            await this.commitToolResult(turnId, tool, result, signal)
           }
           await this.session.commit([{ type: 'step/end', turnId, step }])
           call = firstCall.again()
@@ -427,7 +360,13 @@ export class LoopDriver implements AgentDriver {
         }
       }
     } catch (error) {
-      this.error = signal.aborted ? null : error instanceof Error ? error.message : String(error)
+      this.error = signal.aborted
+        ? null
+        : error instanceof LlmError
+          ? describeFailure(error.failure, plan.connection ?? this.ctx.connection.current())
+          : error instanceof Error
+            ? error.message
+            : String(error)
       if (opened && !ended && !this.session.hasUnstoredBatch) {
         const closers = this.session.toolClosers(turnId)
         const openStep = [...this.session.events]
@@ -457,19 +396,77 @@ export class LoopDriver implements AgentDriver {
     }
   }
 
-  private requestSnapshot(
+  /** Only newly created artifacts belong to this commit. Recalled images keep their original ids. */
+  private async commitToolResult(
+    turnId: string,
+    tool: { callKey: string; id: string; name: string },
+    result: ToolResultContext['result'],
+    signal: AbortSignal,
+  ) {
+    const { session } = this
+    let created: ImageAttachment[] = []
+    const save = async (): Promise<StoredToolResult> => {
+      if (result.isError) return { content: result.content, isError: true }
+      try {
+        if (result.images?.length)
+          created = await this.ctx.attachments.saveTools(session.storage, result.images, signal)
+        const attachments = [...(result.recalled ?? []), ...created]
+        return {
+          content: result.content,
+          attachments: attachments.length ? attachments : undefined,
+        }
+      } catch (error) {
+        signal.throwIfAborted()
+        return { content: `Tool image storage failed: ${String(error)}`, isError: true }
+      }
+    }
+    let stored: StoredToolResult | undefined
+    try {
+      stored = await this.ctx.waterfall('agent/tool-result', { session, signal, result }, save)
+      signal.throwIfAborted()
+      await session.commit([
+        {
+          type: 'message',
+          turnId,
+          callKey: tool.callKey,
+          archiveId: stored.archiveId,
+          message: {
+            role: 'tool',
+            toolCallId: tool.id,
+            name: tool.name,
+            content: stored.content,
+            isError: stored.isError ?? result.isError,
+            attachments: stored.attachments,
+          },
+        },
+      ])
+    } catch (error) {
+      if (!session.hasUnstoredBatch) {
+        await discardAttachments(session.storage, created)
+        if (stored?.archiveId)
+          await session.storage.deleteArtifact(stored.archiveId).catch(() => {})
+      }
+      throw error
+    }
+  }
+
+  /** 超过每次请求的图片上限时，先把最早的一批图记成卸载，再按新的历史重新拼 */
+  private async recordRequest(
     system: string,
     tools: ToolSchema[],
     call: PreparedLlmCall,
-    contextWindow: number,
-    turnId: string,
-  ): RequestSnapshot & { system: string } {
+    attemptId: string,
+    turnId?: string,
+  ) {
     const nodes = this.session.nodes
-    const turnStart = nodes.findIndex((seq) => {
-      const event = this.session.events[seq]!
-      return event.type === 'message' && event.turnId === turnId && event.message.role === 'user'
-    })
-    return {
+    let projected = projectImages(this.session, nodes, { pixels: true })
+    const targets = planOffload(projected.images)
+    if (targets.length) {
+      await this.session.commit([{ type: 'image/offload', targets, reason: 'limit' }])
+      projected = projectImages(this.session, nodes, { pixels: true })
+    }
+    const { messages, imageContext, slots } = projected
+    const request = {
       system,
       tools,
       nodes,
@@ -479,15 +476,19 @@ export class LoopDriver implements AgentDriver {
         model: call.connection.model,
       },
       maxTokens: call.maxTokens,
-      contextWindow,
-      imageMode: 'image',
+      contextWindow: call.contextWindow,
+      effort: call.effort,
+      imageMode: imageContext.images.length ? 'image' : 'placeholder',
+      imageContext,
       purpose: 'conversation',
-      turnStart,
-    }
+    } satisfies RequestSnapshot
+    await this.session.commit([{ type: 'request/context', turnId, attemptId, request }])
+    return { request, messages, slots }
   }
 
   async compact(system: string, binding: AnalysisBinding): Promise<void> {
     if (this.phase !== 'idle') return
+    this.error = null
     this.controller = new AbortController()
     const signal = this.controller.signal
     this.status('compacting')
@@ -495,24 +496,27 @@ export class LoopDriver implements AgentDriver {
       try {
         this.guard(binding)
         const call = await this.ctx.llm.prepareCall(signal)
-        const contextWindow = getContextWindow(
-          call.connection,
-          call.connection.model,
-          call.model.context?.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
-        )
+        const tools = this.toolSchemas()
         const changed = await this.ctx.get('compaction')?.compact({
           session: this.session,
           system,
-          tools: this.toolSchemas(),
-          connection: call.connection,
-          contextWindow,
+          tools,
+          call,
           signal,
           setPhase: (phase) => this.status(phase),
           notify: () => this.notify(),
         })
-        if (!changed) this.error = t('common.agent.compactionNoProgress')
+        // Manual compaction has no subsequent attempt to refresh the meter.
+        if (changed) await this.recordRequest(system, tools, call, newId())
+        else this.error = t('common.agent.compactionNoProgress')
       } catch (error) {
-        this.error = error instanceof Error ? error.message : String(error)
+        this.error = signal.aborted
+          ? null
+          : error instanceof LlmError
+            ? describeFailure(error.failure, this.ctx.connection.current())
+            : error instanceof Error
+              ? error.message
+              : String(error)
       } finally {
         this.controller = undefined
         this.phase = this.session.hasUnstoredBatch ? 'storage-error' : 'idle'

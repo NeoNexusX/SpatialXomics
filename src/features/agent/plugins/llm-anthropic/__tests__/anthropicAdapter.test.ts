@@ -1,16 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MessageCreateParamsStreaming } from '@anthropic-ai/sdk/resources/messages'
 import { Context } from '@deepseek-ai/cordis'
 import { ConnectionManager } from '../../connection'
-import { LlmRuntime, MAX_OUTPUT_TOKENS, BlockAssembler, describeFailure } from '../../llm'
-import {
-  adjustBehavior,
-  AnthropicAdapter,
-  retryPolicyFromConfig,
-  toModelMessages,
-  type EndpointBehavior,
-} from '../index'
+import { LlmRuntime, BlockAssembler, describeFailure } from '../../llm'
+import { AnthropicAdapter, retryPolicyFromConfig, toModelMessages } from '../index'
 import * as llmAnthropic from '../index'
-import { t } from '@/i18n'
+import { t, loadCoreMessages } from '@/i18n'
 import type {
   AssistantMessage,
   AssistantPart,
@@ -80,7 +75,7 @@ function textStream(text: string, stopReason = 'end_turn'): SseEvent[] {
 }
 
 /** 真实网关返回的形态：思考块（文本可以为空）+ 签名 + 工具调用 */
-function thinkingToolStream(thinking: string, signature: string): SseEvent[] {
+function thinkingToolStream(thinking: string, signature?: string): SseEvent[] {
   return [
     messageStart,
     {
@@ -91,7 +86,9 @@ function thinkingToolStream(thinking: string, signature: string): SseEvent[] {
     ...(thinking
       ? [{ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking } }]
       : []),
-    { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature } },
+    ...(signature
+      ? [{ type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature } }]
+      : []),
     { type: 'content_block_stop', index: 0 },
     {
       type: 'content_block_start',
@@ -113,7 +110,10 @@ function thinkingToolStream(thinking: string, signature: string): SseEvent[] {
 interface CapturedRequest {
   url: string
   headers: Headers
-  body: Record<string, any>
+  body: Omit<MessageCreateParamsStreaming, 'messages'> & {
+    messages: ReturnType<typeof toModelMessages>
+    fallbacks?: string
+  }
 }
 
 function stubFetch(...responses: Response[]) {
@@ -215,7 +215,9 @@ describe('AnthropicAdapter', () => {
           { role: 'user', content: 'show image' },
           {
             role: 'assistant',
-            parts: [{ type: 'tool-call', id: 'img-call', name: 'get_ion_image_by_mzs', arguments: '{}' }],
+            parts: [
+              { type: 'tool-call', id: 'img-call', name: 'get_ion_image_by_mzs', arguments: '{}' },
+            ],
           },
           {
             role: 'tool',
@@ -226,7 +228,8 @@ describe('AnthropicAdapter', () => {
           },
         ],
       })
-      const result = requests[0]!.body.messages.at(-1).content[0]
+      const { messages } = requests[0]!.body
+      const result = messages[messages.length - 1]!.content[0]
       expect(result).toMatchObject({
         type: 'tool_result',
         tool_use_id: 'img-call',
@@ -267,20 +270,47 @@ describe('AnthropicAdapter', () => {
       // 测试环境是 dev：经 vite 转发，真实 origin 放在请求头
       expect(request!.url).toBe('/llm-relay/v1/messages')
       expect(request!.headers.get('x-llm-target')).toBe('https://llm.test')
-      expect(request!.headers.get('x-api-key')).toBe('sk-test')
+      expect(request!.headers.get('authorization')).toBe('Bearer sk-test')
+      expect([...request!.headers.keys()].some((key) => key.startsWith('x-stainless-'))).toBe(false)
       expect(request!.headers.get('anthropic-dangerous-direct-browser-access')).toBe('true')
       expect(request!.body.model).toBe('some-model')
       expect(request!.body.system).toEqual([{ type: 'text', text: 'be brief' }])
     })
 
-    it('turns thinking on for every model, with no effort setting', async () => {
+    it.each([
+      ['https://api.deepseek.com/anthropic/v1', '/llm-relay/anthropic/v1', 'user'],
+      [
+        'https://LLM.test:443/team/messages-api/v1beta',
+        '/llm-relay/team/messages-api/v1beta',
+        'user',
+      ],
+      ['https://llm.test/edge/v1', '/llm-proxy/edge/v1', 'deployment'],
+      ['https://api.anthropic.com/v1', '/llm-relay/v1', 'user'],
+    ] as const)('preserves %s for both chat and model discovery', async (baseUrl, path, source) => {
+      const requests = stubFetch(
+        sseResponse(textStream('ok')),
+        Response.json({ models: { custom: { context_length: 8192 } } }),
+      )
+      const route = { ...CONNECTION, baseUrl, source }
+      expect(finishOf(await run(adapter, {}, route)).reason.kind).toBe('stop')
+      expect(await adapter.listModels(route)).toEqual([{ id: 'custom', contextWindow: 8192 }])
+      expect(requests.map((r) => r.url)).toEqual([path + '/messages', path + '/models?limit=1000'])
+      for (const { headers } of requests) {
+        expect(headers.get('anthropic-version')).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+        expect(headers.get('authorization')).toBe('Bearer sk-test')
+        expect(headers.has('x-api-key')).toBe(false)
+        expect(headers.get('x-llm-target')).toBe(source === 'user' ? new URL(baseUrl).origin : null)
+      }
+    })
+
+    it('turns thinking on for every model, with high effort by default', async () => {
       const requests = stubFetch(sseResponse(textStream('ok')))
       await run(adapter)
       expect(requests[0]!.body.thinking).toEqual({ type: 'adaptive', display: 'summarized' })
-      expect(requests[0]!.body.output_config?.effort).toBeUndefined()
+      expect(requests[0]!.body.output_config?.effort).toBe('high')
     })
 
-    it('adds caching for Claude models and refusal fallback only on the official endpoint', async () => {
+    it('adds caching for Claude models without requesting a fallback model', async () => {
       const requests = stubFetch(
         sseResponse(textStream('a')),
         sseResponse(textStream('b')),
@@ -298,7 +328,7 @@ describe('AnthropicAdapter', () => {
       expect(requests[0]!.body.fallbacks).toBeUndefined()
       expect(requests[1]!.body.cache_control).toEqual({ type: 'ephemeral' })
       expect(requests[1]!.body.fallbacks).toBeUndefined()
-      expect(requests[2]!.body.fallbacks).toBe('default')
+      expect(requests[2]!.body.fallbacks).toBeUndefined()
     })
 
     it('sends a usable output limit for unknown models', async () => {
@@ -318,10 +348,12 @@ describe('AnthropicAdapter', () => {
           },
         ],
       })
-      const [tool] = requests[0]!.body.tools
-      expect(tool.name).toBe('get_page')
-      expect(tool.input_schema.properties.topN.type).toBe('number')
-      expect(tool.eager_input_streaming).toBeUndefined()
+      const tool = requests[0]!.body.tools?.[0]
+      expect(tool).toMatchObject({
+        name: 'get_page',
+        input_schema: { properties: { topN: { type: 'number' } } },
+      })
+      expect(tool).not.toHaveProperty('eager_input_streaming')
     })
 
     it('sends images as base64 sources and omits the empty text block', async () => {
@@ -329,14 +361,9 @@ describe('AnthropicAdapter', () => {
       await run(adapter, {
         messages: [{ role: 'user', content: '', images: ['data:image/jpeg;base64,QUJD'] }],
       })
-      const { content } = requests[0]!.body.messages[0]
-      expect(content).toHaveLength(1)
-      expect(content[0].type).toBe('image')
-      expect(content[0].source).toMatchObject({
-        type: 'base64',
-        media_type: 'image/jpeg',
-        data: 'QUJD',
-      })
+      expect(requests[0]!.body.messages[0]!.content).toEqual([
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'QUJD' } },
+      ])
     })
 
     it('groups parallel tool results into one user message and flags errors', async () => {
@@ -357,15 +384,256 @@ describe('AnthropicAdapter', () => {
       })
       const { messages } = requests[0]!.body
       expect(messages).toHaveLength(3)
-      expect(messages[2].role).toBe('user')
-      expect(messages[2].content.map((c: any) => [c.tool_use_id, !!c.is_error])).toEqual([
-        ['a', false],
-        ['b', true],
-      ])
+      expect(messages[2]).toEqual({
+        role: 'user',
+        content: [
+          { type: 'tool_result', tool_use_id: 'a', content: 'fine' },
+          { type: 'tool_result', tool_use_id: 'b', content: 'boom', is_error: true },
+        ],
+      })
     })
   })
 
   describe('response', () => {
+    it('handles data-only CRLF, comments and a UTF-8 character split across packets', async () => {
+      const frames = textStream('离子图').map(
+        (event) => 'data: ' + JSON.stringify(event) + '\r\n\r\n',
+      )
+      const bytes = new TextEncoder().encode(
+        ': heartbeat\r\n\r\n' + frames.join('') + 'data: [DONE]\r\n\r\n',
+      )
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (let i = 0; i < bytes.length; i += 2) controller.enqueue(bytes.slice(i, i + 2))
+          controller.close()
+        },
+      })
+      stubFetch(new Response(body, { headers: { 'content-type': 'text/event-stream' } }))
+      const chunks = await run(adapter)
+      expect(assemble(chunks).blocks()).toEqual([{ type: 'text', text: '离子图' }])
+      expect(finishOf(chunks).reason.kind).toBe('stop')
+    })
+
+    it('preserves an encrypted block, signature fragments and a tool with inline input', async () => {
+      stubFetch(
+        sseResponse([
+          messageStart,
+          {
+            type: 'content_block_start',
+            index: 1,
+            content_block: { type: 'redacted_thinking', data: 'opaque' },
+          },
+          { type: 'content_block_stop', index: 1 },
+          {
+            type: 'content_block_start',
+            index: 3,
+            content_block: { type: 'thinking', thinking: 'plan', signature: '' },
+          },
+          {
+            type: 'content_block_delta',
+            index: 3,
+            delta: { type: 'signature_delta', signature: 'sig-' },
+          },
+          {
+            type: 'content_block_delta',
+            index: 3,
+            delta: { type: 'signature_delta', signature: 'abc' },
+          },
+          { type: 'content_block_stop', index: 3 },
+          {
+            type: 'content_block_start',
+            index: 5,
+            content_block: {
+              type: 'tool_use',
+              id: 'call',
+              name: 'get_page',
+              input: { withImage: true },
+            },
+          },
+          { type: 'content_block_stop', index: 5 },
+          ...messageEnd('tool_use'),
+        ]),
+      )
+      const reply = assemble(await run(adapter))
+      const history: ChatMessage[] = [
+        { role: 'user', content: 'q' },
+        {
+          role: 'assistant',
+          parts: reply.blocks(),
+          source: {
+            endpoint: 'anthropic',
+            model: CONNECTION.model,
+            replayState: reply.replayState,
+          },
+        },
+      ]
+      expect(toModelMessages(history)[1]?.content).toEqual([
+        { type: 'redacted_thinking', data: 'opaque' },
+        { type: 'thinking', thinking: 'plan', signature: 'sig-abc' },
+        { type: 'tool_use', id: 'call', name: 'get_page', input: { withImage: true } },
+      ])
+    })
+
+    it('distinguishes an explicit zero cache read from an unreported count after stream deltas', async () => {
+      const events = textStream('ok')
+      stubFetch(sseResponse(events))
+      expect(assemble(await run(adapter)).usage?.cacheReadTokens).toBeUndefined()
+      events[0] = {
+        ...messageStart,
+        message: {
+          ...(messageStart.message as object),
+          usage: {
+            input_tokens: 1,
+            output_tokens: 0,
+            cache_read_input_tokens: 0,
+            cache_creation_input_tokens: 0,
+          },
+        },
+      }
+      stubFetch(sseResponse(events))
+      expect(assemble(await run(adapter)).usage).toMatchObject({
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      })
+    })
+
+    it('merges cumulative usage without double counting the cache or thinking tokens', async () => {
+      stubFetch(
+        sseResponse([
+          {
+            ...messageStart,
+            message: {
+              ...(messageStart.message as object),
+              usage: {
+                input_tokens: 2,
+                cache_read_input_tokens: 20,
+                cache_creation_input_tokens: 10,
+                output_tokens: 1,
+              },
+            },
+          },
+          ...textStream('ok').slice(1, -1),
+          {
+            type: 'message_delta',
+            delta: { stop_reason: 'end_turn' },
+            usage: {
+              input_tokens: null,
+              cache_read_input_tokens: null,
+              output_tokens: 15,
+              output_tokens_details: { thinking_tokens: 6 },
+            },
+          },
+          { type: 'message_stop' },
+        ]),
+      )
+      expect(assemble(await run(adapter)).usage).toEqual({
+        inputTokens: 2,
+        promptTokens: 32,
+        outputTokens: 15,
+        totalTokens: 47,
+        cacheReadTokens: 20,
+        cacheWriteTokens: 10,
+        reasoningTokens: 6,
+      })
+    })
+
+    it('reports a gateway error in a data-only frame with no duplicate request', async () => {
+      const requests = stubFetch(
+        new Response(
+          'data: ' +
+            JSON.stringify({
+              type: 'error',
+              error: { type: 'rate_limit_error', message: 'slow down' },
+              request_id: 'gateway-1',
+            }) +
+            '\n\n',
+          { headers: { 'content-type': 'text/event-stream' } },
+        ),
+      )
+      expect(failureOf(await run(adapter))).toMatchObject({
+        code: 'RATE_LIMIT',
+        status: 429,
+        requestId: 'gateway-1',
+      })
+      expect(requests).toHaveLength(1)
+    })
+
+    it('cancels a stalled stream after partial output and releases the reader', async () => {
+      const abort = new AbortController()
+      const cancel = vi.fn()
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              textStream('hello')
+                .slice(0, 3)
+                .map((e) => 'data: ' + JSON.stringify(e) + '\n\n')
+                .join(''),
+            ),
+          )
+        },
+        cancel,
+      })
+      stubFetch(new Response(body, { headers: { 'content-type': 'text/event-stream' } }))
+      const chunks: StreamChunk[] = []
+      for await (const chunk of adapter.stream(
+        { messages: [{ role: 'user', content: 'q' }] },
+        CONNECTION,
+        abort.signal,
+      )) {
+        chunks.push(chunk)
+        if (chunk.type === 'text-delta') abort.abort()
+      }
+      expect(finishOf(chunks).reason.kind).toBe('aborted')
+      await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce())
+    })
+
+    it.each([undefined, 'provider-signature'])(
+      'replays a DeepSeek-style tool turn with signature %s exactly as received',
+      async (signature) => {
+        const connection = { ...CONNECTION, model: 'deepseek-test' }
+        const requests = stubFetch(
+          sseResponse(thinkingToolStream('read page', signature)),
+          sseResponse(textStream('done')),
+        )
+        const reply = assemble(await run(adapter, { effort: 'max' }, connection))
+        await run(
+          adapter,
+          {
+            effort: 'max',
+            messages: [
+              { role: 'user', content: 'hi' },
+              {
+                role: 'assistant',
+                parts: reply.blocks(),
+                source: {
+                  endpoint: connection.endpoint,
+                  model: connection.model,
+                  baseUrl: connection.baseUrl,
+                  replayState: reply.replayState,
+                },
+              },
+              { role: 'tool', toolCallId: 'call_1', name: 'get_page', content: 'ok' },
+            ],
+          },
+          connection,
+        )
+        expect(requests).toHaveLength(2)
+        for (const { body } of requests)
+          expect(body).toMatchObject({
+            max_tokens: 131_072,
+            thinking: { type: 'adaptive', display: 'summarized' },
+            output_config: { effort: 'max' },
+          })
+        const history = requests[1]!.body.messages
+        expect(history[1]!.content).toStrictEqual([
+          { type: 'thinking', thinking: 'read page', ...(signature ? { signature } : {}) },
+          { type: 'tool_use', id: 'call_1', name: 'get_page', input: { topN: 3 } },
+        ])
+        expect(history[2]!.content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'call_1' })
+      },
+    )
+
     it('streams text and reasoning and returns complete parts with the signature', async () => {
       stubFetch(sseResponse(thinkingToolStream('need the page', 'sig-abc')))
       const chunks = await run(adapter)
@@ -518,6 +786,68 @@ describe('AnthropicAdapter', () => {
       expect(failureOf(await run(adapter)).code).toBe('STREAM_CLOSED')
     })
 
+    it('reports broken events as protocol failures, not transport errors', async () => {
+      const requests = stubFetch(
+        sseResponse([{ type: 'message_start' }]),
+        sseResponse([messageStart, { type: 'content_block_start', index: 0 }]),
+      )
+      expect(failureOf(await run(adapter)).code).toBe('MALFORMED_RESPONSE')
+      expect(failureOf(await run(adapter)).code).toBe('MALFORMED_RESPONSE')
+      expect(requests).toHaveLength(2)
+    })
+
+    it('rejects repeated tool ids before handing off to the tool loop', async () => {
+      const content_block = { type: 'tool_use', name: 'lookup', id: 'dup', input: {} }
+      stubFetch(
+        sseResponse([
+          messageStart,
+          { type: 'content_block_start', index: 0, content_block },
+          { type: 'content_block_stop', index: 0 },
+          { type: 'content_block_start', index: 1, content_block },
+          { type: 'content_block_stop', index: 1 },
+          ...messageEnd('tool_use'),
+        ]),
+      )
+      expect(failureOf(await run(adapter)).code).toBe('MALFORMED_RESPONSE')
+    })
+
+    it('ignores corrupt token counts while keeping the preceding valid usage', async () => {
+      stubFetch(
+        sseResponse([
+          ...textStream('ok').slice(0, -1),
+          { type: 'message_delta', usage: { input_tokens: -2, output_tokens: '9' } },
+          { type: 'message_stop' },
+        ]),
+      )
+      expect(assemble(await run(adapter)).usage).toMatchObject({
+        inputTokens: 1,
+        outputTokens: 1,
+        totalTokens: 2,
+      })
+    })
+
+    it('rejects a tool stop without a usable tool call', async () => {
+      const requests = stubFetch(
+        sseResponse([messageStart, ...messageEnd('tool_use')]),
+        sseResponse([
+          messageStart,
+          {
+            type: 'content_block_start',
+            index: 0,
+            content_block: { type: 'tool_use', name: 'lookup' },
+          },
+          { type: 'content_block_stop', index: 0 },
+          ...messageEnd('tool_use'),
+        ]),
+      )
+      for (let i = 0; i < 2; i++) {
+        const chunks = await run(adapter)
+        expect(failureOf(chunks).code).toBe('MALFORMED_RESPONSE')
+        expect(assemble(chunks).blocks()).toHaveLength(0)
+      }
+      expect(requests).toHaveLength(2)
+    })
+
     it('reads a completed reply with no content as empty', async () => {
       stubFetch(sseResponse([messageStart, ...messageEnd('end_turn')]))
       expect(failureOf(await run(adapter)).code).toBe('EMPTY_RESPONSE')
@@ -581,7 +911,7 @@ describe('AnthropicAdapter', () => {
       const typed = (type: string, message: string) => ({ type: 'error', error: { type, message } })
 
       it.each<[string, number, string, string, string]>([
-        ['bad key', 401, 'authentication_error', 'invalid x-api-key', 'AUTH'],
+        ['bad key', 401, 'authentication_error', 'invalid API key', 'AUTH'],
         ['no permission', 403, 'permission_error', 'not allowed', 'AUTH'],
         ['billing', 402, 'billing_error', 'payment required', 'QUOTA'],
         [
@@ -601,6 +931,13 @@ describe('AnthropicAdapter', () => {
           'CONTEXT_WINDOW_EXCEEDED',
         ],
         [
+          'input and max_tokens overflow',
+          400,
+          'invalid_request_error',
+          'input length and max_tokens exceed context limit: 180000 + 65536 > 200000, decrease input length or max_tokens and try again',
+          'CONTEXT_WINDOW_EXCEEDED',
+        ],
+        [
           'bad request',
           400,
           'invalid_request_error',
@@ -609,13 +946,47 @@ describe('AnthropicAdapter', () => {
         ],
         ['too large', 413, 'request_too_large', 'body too large', 'INVALID_REQUEST'],
         ['server', 500, 'api_error', 'boom', 'SERVER'],
+        [
+          'gateway image failure',
+          500,
+          'api_error',
+          'status_code=500, [1210][图片输入格式/解析错误][request-id]',
+          'SERVER',
+        ],
+        [
+          'image decoding',
+          400,
+          'invalid_request_error',
+          'Failed to decode image',
+          'INVALID_REQUEST',
+        ],
+        ['other parameter', 400, 'invalid_request_error', '[1210][参数错误]', 'INVALID_REQUEST'],
+        [
+          'unsupported image',
+          400,
+          'invalid_request_error',
+          'images in tool_result are unsupported',
+          'INVALID_REQUEST',
+        ],
         ['overloaded', 529, 'overloaded_error', 'Overloaded', 'SERVER'],
         ['not found', 404, 'not_found_error', 'no such model', 'HTTP_404'],
-        ['unprocessable', 422, 'unprocessable', 'nope', 'HTTP_422'],
+        ['unprocessable', 422, 'unprocessable', 'nope', 'INVALID_REQUEST'],
       ])('%s', async (_name, status, type, message, code) => {
         stubFetch(json(status, typed(type, message)))
         const failure = failureOf(await run(adapter))
         expect(failure).toMatchObject({ code, status, message })
+      })
+
+      it('keeps only the image diagnostic from a plain gateway error', async () => {
+        stubFetch(
+          new Response('status_code=500, [1210][图片输入格式/解析错误][trace-1] private-text', {
+            status: 500,
+          }),
+        )
+        const failure = failureOf(await run(adapter))
+        expect(failure.code).toBe('SERVER')
+        expect(describeFailure(failure, CONNECTION)).toContain('trace-1')
+        expect(describeFailure(failure, CONNECTION)).not.toContain('private-text')
       })
 
       it('keeps Retry-After and the request id from the headers', async () => {
@@ -818,123 +1189,54 @@ describe('AnthropicAdapter', () => {
     })
   })
 
-  describe('learning endpoint behavior', () => {
-    const PASSED_BACK =
-      'The `content[].thinking` in the thinking mode must be passed back to the API.'
-    const BOUND =
-      'messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation.'
-
-    const agentBlocks = (request: CapturedRequest, index: number) =>
-      request.body.messages[index].content.map((c: any) => c.type)
-
-    it('fills in a missing thinking block when the endpoint demands one, then remembers', async () => {
-      const history: ChatMessage[] = [
-        { role: 'user', content: 'go' },
-        // 这一步模型没有返回思考块
-        { role: 'assistant', parts: [USE_TOOL] },
-        { role: 'tool', toolCallId: 'call_1', name: 'x', content: 'r' },
-      ]
-      const requests = stubFetch(
-        errorResponse(400, PASSED_BACK),
-        sseResponse(textStream('recovered')),
-        sseResponse(textStream('next')),
-      )
-
-      const assembler = assemble(await run(adapter, { messages: history }))
-      expect(assembler.finish).toEqual({ kind: 'stop' })
-      expect(assembler.blocks()).toEqual([{ type: 'text', text: 'recovered' }])
-
-      expect(agentBlocks(requests[0]!, 1)).toEqual(['tool_use'])
-      expect(agentBlocks(requests[1]!, 1)).toEqual(['thinking', 'tool_use'])
-      expect(requests[1]!.body.messages[1].content[0].thinking).toBe('')
-
-      // 记住了：同一地址和模型不再先撞一次 400
-      await run(adapter, { messages: history })
-      expect(requests).toHaveLength(3)
-      expect(agentBlocks(requests[2]!, 1)).toEqual(['thinking', 'tool_use'])
+  it.each([
+    [400, 'thinking.type: adaptive is not supported'],
+    [422, 'thinking.display: unexpected property'],
+    [400, 'output_config.effort: unsupported value'],
+    [422, 'thinking.budget_tokens: field required'],
+    [400, 'Invalid signature in thinking block'],
+    [400, 'missing reasoning_content'],
+    [400, 'max_tokens: must be less than 8192'],
+    [422, 'max_tokens exceeds maximum context length'],
+  ])('reports HTTP %i %s once and leaves subsequent calls unchanged', async (status, message) => {
+    const rejected = errorResponse(status, message)
+    rejected.headers.set('x-request-id', 'req-test')
+    const requests = stubFetch(rejected, sseResponse(textStream('ok')))
+    const options = { messages: TWO_TURNS, effort: 'max' as const, maxTokens: 131072 }
+    const failure = failureOf(await run(adapter, options))
+    expect(failure).toMatchObject({
+      code: 'INVALID_REQUEST',
+      status,
+      message,
+      requestId: 'req-test',
     })
-
-    it('learns per address and model', async () => {
-      const history: ChatMessage[] = [
-        { role: 'user', content: 'go' },
-        { role: 'assistant', parts: [USE_TOOL] },
-        { role: 'tool', toolCallId: 'call_1', name: 'x', content: 'r' },
-      ]
-      const requests = stubFetch(
-        errorResponse(400, PASSED_BACK),
-        sseResponse(textStream('a')),
-        sseResponse(textStream('b')),
-      )
-      await run(adapter, { messages: history })
-      await run(adapter, { messages: history }, { ...CONNECTION, model: 'other-model' })
-      expect(agentBlocks(requests[2]!, 1)).toEqual(['tool_use'])
+    await loadCoreMessages('en')
+    const notice = describeFailure(failure, CONNECTION)
+    for (const part of [CONNECTION.model, String(status), message, 'req-test'])
+      expect(notice).toContain(part)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]!.body).toMatchObject({
+      thinking: { type: 'adaptive', display: 'summarized' },
+      output_config: { effort: 'max' },
+      max_tokens: 131072,
     })
+    await run(adapter, options)
+    expect(requests[1]!.body).toEqual(requests[0]!.body)
+  })
 
-    it('narrows replay to the current turn when old signatures stop being valid', async () => {
-      const requests = stubFetch(errorResponse(400, BOUND), sseResponse(textStream('ok')))
-      const finish = finishOf(await run(adapter, { messages: TWO_TURNS }))
-
-      expect(finish.reason).toEqual({ kind: 'stop' })
-      expect(agentBlocks(requests[0]!, 1)).toEqual(['thinking', 'tool_use'])
-      expect(agentBlocks(requests[1]!, 1)).toEqual(['tool_use'])
-    })
-
-    it('omits all thinking when even the current turn is rejected', async () => {
-      const inTurn: ChatMessage[] = [
-        { role: 'user', content: 'go' },
-        SIGNED_REPLY,
-        { role: 'tool', toolCallId: 'call_1', name: 'x', content: 'r' },
-      ]
-      const requests = stubFetch(
-        errorResponse(400, BOUND),
-        errorResponse(400, BOUND),
-        sseResponse(textStream('ok')),
-      )
-      const finish = finishOf(await run(adapter, { messages: inTurn }))
-
-      expect(finish.reason).toEqual({ kind: 'stop' })
-      expect(agentBlocks(requests[1]!, 1)).toEqual(['thinking', 'tool_use'])
-      expect(agentBlocks(requests[2]!, 1)).toEqual(['tool_use'])
-    })
-
-    it('falls back to a thinking budget when the endpoint rejects adaptive', async () => {
-      const requests = stubFetch(
-        errorResponse(400, "thinking.type: Input should be 'enabled' or 'disabled'"),
-        sseResponse(textStream('ok')),
-      )
-      const finish = finishOf(await run(adapter))
-      expect(finish.reason).toEqual({ kind: 'stop' })
-      expect(requests[1]!.body.thinking.type).toBe('enabled')
-      expect(requests[1]!.body.thinking.budget_tokens).toBeGreaterThan(0)
-      expect(requests[1]!.body.thinking.budget_tokens).toBeLessThan(requests[1]!.body.max_tokens)
-    })
-
-    it('gives up after the corrections run out instead of looping', async () => {
-      const requests = stubFetch(
-        errorResponse(400, PASSED_BACK),
-        errorResponse(400, PASSED_BACK),
-        errorResponse(400, PASSED_BACK),
-      )
-      const failure = failureOf(await run(adapter))
-      expect(requests).toHaveLength(2)
-      expect(failure.message).toContain('must be passed back')
-    })
-
-    it('does not retry after output has already been streamed', async () => {
-      const partial = sseResponse([
-        messageStart,
-        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'partial' } },
+  it('extracts the field from a 422 validation error without including the request body', async () => {
+    const requests = stubFetch(
+      Response.json(
         {
-          type: 'error',
-          error: { type: 'invalid_request_error', message: PASSED_BACK },
+          detail: [
+            { loc: ['body', 'thinking', 'display'], msg: 'not accepted', input: 'private content' },
+          ],
         },
-      ])
-      const requests = stubFetch(partial)
-      const failure = failureOf(await run(adapter))
-      expect(requests).toHaveLength(1)
-      expect(failure.code).toBe('INVALID_REQUEST')
-    })
+        { status: 422 },
+      ),
+    )
+    expect(failureOf(await run(adapter)).message).toBe('body.thinking.display: not accepted')
+    expect(requests).toHaveLength(1)
   })
 
   describe('listModels', () => {
@@ -950,7 +1252,7 @@ describe('AnthropicAdapter', () => {
         { id: 'deepseek-flash-latest' },
       ])
       expect(requests[0]!.url).toBe('/llm-relay/v1/models?limit=1000')
-      expect(requests[0]!.headers.get('x-api-key')).toBe('sk-test')
+      expect(requests[0]!.headers.get('authorization')).toBe('Bearer sk-test')
     })
 
     it('throws a readable error', async () => {
@@ -1009,14 +1311,14 @@ describe('AnthropicAdapter', () => {
         id: 'some-model',
         inputModalities: ['text'],
         context: { contextWindow: 200_000 },
-        defaultMaxTokens: 8_192,
+        maxOutputTokens: 8_192,
       })
     })
 
-    it('never raises the output limit above what the assistant asks for', async () => {
+    it('keeps the declared output ceiling separate from the default', async () => {
       stubFetch(listing([{ id: 'some-model', max_tokens: 128_000 }]))
       const info = await adapter.resolveModel(CONNECTION)
-      expect(info.defaultMaxTokens).toBe(MAX_OUTPUT_TOKENS)
+      expect(info.maxOutputTokens).toBe(128_000)
     })
 
     it('knows nothing about a model the endpoint does not list', async () => {
@@ -1024,7 +1326,6 @@ describe('AnthropicAdapter', () => {
       await expect(adapter.resolveModel(CONNECTION)).resolves.toEqual({
         endpoint: 'anthropic',
         id: 'some-model',
-        defaultMaxTokens: MAX_OUTPUT_TOKENS,
       })
     })
 
@@ -1033,7 +1334,6 @@ describe('AnthropicAdapter', () => {
       await expect(adapter.resolveModel(CONNECTION)).resolves.toEqual({
         endpoint: 'anthropic',
         id: 'some-model',
-        defaultMaxTokens: MAX_OUTPUT_TOKENS,
       })
     })
 
@@ -1046,7 +1346,6 @@ describe('AnthropicAdapter', () => {
       await expect(adapter.resolveModel(CONNECTION)).resolves.toEqual({
         endpoint: 'anthropic',
         id: 'some-model',
-        defaultMaxTokens: MAX_OUTPUT_TOKENS,
       })
       warn.mockRestore()
     })
@@ -1055,7 +1354,7 @@ describe('AnthropicAdapter', () => {
       const requests = stubFetch(listing([LISTED]))
       await adapter.listModels(CONNECTION)
       const info = await adapter.resolveModel(CONNECTION)
-      expect(info.defaultMaxTokens).toBe(8_192)
+      expect(info.maxOutputTokens).toBe(8_192)
       expect(requests).toHaveLength(1)
     })
   })
@@ -1098,17 +1397,23 @@ describe('AnthropicAdapter', () => {
       const { body } = requests[0]!
       expect(body.max_tokens).toBeLessThanOrEqual(1024)
       expect(body.tools).toBeUndefined()
-      const { content } = body.messages[0]
-      const image = content.find((block: any) => block.type === 'image')
-      const question = content.find((block: any) => block.type === 'text')
+      const { content } = body.messages[0]!
+      const image = content.find((block) => block.type === 'image')
+      const question = content.find((block) => block.type === 'text')
+      assert(image?.source.type === 'base64')
       expect(image.source.media_type).toBe('image/png')
       expect(image.source.data.length).toBeLessThan(500)
-      expect(question.text).toContain('color')
+      expect(question?.text).toContain('color')
     })
 
     it.each(['绿色', 'green.', 'The image is GREEN'])('accepts the answer %s', async (answer) => {
       stubFetch(reply(answer))
       await expect(adapter.probeVision(CONNECTION)).resolves.toBe('vision')
+    })
+
+    it('prioritizes the final answer over colors mentioned during thinking', async () => {
+      stubFetch(reply('Red', 'Probably green or red.'))
+      await expect(adapter.probeVision(CONNECTION)).resolves.toBe('no-vision')
     })
 
     it('fails a model that answers without seeing the image', async () => {
@@ -1125,7 +1430,6 @@ describe('AnthropicAdapter', () => {
     it.each([
       [400, 'Model only support text input'],
       [404, 'No endpoints found that support image input'],
-      [400, 'messages: invalid request'],
     ])('reads HTTP %i "%s" as no image support', async (status, message) => {
       stubFetch(errorResponse(status, message))
       await expect(adapter.probeVision(CONNECTION)).resolves.toBe('no-vision')
@@ -1133,6 +1437,7 @@ describe('AnthropicAdapter', () => {
 
     it.each([
       [429, 'quota exhausted'],
+      [403, 'image model not authorized'],
       [404, 'The free launch period for this model ended'],
       [401, 'invalid token'],
       [500, 'upstream error'],
@@ -1217,15 +1522,27 @@ describe('AnthropicAdapter', () => {
       expect(fetchStub).toHaveBeenCalledOnce()
     })
 
-    it('adjusts the thinking parameter when the endpoint rejects it', async () => {
-      const requests = stubFetch(
-        errorResponse(400, "thinking.type: Input should be 'enabled' or 'disabled'"),
-        reply('Green'),
-      )
-      await expect(adapter.probeVision(CONNECTION)).resolves.toBe('vision')
-      expect(requests[1]!.body.thinking.type).toBe('enabled')
-      expect(requests[1]!.body.thinking.budget_tokens).toBeLessThan(requests[1]!.body.max_tokens)
-    })
+    it.each([
+      [400, 'thinking.type: adaptive is unsupported'],
+      [400, 'thinking is not supported for image requests'],
+      [422, 'invalid max_tokens'],
+      [400, 'messages: invalid request'],
+    ])(
+      'surfaces probe rejection HTTP %i %s without changing parameters',
+      async (status, message) => {
+        const requests = stubFetch(errorResponse(status, message), reply('Green'))
+        await expect(adapter.probeVision(CONNECTION)).rejects.toMatchObject({
+          message,
+          code: 'INVALID_REQUEST',
+        })
+        expect(requests).toHaveLength(1)
+        expect(requests[0]!.body).toMatchObject({
+          thinking: { type: 'adaptive', display: 'summarized' },
+          output_config: { effort: 'high' },
+          max_tokens: 512,
+        })
+      },
+    )
 
     it('stops when cancelled', async () => {
       const controller = new AbortController()
@@ -1243,22 +1560,24 @@ describe('AnthropicAdapter', () => {
 })
 
 describe('toModelMessages', () => {
-  const agentContent = (messages: ChatMessage[], replay?: EndpointBehavior['replay']) =>
-    (toModelMessages(messages, replay)[1] as { content: { type: string }[] }).content
+  const agentContent = (messages: ChatMessage[]) => toModelMessages(messages)[1]!.content
 
   it('replays thinking in order, with its signature', () => {
-    const content = agentContent(TWO_TURNS) as any[]
-    expect(content.map((c) => c.type)).toEqual(['reasoning', 'tool-call'])
-    expect(content[0].providerOptions.anthropic.signature).toBe('sig-1')
+    const content = agentContent(TWO_TURNS)
+    expect(content.map((c) => c.type)).toEqual(['thinking', 'tool_use'])
+    expect(content[0]).toMatchObject({ type: 'thinking', signature: 'sig-1' })
   })
 
   it('keeps thinking text from endpoints that send no signature', () => {
     const content = agentContent([
       { role: 'user', content: 'q' },
       { role: 'assistant', parts: [{ type: 'reasoning', text: 'unsigned plan' }, USE_TOOL] },
-    ]) as any[]
-    expect(content[0].text).toBe('unsigned plan')
-    expect(content[0].providerOptions.anthropic.signature).toBeTruthy()
+    ])
+    expect(content[0]).toMatchObject({
+      type: 'thinking',
+      thinking: 'unsigned plan',
+    })
+    expect(content[0]).not.toHaveProperty('signature')
   })
 
   it('replays redacted thinking data', () => {
@@ -1276,55 +1595,42 @@ describe('toModelMessages', () => {
           },
         },
       },
-    ]) as any[]
-    expect(content[0].providerOptions.anthropic.redactedData).toBe('abc')
+    ])
+    expect(content[0]).toEqual({ type: 'redacted_thinking', data: 'abc' })
   })
 
-  it('fill-missing adds a block only where one is missing', () => {
-    const messages = toModelMessages(TWO_TURNS, 'fill-missing') as any[]
-    expect(messages[1].content.map((c: any) => c.type)).toEqual(['reasoning', 'tool-call'])
-    expect(messages[1].content[0].text).toBe('plan')
-    expect(messages[3].content.map((c: any) => c.type)).toEqual(['reasoning', 'text'])
-    expect(messages[3].content[0].text).toBe('')
-  })
-
-  it('current-turn drops only thinking from before the last user message', () => {
-    const history: ChatMessage[] = [
-      ...TWO_TURNS,
-      SIGNED_REPLY,
-      { role: 'tool', toolCallId: 'call_1', name: 'x', content: 'r' },
-    ]
-    const messages = toModelMessages(history, 'current-turn') as any[]
-    expect(messages[1].content.map((c: any) => c.type)).toEqual(['tool-call'])
-    expect(messages[5].content.map((c: any) => c.type)).toEqual(['reasoning', 'tool-call'])
-  })
-
-  it('omit drops all thinking', () => {
-    expect(agentContent(TWO_TURNS, 'omit').map((c) => c.type)).toEqual(['tool-call'])
+  it('never invents missing thinking blocks', () => {
+    expect(
+      agentContent([
+        { role: 'user', content: 'go' },
+        { role: 'assistant', parts: [USE_TOOL] },
+      ]).map((c) => c.type),
+    ).toEqual(['tool_use'])
   })
 
   it('sends empty input for arguments the protocol cannot represent, keeping the call', () => {
     const content = (reply: string) =>
-      (
-        toModelMessages([
-          { role: 'user', content: 'q' },
-          {
-            role: 'assistant',
-            parts: [{ type: 'tool-call', id: 'c1', name: 'x', arguments: reply }],
-          },
-          { role: 'tool', toolCallId: 'c1', name: 'x', content: 'r' },
-        ])[1] as any
-      ).content[0]
-    expect(content('{"a":1}')).toMatchObject({ toolCallId: 'c1', input: { a: 1 } })
-    expect(content('{"a":')).toMatchObject({ toolCallId: 'c1', input: {} })
-    expect(content('[1,2]')).toMatchObject({ toolCallId: 'c1', input: {} })
-    expect(content('')).toMatchObject({ toolCallId: 'c1', input: {} })
+      agentContent([
+        { role: 'user', content: 'q' },
+        {
+          role: 'assistant',
+          parts: [{ type: 'tool-call', id: 'c1', name: 'x', arguments: reply }],
+        },
+        { role: 'tool', toolCallId: 'c1', name: 'x', content: 'r' },
+      ])[0]
+    expect(content('{"a":1}')).toMatchObject({ type: 'tool_use', id: 'c1', input: { a: 1 } })
+    expect(content('{"a":')).toMatchObject({ type: 'tool_use', id: 'c1', input: {} })
+    expect(content('[1,2]')).toMatchObject({ type: 'tool_use', id: 'c1', input: {} })
+    expect(content('')).toMatchObject({ type: 'tool_use', id: 'c1', input: {} })
   })
 
   describe('replay state', () => {
-    const signature = (message: ChatMessage, target?: Parameters<typeof toModelMessages>[2]) =>
-      (toModelMessages([{ role: 'user', content: 'q' }, message], 'verbatim', target)[1] as any)
-        .content[0].providerOptions.anthropic.signature
+    const signature = (message: ChatMessage, target?: Parameters<typeof toModelMessages>[1]) => {
+      const block = toModelMessages([{ role: 'user', content: 'q' }, message], target)[1]!
+        .content[0]
+      assert(block?.type === 'thinking')
+      return block.signature
+    }
 
     it('uses the signature on the model that wrote it', () => {
       expect(signature(SIGNED_REPLY, { model: 'some-model' })).toBe('sig-1')
@@ -1332,12 +1638,15 @@ describe('toModelMessages', () => {
 
     it('keeps the thinking text but not the signature on another model', () => {
       const onDegrade = vi.fn()
-      const messages = toModelMessages([{ role: 'user', content: 'q' }, SIGNED_REPLY], 'verbatim', {
+      const messages = toModelMessages([{ role: 'user', content: 'q' }, SIGNED_REPLY], {
         model: 'other-model',
         onDegrade,
-      }) as any[]
-      expect(messages[1].content[0].text).toBe('plan')
-      expect(messages[1].content[0].providerOptions.anthropic.signature).toBe('unsigned')
+      })
+      expect(messages[1]!.content[0]).toMatchObject({
+        type: 'thinking',
+        thinking: 'plan',
+      })
+      expect(messages[1]!.content[0]).not.toHaveProperty('signature')
       // 换模型是正常情况，不算元数据损坏
       expect(onDegrade).not.toHaveBeenCalled()
     })
@@ -1403,8 +1712,73 @@ describe('toModelMessages', () => {
         ...SIGNED_REPLY,
         source: { ...SIGNED_REPLY.source!, ...source },
       }
-      expect(signature(message, { model: 'some-model', onDegrade })).toBe('unsigned')
+      expect(signature(message, { model: 'some-model', onDegrade })).toBeUndefined()
       expect(onDegrade).toHaveBeenCalledOnce()
+    })
+
+    it('omits redacted thinking when switching models instead of sending an empty thinking block', () => {
+      const reply: AssistantMessage = {
+        role: 'assistant',
+        parts: [{ type: 'reasoning', text: '' }, { type: 'text', text: 'answer' }],
+        source: {
+          endpoint: 'anthropic',
+          model: 'some-model',
+          replayState: {
+            response: { kind: 'anthropic-messages', version: 1, model: 'some-model' },
+            blocks: [{ type: 'reasoning', redactedData: 'abc' }, { type: 'text' }],
+          },
+        },
+      }
+      const onDegrade = vi.fn()
+      const wire = toModelMessages([{ role: 'user', content: 'q' }, reply], {
+        model: 'other-model',
+        onDegrade,
+      })
+      expect(wire[1]!.content).toEqual([{ type: 'text', text: 'answer' }])
+      expect(onDegrade).not.toHaveBeenCalled()
+    })
+
+    it('does not trigger onDegrade when switching away from another protocol', () => {
+      const onDegrade = vi.fn()
+      const fromOther: AssistantMessage = {
+        ...SIGNED_REPLY,
+        source: {
+          endpoint: 'anthropic',
+          model: 'old-model',
+          replayState: { response: { kind: 'other', version: 1, model: 'old-model' }, blocks: [] },
+        },
+      }
+      toModelMessages([{ role: 'user', content: 'q' }, fromOther], {
+        model: 'new-model',
+        onDegrade,
+      })
+      expect(onDegrade).not.toHaveBeenCalled()
+    })
+
+    it('merges consecutive same-role messages across pause_turn and skipped assistant turns', () => {
+      const wire = toModelMessages([
+        { role: 'user', content: 'first' },
+        { role: 'assistant', parts: [{ type: 'reasoning', text: '' }] },
+        { role: 'user', content: 'second' },
+        { role: 'assistant', parts: [{ type: 'text', text: 'part 1' }] },
+        { role: 'assistant', parts: [{ type: 'text', text: 'part 2' }] },
+      ])
+      expect(wire).toEqual([
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'first' },
+            { type: 'text', text: 'second' },
+          ],
+        },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'part 1' },
+            { type: 'text', text: 'part 2' },
+          ],
+        },
+      ])
     })
 
     it('warns once per problem while sending the content anyway', async () => {
@@ -1426,58 +1800,13 @@ describe('toModelMessages', () => {
       await run(adapter, { messages: history })
       await run(adapter, { messages: history })
       expect(warn).toHaveBeenCalledOnce()
-      expect(requests[1]!.body.messages[1].content[0].thinking).toBe('plan')
+      expect(requests[1]!.body.messages[1]!.content[0]).toMatchObject({
+        type: 'thinking',
+        thinking: 'plan',
+      })
       warn.mockRestore()
       vi.unstubAllGlobals()
     })
-  })
-})
-
-describe('adjustBehavior', () => {
-  const base: EndpointBehavior = { replay: 'verbatim', thinking: 'adaptive' }
-
-  it.each([
-    'The `content[].thinking` in the thinking mode must be passed back to the API.',
-    'The `reasoning_content` in the thinking mode must be passed back to the API',
-    'Missing `reasoning_content` field in the assistant message at message index 3',
-    'thinking is enabled but reasoning_content is missing in assistant tool call message at index 2',
-  ])('fills in missing thinking for: %s', (message) => {
-    expect(adjustBehavior(base, message)?.replay).toBe('fill-missing')
-  })
-
-  it('steps down the replay scope on signature errors', () => {
-    const message =
-      'Invalid `signature` in `thinking` block. The block is bound to a different conversation.'
-    expect(adjustBehavior(base, message)?.replay).toBe('current-turn')
-    expect(adjustBehavior({ ...base, replay: 'fill-missing' }, message)?.replay).toBe(
-      'current-turn',
-    )
-    expect(adjustBehavior({ ...base, replay: 'current-turn' }, message)?.replay).toBe('omit')
-    expect(adjustBehavior({ ...base, replay: 'omit' }, message)).toBeNull()
-  })
-
-  it('switches the thinking parameter when adaptive is rejected', () => {
-    const message = "thinking.type: Input should be 'enabled' or 'disabled'"
-    expect(adjustBehavior(base, message)?.thinking).toBe('budget')
-    expect(adjustBehavior({ ...base, thinking: 'budget' }, message)).toBeNull()
-  })
-
-  it('does not mistake a thinking parameter error for missing thinking blocks', () => {
-    const message = 'thinking.budget_tokens: Field required'
-    expect(adjustBehavior(base, message)).toEqual({ replay: 'verbatim', thinking: 'budget' })
-  })
-
-  it('reads the full signature error as a signature problem', () => {
-    const message =
-      'messages.5.content.0: Invalid `signature` in `thinking` block. The block is bound to a ' +
-      'different conversation. Remove the block, or set `thinking.block_binding.prefix_mismatch_behavior` ' +
-      'to "drop_block". That setting requires the `thinking-binding-controls-2026-08-01` value.'
-    expect(adjustBehavior(base, message)?.replay).toBe('current-turn')
-  })
-
-  it('leaves unrelated errors alone', () => {
-    expect(adjustBehavior(base, 'messages: field required')).toBeNull()
-    expect(adjustBehavior(base, 'max_tokens: must be less than 8192')).toBeNull()
   })
 })
 
@@ -1525,10 +1854,12 @@ describe('llmAnthropic', () => {
 
     const signal = new AbortController().signal
     const call = await ctx.llm.prepareCall(signal)
-    const chunks = await collect(call.stream({ messages: [{ role: 'user', content: 'hi' }] }, signal))
+    const chunks = await collect(
+      call.stream({ messages: [{ role: 'user', content: 'hi' }] }, signal),
+    )
 
     expect(assemble(chunks).blocks()).toEqual([{ type: 'text', text: 'hello' }])
-    expect(requests[1]!.headers.get('x-api-key')).toBe('sk-x')
+    expect(requests[1]!.headers.get('authorization')).toBe('Bearer sk-x')
     expect(requests[1]!.body.model).toBe('m')
 
     warn.mockRestore()

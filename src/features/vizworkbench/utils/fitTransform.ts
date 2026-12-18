@@ -59,3 +59,31 @@ export function fitPointToMatrixCell(
     row: Math.floor(((cy - t.oy) * rows) / t.drawH),
   }
 }
+
+export interface ViewCamera {
+  zoom: number
+  panX: number
+  panY: number
+}
+
+export const MAX_VIEW_ZOOM = 40
+
+/** The image is transformed around the top-left corner of the CSS viewport. */
+export function cameraTransform(fit: FitTransform, camera: ViewCamera): FitTransform {
+  const { zoom, panX, panY } = camera
+  return {
+    ox: panX + fit.ox * zoom,
+    oy: panY + fit.oy * zoom,
+    drawW: fit.drawW * zoom,
+    drawH: fit.drawH * zoom,
+    scaleVal: fit.scaleVal * zoom,
+  }
+}
+
+export function zoomCamera(camera: ViewCamera, x: number, y: number, zoom: number): ViewCamera {
+  const next = Math.max(1, Math.min(MAX_VIEW_ZOOM, zoom))
+  if (next === camera.zoom) return camera
+  if (next === 1) return { zoom: 1, panX: 0, panY: 0 }
+  const scale = next / camera.zoom
+  return { zoom: next, panX: x - scale * (x - camera.panX), panY: y - scale * (y - camera.panY) }
+}

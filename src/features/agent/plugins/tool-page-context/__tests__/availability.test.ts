@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { store, setZarrStore } from '@/services/zarr/zarrSharedState'
+import { ZarrStore } from '@/services/zarr/zarrStore'
 import { Context } from '@deepseek-ai/cordis'
 import {
   registerContextProviders,
@@ -27,7 +29,9 @@ describe('get_kmeans availability wording', () => {
     const ctx = await makeContext()
     try {
       const result = await ctx.tools.execute(call('get_kmeans', { withImage: false }))
-      expect(result.content).toContain('KMeans clustering is not available in the current page context')
+      expect(result.content).toContain(
+        'KMeans clustering is not available in the current page context',
+      )
     } finally {
       await ctx.fiber.dispose()
     }
@@ -59,4 +63,37 @@ describe('get_pixel_spectrum cold read', () => {
       await ctx.fiber.dispose()
     }
   })
+})
+
+it('forwards stop from the tool into coordinate lookup and pending pixel reads', async () => {
+  const ctx = await makeContext()
+  const previous = store
+  const zarr = new ZarrStore('https://fixture.test/run.zarr')
+  const controller = new AbortController()
+  const lookup = vi.spyOn(zarr, 'findPixelByXY').mockResolvedValue(2)
+  const read = vi.spyOn(zarr, 'getPixelSpectrum').mockImplementation(
+    (_index, options) =>
+      new Promise((_, reject) => {
+        options!.signal!.addEventListener('abort', () => reject(options!.signal!.reason), {
+          once: true,
+        })
+      }),
+  )
+  try {
+    setZarrStore(zarr)
+    const result = ctx.tools.execute({
+      ...call('get_pixel_spectrum', { x: 1, y: 2 }),
+      signal: controller.signal,
+    })
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce())
+    expect(lookup.mock.calls[0]?.[2]?.signal).toBe(read.mock.calls[0]?.[1]?.signal)
+    controller.abort()
+    expect((await result).error?.code).toBe('ABORTED')
+    expect(read.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
+  } finally {
+    controller.abort()
+    setZarrStore(previous)
+    zarr.dispose()
+    await ctx.fiber.dispose()
+  }
 })

@@ -24,12 +24,15 @@ import * as agentInstructions from '../plugins/agent-instructions'
 import { AnalysisBindingService } from '../plugins/analysis-binding'
 import { ToolRuntime } from '../plugins/tools'
 import * as toolArchive from '../plugins/tool-archive'
+import * as toolViewFigures from '../plugins/tool-view-figures'
 import * as toolBackendApi from '../plugins/tool-backend-api'
 import * as toolKegg from '../plugins/tool-kegg'
 import * as toolSxoKegg from '../plugins/tool-sxo-kegg'
 import * as toolKnowledge from '../plugins/tool-knowledge'
 import * as toolLiterature from '../plugins/tool-literature'
 import * as toolWebSearch from '../plugins/tool-web-search'
+import * as toolExaSearch from '../plugins/tool-exa-search'
+import * as toolIonView from '../plugins/tool-ion-view'
 import * as toolIonImage from '../plugins/tool-ion-image'
 import * as toolPageContext from '../plugins/tool-page-context'
 import { SkillsRegistry } from '../plugins/skill'
@@ -75,14 +78,17 @@ export const baseBundle: BundleRow[] = [
   // 工具和技能
   { id: 'tools', plugin: ToolRuntime },
   { id: 'tool-archive', plugin: toolArchive },
+  { id: 'tool-view-figures', plugin: toolViewFigures },
   { id: 'tool-backend-api', plugin: toolBackendApi },
   { id: 'tool-kegg', plugin: toolKegg },
   { id: 'tool-sxo-kegg', plugin: toolSxoKegg },
   { id: 'tool-knowledge', plugin: toolKnowledge },
   { id: 'tool-literature', plugin: toolLiterature },
   { id: 'tool-web-search', plugin: toolWebSearch },
+  { id: 'tool-exa-search', plugin: toolExaSearch },
   { id: 'tool-page-context', plugin: toolPageContext },
   { id: 'tool-ion-image', plugin: toolIonImage },
+  { id: 'tool-ion-view', plugin: toolIonView },
   { id: 'skill', plugin: SkillsRegistry },
   { id: 'skill-bundled', plugin: skillBundled },
   { id: 'tool-skill', plugin: toolSkill },

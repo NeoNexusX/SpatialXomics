@@ -11,7 +11,7 @@ import {
 } from './uploadResume'
 import { openMultipartSession, normalizeEtag, type MultipartUploadSession } from './ossMultipart'
 import { abortIntentOf, messageOf, reasonOf } from './uploadAbort'
-import { OSS_UPLOAD, ENV, pickPartPlan, planForPartSize } from '@/shared/config'
+import { OSS_UPLOAD, getConfig, pickPartPlan, planForPartSize } from '@/shared/config'
 import { generateDatasetFilename } from './filenameGenerator'
 import { PartQueue } from './partQueue'
 import { UploadProgressMeter } from './zipSizeEstimator'
@@ -231,6 +231,8 @@ export async function uploadImzmlZipFileOSS({
   // -----------------------------------------------------------
   // 阶段 4 & 5：边压缩边直传
   // -----------------------------------------------------------
+  // 正式服为传输加速域名；测试服不配，按 region 走地域域名
+  const uploadEndpoint = getConfig().oss.uploadEndpoint
   const clientOptions = {
     region: `oss-${ossData.oss_region_id}`,
     accessKeyId: ossData.oss_sts_token.AccessKeyId,
@@ -239,10 +241,9 @@ export async function uploadImzmlZipFileOSS({
     authorizationV4: true,
     bucket: ossData.oss_bucket,
     timeout: OSS_UPLOAD.timeout,
-    // endpoint is a bare domain (VITE_OSS_ENDPOINT); force https so ali-oss
-    // does not fall back to http:// when assembling the request URL
+    // endpoint is a bare domain; force https so ali-oss doesn't build http:// URLs
     secure: true,
-    ...(ENV.ossEndpoint ? { endpoint: ENV.ossEndpoint } : {}),
+    ...(uploadEndpoint ? { endpoint: uploadEndpoint } : {}),
   }
   // 延迟加载：只有真正开始上传才需要 ali-oss
   const { default: OSS } = await import('ali-oss')

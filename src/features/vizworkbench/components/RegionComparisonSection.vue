@@ -62,12 +62,15 @@ watch(expanded, async (open) => {
         :spectrum-mode="spectrumMode"
         :comparing="comparison.comparing"
         :progress="comparison.progress"
+        :download-bytes="comparison.downloadBytes"
+        :pending-download="comparison.pendingDownload"
         :error="comparison.error"
         :can-compare="comparison.canCompare"
         :color-a="comparison.colorA"
         :color-b="comparison.colorB"
         @compare="comparison.compare()"
         @cancel="comparison.cancel()"
+        @confirm-download="comparison.confirmDownload()"
       >
         <template #preview>
           <!-- Only the selected A/B regions are drawn, so the thumbnail stays on the current comparison. -->

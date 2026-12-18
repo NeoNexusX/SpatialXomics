@@ -6,8 +6,8 @@
  *
  * zarr_url is the CDN URL of the run's zarr root directory. Its domain is
  * configured by the backend per environment (test server: gdn, production:
- * cdn) and used as-is; objects are read from it by zarrHttpClient without
- * credentials.
+ * cdn) and used as-is; objects are read from it by zarrFetch (through the
+ * shared ZarrReader) without credentials.
  */
 
 import { auth_api } from '@/shared/api/httpClient'
@@ -28,9 +28,11 @@ interface ZarrAccessResponse {
  * scheme would otherwise resolve as a path relative to the current page.
  * The trailing slash is normalized so object paths can be appended.
  */
-export async function getZarrUrl(runId: string): Promise<string> {
+export async function getZarrUrl(runId: string, signal?: AbortSignal): Promise<string> {
   if (!runId) throw new Error('[zarrAccessApi] runId is required')
-  const data = await unwrap(auth_api.get<ZarrAccessResponse>(`/processes/${runId}/zarr`))
+  const data = await unwrap(
+    auth_api.get<ZarrAccessResponse>(`/processes/${runId}/zarr`, { signal }),
+  )
   let url: URL
   try {
     url = new URL(data?.zarr_url ?? '')

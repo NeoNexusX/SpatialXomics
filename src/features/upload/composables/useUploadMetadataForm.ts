@@ -103,6 +103,11 @@ export function useUploadMetadataForm() {
     form.value.analyzer = ''
     form.value.pixel_size_horizontal = ''
     form.value.pixel_size_vertical = ''
+    // spectrum/storage mode 同属 imzML 解析字段：换文件时若新文件缺这些
+    // cvParam，applyParsedSettings 的 if 不触发，不清空会把上一个文件的
+    // 值悄悄带给下一个文件（必填校验还拦不住）。
+    form.value.spectrum_mode = ''
+    form.value.storage_mode = ''
     detectedSpectrumMode.value = ''
     detectedStorageMode.value = ''
   }

@@ -4,8 +4,9 @@ import { computed, shallowRef } from 'vue'
 import { ArrowUpIcon, ImagePlusIcon, SquareIcon, XIcon } from '@lucide/vue'
 import { useFileDialog } from '@vueuse/core'
 import { useImageAttachments } from '../../composables/useImageAttachments'
+import type { UploadImage } from '../../plugins/agent'
 import type { ContextPressure } from '../../plugins/token-meter'
-import type { TokenUsage } from '../../plugins/llm'
+import type { UsageSummary } from '../../plugins/llm'
 import Context from '../ai-elements/Context.vue'
 import { Attachment, AttachmentAction, AttachmentActions, AttachmentMedia } from '../ui/attachment'
 import {
@@ -20,12 +21,12 @@ const props = defineProps<{
   streaming: boolean
   disabled?: boolean
   pressure?: ContextPressure | null
-  tokenUsage?: TokenUsage
+  tokenUsage?: UsageSummary
   canCompact?: boolean
 }>()
 
 const emit = defineEmits<{
-  send: [text: string, images: string[] | undefined, acknowledge: (accepted: boolean) => void]
+  send: [text: string, images: UploadImage[] | undefined, acknowledge: (accepted: boolean) => void]
   stop: []
   openConnection: []
   compact: []
@@ -98,7 +99,11 @@ function onPaste(event: ClipboardEvent): void {
         class="size-14 overflow-hidden rounded-2xl"
       >
         <AttachmentMedia class="size-14 rounded-none">
-          <img :src="image" :alt="$t('common.agent.imageAlt')" class="size-full object-cover" />
+          <img
+            :src="image.dataUrl"
+            :alt="$t('common.agent.imageAlt')"
+            class="size-full object-cover"
+          />
         </AttachmentMedia>
         <AttachmentActions class="top-1 right-1">
           <AttachmentAction

@@ -19,6 +19,7 @@ import {
   mzAxisRef,
 } from '@/services/zarr/zarrSharedState'
 import type {
+  AnalysisSelection,
   AnnotationPanelState,
   AnnotationRankRange,
   AnnotationRow,
@@ -41,6 +42,8 @@ const STATS_SAMPLE_PIXELS = 10000
 // ---- 实例级数据 provider 注册表 ----
 
 export interface AnalysisContextProviders {
+  acquiredMask?: () => Uint8Array | null
+  ionViewport?: () => import('@/features/vizworkbench/utils/ionScene').IonViewport | null
   selectedIon?: () => {
     mz: number
     tolerance: number
@@ -74,6 +77,8 @@ export interface AnalysisContextProviders {
   annotations?: () => {
     count: number
     rows: () => AnnotationRow[]
+    /** Pin this row version now and defer projecting large candidate lists until needed. */
+    captureRows?: () => () => AnnotationRow[]
     weights?: AnnotationScoreWeights
     panel?: () => Omit<AnnotationPanelState, 'rows'> | null
     panelRows?: () => AnnotationRow[] | null
@@ -124,7 +129,8 @@ export function unregisterContextProviders(keys?: (keyof AnalysisContextProvider
 }
 
 /** 全部注释行（get_annotation 精确查询与 tool-kegg 排名工具用）；注释面板还没有结果时为 null */
-export function getAnnotationRows(): AnnotationRow[] | null {
+export function getAnnotationRows(turn?: TurnPage): AnnotationRow[] | null {
+  if (turn) return turn.annotations?.rows() ?? null
   return providers.annotations?.()?.rows() ?? null
 }
 
@@ -133,16 +139,32 @@ export function getAnnotationWeights(): AnnotationScoreWeights | null {
   return providers.annotations?.()?.weights ?? null
 }
 
-/** Capture identities only, without copying matrices or expanding annotation rows. */
-export function buildAnalysisSelection() {
+export function clusterSelection() {
+  const state = providers.kmeans?.()
+  return { clusters: [...(state?.selectedIds ?? [])], kmeansK: state?.k }
+}
+
+export function pixelSelection() {
   const pixel = pixelSpectrum.value
+  return pixel ? { index: pixel.pixelIndex, x: pixel.x, y: pixel.y } : undefined
+}
+
+export function annotationSelection() {
+  const state = providers.annotations?.()
   return {
-    clusters: [...(providers.kmeans?.()?.selectedIds ?? [])],
-    kmeansK: providers.kmeans?.()?.k,
-    pixel: pixel ? { index: pixel.pixelIndex, x: pixel.x, y: pixel.y } : undefined,
-    annotationWeights: providers.annotations?.()?.weights,
-    annotationOrder: providers.annotations?.()?.orderSignature?.(),
+    annotationWeights: state?.weights ? { ...state.weights } : undefined,
+    annotationOrder: state?.orderSignature?.(),
   }
+}
+
+export function selectedIonTarget() {
+  const ion = providers.selectedIon?.()
+  return ion ? { mz: ion.mz, tolerance: ion.tolerance } : undefined
+}
+
+/** Capture all identities once per turn. Individual guards read only their dependency. */
+export function buildAnalysisSelection() {
+  return { ...clusterSelection(), pixel: pixelSelection(), ...annotationSelection() }
 }
 
 // ---- 数据集段构建 ----
@@ -186,6 +208,85 @@ export function buildDatasetOverview(): DatasetOverview | undefined {
 
 // ---- 离子图段构建 ----
 
+export function getAcquiredMask(turn?: TurnPage): Uint8Array | null {
+  if (turn) return turn.acquiredMask
+  return providers.acquiredMask?.() ?? null
+}
+
+export function getIonViewport() {
+  return providers.ionViewport?.() ?? null
+}
+
+// Only plain, small panel values pass through here. Raster buffers are replaced by
+// the workbench on update and can be shared read-only for the duration of a turn.
+function panelCopy<T>(value: T): T {
+  return value == null ? value : (jsonSafe(value) as T)
+}
+
+function captureAnnotations() {
+  const state = providers.annotations?.()
+  if (!state) return null
+  const panel = state.panel?.()
+  const header = panel ? panelCopy({ ...panel, weights: state.weights ?? null }) : null
+  if (state.captureRows) {
+    const project = state.captureRows()
+    let rows: AnnotationRow[] | undefined
+    return { panel: header, rows: () => (rows ??= project()), pageRows: undefined }
+  }
+  // Older providers can read mutable state, so materialize their rows now.
+  const rows = panelCopy(state.rows())
+  return { panel: header, rows: () => rows, pageRows: panelCopy(state.panelRows?.()) }
+}
+
+/** Runtime-only inputs captured synchronously before admission. Never persist
+ * these buffers, closures or provider objects in the session or model request. */
+export type TurnPage = ReturnType<typeof captureTurnPage>
+
+export function captureTurnPage(
+  target: PageState['selectedIon'],
+  selection: AnalysisSelection = buildAnalysisSelection(),
+) {
+  const ion = getSelectedIon()
+  const sameIon = ion?.mz === target?.mz && ion?.tolerance === target?.tolerance
+  const viewport = sameIon ? getIonViewport() : null
+  const dataset = panelCopy(buildDatasetState())
+  // A regenerated question may reference a different ion from the one on screen.
+  if (dataset && !sameIon) {
+    dataset.displayRange = null
+    dataset.imageInfo.displayedImage = { nonZero: null, intensitySum: null }
+  }
+  return {
+    selection,
+    target,
+    ion: sameIon && ion ? { ...ion, view: panelCopy(ion.view) } : null,
+    viewport: viewport
+      ? {
+          ...viewport,
+          scene: {
+            ...viewport.scene,
+            channels: viewport.scene.channels?.map((channel) => ({
+              ...channel,
+              color: { ...channel.color },
+            })),
+          },
+        }
+      : null,
+    acquiredMask: getAcquiredMask(),
+    header: panelCopy(buildPageHeader()),
+    dataset,
+    overview: buildDatasetOverview(),
+    pixel: pixelSpectrum.value ? { ...pixelSpectrum.value } : null,
+    axis: mzAxisRef.value,
+    mean: meanSpectrumRef.value,
+    hasKmeans: hasKmeansContext(),
+    kmeans: panelCopy(buildKmeansState()),
+    kmeansOverlay: getKmeansOverlayData(),
+    umap: buildUmapState(),
+    umapOverlay: getUmapOverlayData(),
+    annotations: captureAnnotations(),
+  }
+}
+
 export function getSelectedIon() {
   return providers.selectedIon?.() ?? null
 }
@@ -200,6 +301,9 @@ export function buildIonImageStats(ion = getSelectedIon()): IonImageStats | unde
   let sum = 0
   let nonzero = 0
 
+  // Collect actual positive hotspots during the statistics pass. Filling the
+  // list with background pixels would give the model false arrow targets.
+  const strongest: number[] = []
   for (let i = 0; i < total; i++) {
     const v = Number.isFinite(matrix[i]) ? matrix[i]! : 0
     if (v > max) max = v
@@ -207,30 +311,19 @@ export function buildIonImageStats(ion = getSelectedIon()): IonImageStats | unde
       sum += v
       nonzero++
     }
+    if (v <= 0 || (strongest.length === 3 && v <= matrix[strongest[2]!]!)) continue
+    let pos = strongest.length
+    while (pos > 0 && matrix[strongest[pos - 1]!]! < v) pos--
+    strongest.splice(pos, 0, i)
+    if (strongest.length > 3) strongest.pop()
   }
-
   const mean = nonzero > 0 ? sum / nonzero : 0
   const nonzeroRatio = nonzero / total
-
-  // 热点：找最大的 3 个
-  const hotspots: { x: number; y: number; intensity: number }[] = []
-  const top3 = new Array<{ idx: number; val: number }>(3)
-  for (let i = 0; i < 3; i++) top3[i] = { idx: -1, val: -Infinity }
-  for (let i = 0; i < total; i++) {
-    const v = Number.isFinite(matrix[i]) ? matrix[i]! : 0
-    for (let j = 0; j < 3; j++) {
-      if (v > top3[j]!.val) {
-        top3.splice(j, 0, { idx: i, val: v })
-        top3.pop()
-        break
-      }
-    }
-  }
-  for (const t of top3) {
-    if (t.idx >= 0) {
-      hotspots.push({ x: t.idx % width, y: Math.floor(t.idx / width), intensity: t.val })
-    }
-  }
+  const hotspots = strongest.map((i) => ({
+    x: i % width,
+    y: Math.floor(i / width),
+    intensity: matrix[i]!,
+  }))
 
   // 分位数：等距抽样排序
   const step = Math.max(1, Math.ceil(total / STATS_SAMPLE_PIXELS))
@@ -274,19 +367,15 @@ export function buildMeanSpectrumPeakWindow(
   limit: number,
   mzMin = -Infinity,
   mzMax = Infinity,
+  turn?: TurnPage,
 ): { window: RankWindow; peaks: SpectrumPeak[] } {
-  const axis = mzAxisRef.value
-  const intensity = meanSpectrumRef.value
+  const axis = turn ? turn.axis : mzAxisRef.value
+  const intensity = turn ? turn.mean : meanSpectrumRef.value
   if (!axis || !intensity) {
     return { window: rankWindowMeta(0, offset, limit, 0), peaks: [] }
   }
-  // 完整降序排名（不受 top-20 内部 cap 限制——offset 需要到达任意 rank）
-  const all = computeAllSpectrumPeaks(axis, intensity, mzMin, mzMax)
-  const total = all.length
-  const start = Math.min(offset, total)
-  const end = Math.min(start + limit, total)
-  const peaks = all.slice(start, end)
-  return { window: rankWindowMeta(total, offset, limit, peaks.length), peaks }
+  const { window, peaks } = rankSpectrum(axis, intensity, offset, limit, false, mzMin, mzMax)
+  return { window, peaks }
 }
 
 // ---- KMeans 段 ----
@@ -345,7 +434,7 @@ export function getKmeansOverlayData() {
   const labels = view.labels()
   const dims = view.dims()
   if (!rgb || !labels || !dims) return undefined
-  return { rgb, labels, dims, visibleIds: new Set(p!.selectedIds) }
+  return { rgb, labels, dims: { ...dims }, visibleIds: new Set(p!.selectedIds) }
 }
 
 /** UMAP raster inputs for the optional transparent overlay attachment. */
@@ -355,14 +444,17 @@ export function getUmapOverlayData() {
   const rgb = p.rgb()
   const occupancy = p.occupancyMask()
   if (!rgb || !occupancy) return undefined
-  return { rgb, occupancy, dims: p.grid }
+  return { rgb, occupancy, dims: { ...p.grid } }
 }
 
 // ---- UMAP 段 ----
 
-/** UMAP 完整状态（get_umap）：含栅格访问器（附图用）。 */
+/** Raster accessors belong to the overlay, never to the model's summary. */
 export function buildUmapState(): UmapSummary | undefined {
-  return providers.umap?.() ?? undefined
+  const value = providers.umap?.()
+  if (!value) return undefined
+  const { ready, visible, computing, error, grid } = value
+  return { ready, visible, computing, error, grid: { ...grid } }
 }
 
 // ---- 单像素谱段（任意 rank 窗口） ----
@@ -380,36 +472,18 @@ export function buildPixelSpectrumPeaks(
   return { pixel: { index: ps.pixelIndex, x: ps.x, y: ps.y }, peaks }
 }
 
-/** 只读访问当前已加载的单像素全谱（get_pixel_spectrum 附图用；不动窗口 builder）。 */
-export function getLoadedPixelSpectrum(): PixelSpectrum | null {
-  return pixelSpectrum.value
-}
-
-/** 单像素全谱峰（降序，无 cap）：显式像素与末次点击两条附图路径共用。 */
-export function buildPixelSpectrumAllPeaks(ps: PixelSpectrum | null): SpectrumPeak[] {
-  if (!ps || ps.intensity.length === 0) return []
-  return computeAllSpectrumPeaks(ps.mz, ps.intensity)
-}
-
-/** 单像素谱峰的任意 rank 窗口（决策 7）：完整降序排名后按 offset/limit 切片。 */
+// Return the ranked spectrum for plotting only when requested. Never put the
+// full peak array in the model's text result.
 export function buildPixelSpectrumPeakWindow(
   offset: number,
   limit: number,
   ps: PixelSpectrum | null = pixelSpectrum.value,
-):
-  | { pixel: { index: number; x: number; y: number }; window: RankWindow; peaks: SpectrumPeak[] }
-  | undefined {
-  if (!ps || ps.intensity.length === 0) return undefined
-  // 完整降序排名（不受 top-20 内部 cap 限制——offset 需要到达任意 rank）
-  const all = computeAllSpectrumPeaks(ps.mz, ps.intensity)
-  if (!all.length) return undefined
-  const start = Math.min(offset, all.length)
-  const peaks = all.slice(start, Math.min(start + limit, all.length))
-  return {
-    pixel: { index: ps.pixelIndex, x: ps.x, y: ps.y },
-    window: rankWindowMeta(all.length, offset, limit, peaks.length),
-    peaks,
-  }
+  plot = false,
+) {
+  if (!ps || !ps.intensity.length) return undefined
+  const ranked = rankSpectrum(ps.mz, ps.intensity, offset, limit, plot)
+  if (!ranked.window.total) return undefined
+  return { pixel: { index: ps.pixelIndex, x: ps.x, y: ps.y }, ...ranked }
 }
 
 function computeSpectrumTopPeaks(
@@ -419,37 +493,27 @@ function computeSpectrumTopPeaks(
   mzMin = -Infinity,
   mzMax = Infinity,
 ): SpectrumPeak[] {
-  const k = Math.max(1, Math.min(topN, 20))
-  const top: number[] = []
-  const n = Math.min(mz.length, intensity.length)
-  for (let i = 0; i < n; i++) {
-    const value = intensity[i]!
-    if (
-      !Number.isFinite(value) ||
-      value <= 0 ||
-      !Number.isFinite(mz[i]) ||
-      mz[i]! < mzMin ||
-      mz[i]! > mzMax
-    )
-      continue
-    if (top.length === k && value <= intensity[top[k - 1]!]!) continue
-    let pos = top.length
-    while (pos > 0 && intensity[top[pos - 1]!]! < value) pos--
-    top.splice(pos, 0, i)
-    if (top.length > k) top.pop()
-  }
-  return top.map((i) => ({ mz: mz[i]!, intensity: intensity[i]! }))
+  return rankSpectrum(mz, intensity, 0, Math.max(1, Math.min(topN, 20)), false, mzMin, mzMax).peaks
 }
 
-/** 完整降序排名（无 cap）：谱峰窗口的排序阶段。一次性索引排序，O(n log n)。 */
-function computeAllSpectrumPeaks(
+// For short windows keep a bounded list of the best indices. Count all
+// qualifying peaks for pagination. Deep windows and plots sort once.
+function rankSpectrum(
   mz: Float64Array,
   intensity: Float32Array,
+  offset: number,
+  limit: number,
+  plot: boolean,
   mzMin = -Infinity,
   mzMax = Infinity,
-): SpectrumPeak[] {
+) {
   const n = Math.min(mz.length, intensity.length)
+  const end = offset + limit
+  const short = !plot && end <= 128
+  const compare = (a: number, b: number) =>
+    intensity[b]! - intensity[a]! || mz[a]! - mz[b]! || a - b
   const indices: number[] = []
+  let total = 0
   for (let i = 0; i < n; i++) {
     const value = intensity[i]!
     if (
@@ -460,11 +524,27 @@ function computeAllSpectrumPeaks(
       mz[i]! > mzMax
     )
       continue
-    indices.push(i)
+    total++
+    if (!short) {
+      indices.push(i)
+      continue
+    }
+    if (indices.length >= end && compare(i, indices[end - 1]!) >= 0) continue
+    let lo = 0,
+      hi = indices.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (compare(i, indices[mid]!) < 0) hi = mid
+      else lo = mid + 1
+    }
+    indices.splice(lo, 0, i)
+    if (indices.length > end) indices.pop()
   }
-  // 稳定：强度降序，同强度按 m/z 升序（与 computeSpectrumTopPeaks 的序一致）
-  indices.sort((a, b) => intensity[b]! - intensity[a]! || mz[a]! - mz[b]!)
-  return indices.map((i) => ({ mz: mz[i]!, intensity: intensity[i]! }))
+  if (!short) indices.sort(compare)
+  const peak = (i: number): SpectrumPeak => ({ mz: mz[i]!, intensity: intensity[i]! })
+  const all = plot ? indices.map(peak) : undefined
+  const peaks = all ? all.slice(offset, end) : indices.slice(offset, end).map(peak)
+  return { window: rankWindowMeta(total, offset, limit, peaks.length), peaks, all }
 }
 
 // ---- 注释段 ----
@@ -477,10 +557,13 @@ function computeAllSpectrumPeaks(
 export function getAnnotationWindow(
   rankFrom: number,
   rankTo: number,
+  turn?: TurnPage,
 ): { window: AnnotationRankRange; rows: AnnotationRow[] } | undefined {
-  const annotation = providers.annotations?.()
-  if (!annotation) return undefined
-  const rows = annotation.panelRows?.() ?? annotation.rows()
+  const annotation = turn ? null : providers.annotations?.()
+  const rows = turn
+    ? (turn.annotations?.pageRows ?? turn.annotations?.rows())
+    : (annotation?.panelRows?.() ?? annotation?.rows())
+  if (!rows) return undefined
   const sorted = [...rows].sort((a, b) => a.rank - b.rank)
   const total = sorted.length
   const start = Math.min(rankFrom - 1, total)
@@ -535,7 +618,7 @@ const SOURCE_FILE_EXCLUDED_KEYS = new Set([
 ])
 
 /** 递归 JSON 净化：非 JSON 安全值（undefined/函数/Symbol/BigInt）剔除或转 null。 */
-function jsonSafe(value: unknown): unknown {
+export function jsonSafe(value: unknown): unknown {
   if (value == null || typeof value === 'string' || typeof value === 'boolean') return value ?? null
   if (typeof value === 'number') return Number.isFinite(value) ? value : null
   if (typeof value === 'bigint') return null
@@ -579,10 +662,9 @@ export function buildPageHeader(): { datasetName: string; status: string } | und
 }
 
 /** get_ion 的完整离子视图：优先 provider 的 view（含显示参数/通道/ROI），缺省退化为选中 + 统计。 */
-export function buildIonState():
-  | { view: IonView; matrix: Float32Array; width: number; height: number }
-  | undefined {
-  const ion = providers.selectedIon?.()
+export function buildIonState(
+  ion = getSelectedIon(),
+): { view: IonView; matrix: Float32Array; width: number; height: number } | undefined {
   if (!ion) return undefined
   const stats = buildIonImageStats(ion)
   if (ion.view) {
@@ -598,7 +680,7 @@ export function buildIonState():
     view: {
       mz: ion.mz,
       tolerance: ion.tolerance,
-      dataMode: (getSharedZarrContext().dataMode as 'continuous' | 'processed') ?? 'continuous',
+      dataMode: getSharedZarrContext().dataMode ?? 'continuous',
       display: {
         colormap: '',
         intensityScale: '',
@@ -634,8 +716,8 @@ export function buildPageState(): PageState {
   const dataset = buildDatasetOverview()
   if (dataset) state.dataset = dataset
 
-  const ion = providers.selectedIon?.()
-  if (ion) state.selectedIon = { mz: ion.mz, tolerance: ion.tolerance }
+  const ion = selectedIonTarget()
+  if (ion) state.selectedIon = ion
 
   const kmeans = providers.kmeans?.()
   if (kmeans) {

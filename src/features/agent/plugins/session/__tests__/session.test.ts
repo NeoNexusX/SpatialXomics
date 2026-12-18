@@ -2,6 +2,38 @@ import { describe, expect, it, vi } from 'vitest'
 import { createMemoryStorage, type SessionStorage } from '../../session-persistence'
 import type { UserMessage } from '../../llm'
 import { eventMessage, Session, type SessionEventInput } from '../index'
+import { parseEvent } from '../schema'
+
+describe('generation settings in session logs', () => {
+  const event = { seq: 0, id: 'e', time: 1, attemptId: 'a' }
+  const request = {
+    nodes: [],
+    route: { endpoint: 'anthropic', baseUrl: 'https://llm.test/v1', model: 'm' },
+    contextWindow: 256_000,
+    imageMode: 'image',
+    purpose: 'conversation',
+  }
+
+  it('reads historical request and transport events without requiring an effort', () => {
+    const context = { ...event, type: 'request/context', request: { ...request, turnStart: 0 } }
+    const strategy = {
+      ...event,
+      type: 'transport/strategy',
+      strategy: { replay: 'current-turn', thinking: 'budget' },
+    }
+    expect(parseEvent(context)).toEqual(context)
+    expect(parseEvent(strategy)).toEqual(strategy)
+  })
+
+  it('preserves the selected effort in new snapshots', () => {
+    const context = {
+      ...event,
+      type: 'request/context',
+      request: { ...request, effort: 'max', maxTokens: 131_072 },
+    }
+    expect(parseEvent(context)).toEqual(context)
+  })
+})
 
 const instructions = (text: string) =>
   ({ type: 'instructions/set', name: 'AGENTS.md', text }) as const

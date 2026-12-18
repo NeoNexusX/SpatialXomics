@@ -29,6 +29,18 @@ export function setZarrStore(next: ZarrStore | null): void {
   store = next
 }
 
+/** 当前会话的 run 与 zarr 根 URL：UMAP 读取同一个 run 时直接复用，不再请求后端 */
+let zarrSource: { runId: string; url: string } | null = null
+
+export function setZarrSource(next: { runId: string; url: string } | null): void {
+  zarrSource = next
+}
+
+/** 当前会话已经拿到的 zarr 根 URL（run 不同则返回 null） */
+export function currentZarrUrl(runId: string): string | null {
+  return zarrSource?.runId === runId ? zarrSource.url : null
+}
+
 /** Shared m/z axis (Float64Array). Only populated for continuous mode. */
 export const mzAxisRef = shallowRef<Float64Array | null>(null)
 
@@ -117,6 +129,7 @@ export function getSharedZarrContext(): SharedZarrContext {
  * Shared by useZarrIonImage's disposeZarrState() and init() reset block.
  */
 export function resetZarrSharedState(): void {
+  zarrSource = null
   mzAxisRef.value = null
   ionDims.value = null
   dataModeRef.value = null

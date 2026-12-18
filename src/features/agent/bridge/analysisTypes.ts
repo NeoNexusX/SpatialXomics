@@ -335,6 +335,14 @@ export interface AnnotationPanelState {
   rows: AnnotationRow[]
 }
 
+export interface AnalysisSelection {
+  clusters: number[]
+  kmeansK?: number | null
+  pixel?: { index: number; x: number; y: number }
+  annotationWeights?: AnnotationScoreWeights
+  annotationOrder?: number
+}
+
 /** Immutable analysis context snapshot for turn-start binding capture. */
 export interface PageState {
   /** 数据集概览（zarr 未加载时缺省） */

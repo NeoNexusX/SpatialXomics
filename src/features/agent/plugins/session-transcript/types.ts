@@ -1,8 +1,19 @@
-import type { ImageAttachment, TokenUsage } from '../llm'
+import type { ImageAttachment, TextCitation, UsageSummary, WebSource } from '../llm'
 
 /** 界面上一条助手消息的内容块，顺序就是实际发生的顺序 */
 export type UiPart =
-  | { type: 'text'; text: string }
+  | { type: 'text'; text: string; citations?: TextCitation[] }
+  /** 端点执行的搜索：结果按 callId 回填，可能来自下一条模型回复 */
+  | {
+      type: 'search'
+      id: string
+      callId: string
+      name: string
+      query: string
+      state: 'running' | 'done' | 'error' | 'stopped'
+      sources: WebSource[]
+      errorCode?: string
+    }
   | { type: 'reasoning'; text: string; active: boolean }
   | {
       type: 'tool'
@@ -37,5 +48,5 @@ export interface UiChatItem {
   /** 正在等待重试这一步 */
   retrying?: { retry: number; maxRetries: number }
   /** Main-model attempt usage for this turn. Summary usage stays on compaction events. */
-  usage?: TokenUsage
+  usage?: UsageSummary
 }

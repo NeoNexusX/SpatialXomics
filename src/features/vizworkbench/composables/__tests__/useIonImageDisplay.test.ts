@@ -13,7 +13,9 @@ function setup(values: number[]) {
     ionCols: values.length,
     ionRows: 1,
     loadNormalization: vi.fn(async () => {}),
-    clearNormalization: vi.fn(),
+    clearNormalization: vi.fn(() => {
+      zarr.normalizationFactors = null
+    }),
   })
   const display = useIonImageDisplay(zarr as unknown as ZarrSession)
   return { zarr, display }
@@ -59,10 +61,12 @@ describe('useIonImageDisplay', () => {
   it('divides the image by TIC once the factors arrive, except for processed data', async () => {
     const { zarr, display } = setup([1, 2, 3, 4])
     await display.setIntensityScale('tic')
-    expect(zarr.loadNormalization).toHaveBeenCalledWith('tic')
+    expect(zarr.loadNormalization).toHaveBeenCalledOnce()
+    expect(display.intensityScale).toBe('linear')
     expect(Array.from(display.matrix!)).toEqual([1, 2, 3, 4])
 
     zarr.normalizationFactors = Float32Array.of(2, 2, 4, 0)
+    expect(display.intensityScale).toBe('tic')
     expect(Array.from(display.matrix!)).toEqual([0.5, 1, 0.75, 0])
 
     zarr.isProcessed = true
@@ -74,13 +78,13 @@ describe('useIonImageDisplay', () => {
     expect(display.matrix).toBe(zarr.imageMatrix)
   })
 
-  it('falls back to Linear when the dataset turns out to have no TIC', async () => {
+  it('keeps Linear without clearing the error when the dataset has no TIC', async () => {
     const { zarr, display } = setup([1, 2])
     await display.setIntensityScale('tic')
     zarr.hasTic = false
     await nextTick()
     expect(display.intensityScale).toBe('linear')
-    expect(zarr.clearNormalization).toHaveBeenCalledOnce()
+    expect(zarr.clearNormalization).not.toHaveBeenCalled()
   })
 
   it('resets every display control', async () => {

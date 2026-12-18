@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, TOOL_RESULT_CHARS_EVIDENCE } from '../tools'
 import { rankWindowMeta, resolveRankWindow } from '../../bridge/analysisTypes'
-import { getAnnotationRows } from '../../bridge/analysisContext'
+import { getAnnotationRows, type TurnPage } from '../../bridge/analysisContext'
 import type { AnnotationRow } from '../../bridge/analysisTypes'
 import { adductShiftTable } from '@/shared/chem/adducts'
 import {
@@ -223,7 +223,8 @@ function matchAnnotationRow(row: AnnotationRow, index: PathwayMemberIndex) {
   if (!strength.size) return undefined
   const keggIds = [...strength.keys()].sort()
   const identity = keggIds.reduce<MatchIdentity>(
-    (best, id) => (IDENTITY_RANK[strength.get(id)!] > IDENTITY_RANK[best] ? strength.get(id)! : best),
+    (best, id) =>
+      IDENTITY_RANK[strength.get(id)!] > IDENTITY_RANK[best] ? strength.get(id)! : best,
     'formula',
   )
   return {
@@ -247,6 +248,7 @@ export async function keggPathwayAnnotations(
   pathwayId: string,
   signal?: AbortSignal,
   memberOffset = 0,
+  turn?: TurnPage,
 ): Promise<string> {
   const map = pathwayId
     .trim()
@@ -258,7 +260,7 @@ export async function keggPathwayAnnotations(
   if (!Number.isInteger(memberOffset) || memberOffset < 0) {
     throw new Error('memberOffset must be a non-negative integer')
   }
-  const rows = getAnnotationRows()
+  const rows = getAnnotationRows(turn)
   if (!rows?.length)
     throw new Error('Annotation data is unavailable; load annotations before scanning a pathway')
   const client = new KeggClient(signal)
@@ -606,7 +608,12 @@ export function apply(ctx: Context) {
         },
       },
       execute(args, exec) {
-        return keggPathwayAnnotations(args.pathwayId, exec.signal, args.memberOffset ?? 0)
+        return keggPathwayAnnotations(
+          args.pathwayId,
+          exec.signal,
+          args.memberOffset ?? 0,
+          exec.turnPage,
+        )
       },
     }),
   )

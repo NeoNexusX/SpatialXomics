@@ -11,8 +11,8 @@ import { test, expect } from '@playwright/test'
  *   Authenticated   → 复用 .auth/user.json，直接进已登录页面（Profile、弹窗校验）
  *
  * 测试环境：
- *   本地：npm run dev  → Vite proxy /api/* → .env.development 中的 VITE_BACKEND_URL
- *   CI：  npm run preview → Vite proxy /api/* → .env.production 中的 VITE_BACKEND_URL
+ *   本地：npm run dev     → Vite proxy /api/* → env/.env 中的 VITE_BACKEND_URL
+ *   CI：  npm run preview → Vite proxy /api/* → 同一个 VITE_BACKEND_URL
  *
  * 需后端：登录、Profile 数据加载、Profile 保存、登出
  * 纯前端：注册校验、忘记密码校验、弹窗校验（不提交，只测前端逻辑）

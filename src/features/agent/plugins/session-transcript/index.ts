@@ -2,7 +2,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { AssistantPart } from '../llm'
-import { addUsage, parseToolArguments } from '../llm'
+import { recordUsage, parseToolArguments, serverToolQuery } from '../llm'
 import type { SessionEvent } from '../session'
 import type { SessionProjectionDefinition } from '../session-projection'
 import type { UiChatItem, UiPart } from './types'
@@ -21,6 +21,32 @@ export interface TranscriptState {
   replies: Map<string, UiChatItem>
 }
 
+/** 把结果写进对应的搜索步骤；替换而不是改写，流式叠加时不会碰到已提交的状态 */
+function settleSearch(
+  item: UiChatItem,
+  result: Extract<AssistantPart, { type: 'server-tool-result' }>,
+  id: string,
+): void {
+  const parts = item.parts!
+  const at = parts.findIndex((part) => part.type === 'search' && part.callId === result.callId)
+  const settled = {
+    state: result.errorCode ? ('error' as const) : ('done' as const),
+    sources: result.sources ?? [],
+    ...(result.errorCode ? { errorCode: result.errorCode } : {}),
+  }
+  const current = parts[at]
+  if (current?.type === 'search') parts[at] = { ...current, ...settled }
+  else
+    parts.push({
+      type: 'search',
+      id,
+      callId: result.callId,
+      name: result.name,
+      query: '',
+      ...settled,
+    })
+}
+
 function appendParts(
   item: UiChatItem,
   parts: AssistantPart[],
@@ -29,6 +55,10 @@ function appendParts(
 ): void {
   for (const [index, part] of parts.entries()) {
     if (live && part.type === 'tool-call') continue
+    if (part.type === 'server-tool-result') {
+      settleSearch(item, part, `${prefix}:${index}`)
+      continue
+    }
     let rendered: UiPart
     if (part.type === 'tool-call')
       rendered = {
@@ -39,9 +69,22 @@ function appendParts(
         state: 'running',
         preview: '',
       }
+    else if (part.type === 'server-tool-call')
+      rendered = {
+        type: 'search',
+        id: `${prefix}:${index}`,
+        callId: part.id,
+        name: part.name,
+        query: serverToolQuery(part.input),
+        state: 'running',
+        sources: [],
+      }
     else if (part.type === 'reasoning')
       rendered = { type: 'reasoning', text: part.text, active: live && index === parts.length - 1 }
-    else rendered = { type: 'text', text: part.text }
+    else
+      rendered = part.citations?.length
+        ? { type: 'text', text: part.text, citations: part.citations }
+        : { type: 'text', text: part.text }
     item.parts!.push(rendered)
   }
   item.content = item
@@ -85,13 +128,15 @@ function applyTranscriptEvent(state: TranscriptState, event: SessionEvent): void
       if (tool?.type === 'tool') {
         tool.state = event.message.isError ? 'error' : 'done'
         tool.preview = event.message.content.slice(0, 1200)
-        if (event.message.attachments?.length) tool.attachments = event.message.attachments
+        // Ion views are loaded on demand by the Markdown gallery, never by the step.
+        if (tool.name !== 'operate_ion_view' && event.message.attachments?.length)
+          tool.attachments = event.message.attachments
       }
     }
   }
-  if (event.type === 'attempt/end' && event.usage) {
+  if (event.type === 'attempt/end') {
     const reply = state.replies.get(event.turnId)
-    if (reply) reply.usage = addUsage(reply.usage, event.usage)
+    if (reply) reply.usage = recordUsage(reply.usage, event.usage)
   }
   if (event.type === 'turn/end') {
     const reply = state.replies.get(event.turnId)
@@ -100,7 +145,8 @@ function applyTranscriptEvent(state: TranscriptState, event: SessionEvent): void
       reply.interrupted = event.reason === 'interrupted'
       reply.error = event.error
       for (const part of reply.parts!)
-        if (part.type === 'tool' && part.state === 'running') part.state = 'stopped'
+        if ((part.type === 'tool' || part.type === 'search') && part.state === 'running')
+          part.state = 'stopped'
     }
   }
   if (

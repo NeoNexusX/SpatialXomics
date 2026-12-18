@@ -39,6 +39,8 @@ env:
   # 后端服务地址与端口（传递给 nginx 反向代理）
   BACKEND_HOST: 'host.docker.internal'
   BACKEND_PORT: '8000'
+  # 测试服 RefDB（nginx 的 /sxo-refdb/ 转发到这里，以 / 结尾）
+  REFDB_URL: 'https://sxo.neonexus.top/refdb/'
 
 jobs:
   # ---- Job 1: 构建 + 推送 Docker 镜像 ----
@@ -87,7 +89,7 @@ jobs:
           username: ${{ secrets.DEV_SERVER_USER }}
           key: ${{ secrets.DEV_SERVER_SSH_KEY }}
           # env: 块里的变量只存在于 runner，必须用 envs 显式透传到远程脚本
-          envs: IMAGE_NAME,IMAGE_TAG,FRONTEND_PORT,BACKEND_HOST,BACKEND_PORT
+          envs: IMAGE_NAME,IMAGE_TAG,FRONTEND_PORT,BACKEND_HOST,BACKEND_PORT,REFDB_URL
           script: |
             # 任一命令失败立即终止，避免拉取失败后仍执行后续删除/清理
             set -e
@@ -112,7 +114,7 @@ jobs:
             docker rm massvision-frontend 2>/dev/null || true
 
             # 启动新容器
-            # -e 传入后端地址/端口 → entrypoint.sh 在启动时写入 nginx 配置
+            # -e 传入后端地址/端口和 RefDB 地址 → entrypoint.sh 写入 nginx 配置
             # --add-host 让 host.docker.internal 解析到宿主机（无需 --network host）
             # -p 将宿主机 ${FRONTEND_PORT} 映射到容器内 nginx 的 80 端口
             docker run -d \
@@ -122,6 +124,7 @@ jobs:
               -p ${FRONTEND_PORT}:80 \
               -e BACKEND_HOST=${BACKEND_HOST} \
               -e BACKEND_PORT=${BACKEND_PORT} \
+              -e REFDB_URL="${REFDB_URL}" \
               $IMAGE_NAME:$IMAGE_TAG
 
             # 健康检查：容器保持 running 且 nginx 能响应才算部署成功

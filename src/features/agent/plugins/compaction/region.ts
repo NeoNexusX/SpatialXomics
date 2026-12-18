@@ -6,7 +6,8 @@
  */
 
 import type { ChatMessage, PreparedLlmCall, TokenUsage, ToolSchema } from '../llm'
-import { balancedEnds, type Session } from '../session'
+import { projectImages } from '../attachments'
+import { balancedEnds, imageCatalog, type Session } from '../session'
 import { newId } from '../session-persistence'
 import { estimateMessage, estimateRequest, measureContext } from '../token-meter'
 import { headroomTokens } from './policy'
@@ -34,15 +35,17 @@ export interface RegionRequest {
 export function selectRegion(request: RegionRequest): number {
   const { session, system, tools, contextWindow, retainTokens, protectedTurn } = request
   const nodes = session.nodes
-  const messages = session.deriveMessages()
+  const { messages } = projectImages(session, nodes)
   const balanced = balancedEnds(messages)
+  // Price each message once. Shrinking a long prefix must not re-scan its text.
+  const prefix = [0]
+  for (const message of messages) prefix.push(prefix[prefix.length - 1]! + estimateMessage(message))
 
   let count = nodes.length
-  let kept = 0
-  while (count > 0) {
-    kept += estimateMessage(messages[--count]!)
-    if (kept >= retainTokens) break
-  }
+  const total = prefix[count]!
+  // Always retain at least the last message, including on manual compaction.
+  if (count > 0) count--
+  while (count > 0 && total - prefix[count]! < retainTokens) count--
   if (protectedTurn !== undefined) {
     const protectedIndex = nodes.findIndex((seq) => {
       const event = session.events[seq]!
@@ -50,28 +53,21 @@ export function selectRegion(request: RegionRequest): number {
     })
     if (protectedIndex >= 0) count = Math.min(count, protectedIndex)
   }
-  while (count > 0 && !balanced[count - 1]) count--
-
-  const outputReserve = headroomTokens(contextWindow)
-  while (
-    count > 0 &&
-    measureContext(
-      system,
-      tools,
-      [...messages.slice(0, count), COMPACTION_INSTRUCTION],
-      contextWindow,
-      outputReserve,
-    ).ratio > 1
-  ) {
-    count--
-    while (count > 0 && !balanced[count - 1]) count--
-  }
+  if (count === 0) return 0
+  const { inputTokens, inputBudget } = measureContext(
+    system,
+    tools,
+    [COMPACTION_INSTRUCTION],
+    contextWindow,
+    headroomTokens(contextWindow),
+  )
+  while (count > 0 && (!balanced[count - 1] || prefix[count]! + inputTokens > inputBudget)) count--
   if (count === 0) return 0
 
   // 只剩一条 checkpoint，或者内容还没有 checkpoint 的外壳长，摘要都不可能更短，不发请求
   const first = session.events[nodes[0]!]!
   if (count === 1 && first.type === 'message' && first.surfaceReason === 'summary') return 0
-  if (sumTokens(messages.slice(0, count)) <= estimateMessage(checkpointMessage(''))) return 0
+  if (prefix[count]! <= estimateMessage(checkpointMessage(''))) return 0
   return count
 }
 
@@ -82,8 +78,31 @@ export interface CompactRegionOptions {
   /** selectRegion 选出的节点数 */
   count: number
   signal: AbortSignal
-  prepareSummary(): Promise<PreparedLlmCall>
-  hydrate(messages: ChatMessage[]): Promise<ChatMessage[]>
+  call: PreparedLlmCall
+}
+
+/** Follow only the replaced branch, including earlier checkpoints. A regenerated
+ * answer leaves its old figures in the catalog but outside this conversation. */
+function condensedFigures(session: Session, nodes: number[]) {
+  const ids = new Set<string>()
+  const pending = [...nodes]
+  // Walk backwards so the most recent occurrence wins the limited index space.
+  while (pending.length) {
+    const event = session.events[pending.pop()!]
+    if (event?.type !== 'message') continue
+    if (event.surfaceReason === 'summary' && typeof event.surfaceOp === 'object')
+      pending.push(...event.surfaceOp.nodes)
+    if (event.message.role !== 'assistant')
+      for (const ref of [...(event.message.attachments ?? [])].reverse()) ids.add(ref.id)
+  }
+  if (!ids.size) return []
+  for (const seq of session.nodes.slice(nodes.length)) {
+    const event = session.events[seq]
+    if (event?.type === 'message' && event.message.role !== 'assistant')
+      for (const ref of event.message.attachments ?? []) ids.delete(ref.id)
+  }
+  const lines = new Map(imageCatalog(session).map((image) => [image.ref.id, image.text]))
+  return [...ids].reverse().flatMap((id) => lines.get(id) ?? [])
 }
 
 /**
@@ -93,25 +112,25 @@ export interface CompactRegionOptions {
 export async function compactRegion(options: CompactRegionOptions): Promise<void> {
   const { session, system, tools, count, signal } = options
   const nodes = session.nodes.slice(0, count)
-  const messages = session.deriveMessages(nodes)
-  const beforeTokens = estimateRequest(system, tools, session.deriveMessages())
+  const surface = projectImages(session, session.nodes).messages
+  const messages = surface.slice(0, count)
+  const beforeTokens = estimateRequest(system, tools, surface)
   const compactionId = newId()
   await session.commit([{ type: 'compaction/start', compactionId, nodes }])
   let usage: TokenUsage | undefined
   try {
-    const call = await options.prepareSummary()
+    const { call } = options
     const assembler = await streamSummary({
       call,
       system,
       tools,
       messages,
       signal,
-      hydrate: options.hydrate,
     })
     signal.throwIfAborted()
     usage = assembler.usage
     const summary = summaryOf(assembler)
-    const replacement = checkpointMessage(summary)
+    const replacement = checkpointMessage(summary, condensedFigures(session, nodes))
     const shadowedTokens = sumTokens(messages)
     if (estimateMessage(replacement) >= shadowedTokens)
       throw new Error('Compaction did not reduce context')
@@ -126,6 +145,7 @@ export async function compactRegion(options: CompactRegionOptions): Promise<void
           model: call.connection.model,
         },
         maxTokens: call.maxTokens,
+        effort: call.effort,
       },
       {
         type: 'message',

@@ -30,6 +30,7 @@ function clusteringState() {
     selectedKmeansIds: null,
     toggleOverlay: vi.fn(),
     retryClustering: vi.fn(),
+    probeExisting: vi.fn(async () => false),
     createClusteringTask: vi.fn(),
     refreshClusteringStatus: vi.fn(),
     setOverlayAlpha: vi.fn(),

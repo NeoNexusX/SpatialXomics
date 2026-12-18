@@ -22,7 +22,7 @@ function upstreamDetail(failure: LlmFailure): string {
 
 export function describeFailure(
   failure: LlmFailure,
-  endpoint: Pick<ResolvedEndpoint, 'baseUrl'> | null | undefined,
+  endpoint: (Pick<ResolvedEndpoint, 'baseUrl'> & { model?: string }) | null | undefined,
 ): string {
   const host = endpoint ? hostOf(endpoint.baseUrl) : ''
   const { status } = failure
@@ -32,6 +32,13 @@ export function describeFailure(
       return t('common.agent.noApiConfigured')
     case LlmCode.INVALID_CREDENTIAL:
       return t('common.agent.errors.invalidKey')
+    case LlmCode.INVALID_REQUEST:
+      if (status === 400 || status === 422)
+        return (
+          t('common.agent.errors.rejectedParameters', { model: endpoint?.model || host, status }) +
+          detail
+        )
+      break
     case LlmCode.AUTH:
       return t('common.agent.errors.auth', { status: status ?? 401 }) + detail
     case LlmCode.QUOTA:
