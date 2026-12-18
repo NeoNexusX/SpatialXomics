@@ -8,9 +8,9 @@
     "scanWindow": 16,
     "ionReadWindow": 8,
     "workerCount": 2,
-    "initialLoadTimeoutMs": 15000,
+    "initialLoadTimeoutMs": 45000,
     "metadataTimeoutMs": 5000,
-    "interactiveTimeoutMs": 8000,
+    "interactiveTimeoutMs": 15000,
     "backgroundTimeoutMs": 30000,
     "maxRetries": 2
   },

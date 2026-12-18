@@ -15,9 +15,9 @@ export const zarrDefaults = {
   scanWindow: 16,
   ionReadWindow: zarrLimits.ionReadWindow,
   workerCount: zarrLimits.workerCount,
-  initialLoadTimeoutMs: 15000,
+  initialLoadTimeoutMs: 45000,
   metadataTimeoutMs: 5000,
-  interactiveTimeoutMs: 8000,
+  interactiveTimeoutMs: 15000,
   backgroundTimeoutMs: 30000,
   maxRetries: zarrLimits.maxRetries,
 }
