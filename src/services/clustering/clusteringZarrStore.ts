@@ -24,6 +24,7 @@
  * as the main data).
  */
 
+import type { ZarrConfig } from '@/shared/config/zarr'
 import {
   acquireZarrReader,
   releaseZarrReader,
@@ -44,8 +45,8 @@ export class ClusteringZarrStore {
   /** Root spatial_shape ([height, width]) - grid for embedding rasterization. */
   private spatialShape: [number, number] | null = null
 
-  constructor(zarrUrl: string) {
-    this.reader = acquireZarrReader(zarrUrl)
+  constructor(zarrUrl: string, config?: ZarrConfig) {
+    this.reader = acquireZarrReader(zarrUrl, { config })
   }
 
   dispose(): void {

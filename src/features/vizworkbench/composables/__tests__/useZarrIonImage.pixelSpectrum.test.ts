@@ -253,7 +253,7 @@ describe('useZarrIonImage', () => {
     vi.useFakeTimers()
     mocks.stallInit = true
     const pending = initSession()
-    await vi.advanceTimersByTimeAsync(44_999)
+    await vi.advanceTimersByTimeAsync(119_999)
     expect(console.error).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     const api = await pending

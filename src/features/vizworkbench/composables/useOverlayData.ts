@@ -13,6 +13,8 @@ import {
 import type { KmeansRegion, RegionGrid } from '@/features/vizworkbench/utils/region'
 import { kmeansColor, rgbCss } from '@/features/vizworkbench/utils/regionPalette'
 import { useToast } from '@/shared/composables/useToast'
+import { getConfig } from '@/shared/config/runtimeConfig'
+import { zarrSettings } from '@/shared/config/zarr'
 import { downloadCanvas } from '@/shared/utils/download'
 import { extractBackendError } from '@/shared/api/httpClient'
 import { t } from '@/i18n'
@@ -235,7 +237,8 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
       // already fetched it), no zarr_type parameter.
       const url = currentZarrUrl(runId) ?? (await getZarrUrl(runId, lifetime.signal))
       if (disposed) return false
-      const s = new ClusteringZarrStore(url)
+      // UMAP can be the first consumer to create the shared reader.
+      const s = new ClusteringZarrStore(url, zarrSettings(getConfig().zarr))
       loadingStores.add(s)
       let umap: Awaited<ReturnType<ClusteringZarrStore['loadUmap']>>
       try {

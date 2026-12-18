@@ -8,10 +8,12 @@
     "scanWindow": 16,
     "ionReadWindow": 8,
     "workerCount": 2,
-    "initialLoadTimeoutMs": 45000,
-    "metadataTimeoutMs": 5000,
-    "interactiveTimeoutMs": 15000,
-    "backgroundTimeoutMs": 30000,
+    "initialLoadTimeoutMs": 120000,
+    "metadataTimeoutMs": 35000,
+    "interactiveTimeoutMs": 35000,
+    "backgroundTimeoutMs": 45000,
+    "meanSpectrumTimeoutMs": 35000,
+    "umapTimeoutMs": 35000,
     "maxRetries": 2
   },
   "oss": {

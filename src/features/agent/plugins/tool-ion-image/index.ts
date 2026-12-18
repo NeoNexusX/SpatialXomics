@@ -259,7 +259,7 @@ export function apply(ctx: Context) {
         'grid dimensions and quantitative statistics alongside its image. Unavailable targets are reported ' +
         'separately while successful images are retained; an unavailable m/z is not evidence that an isotope ' +
         'or molecule is absent. Requires continuous ion data and loaded annotations.',
-      timeoutMs: 60000,
+      timeoutMs: ZARR_STORE.ionToolTimeoutMs,
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       parameters: {
         ranks: {
@@ -314,7 +314,7 @@ export function apply(ctx: Context) {
         'Unavailable targets are reported separately while successful images are retained; an unavailable m/z ' +
         'is not evidence that an isotope or molecule is absent. Requires continuous ion data; processed data ' +
         'rejects explicit m/z values (use get_ion for TIC).',
-      timeoutMs: 60000,
+      timeoutMs: ZARR_STORE.ionToolTimeoutMs,
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       parameters: {
         mzs: {

@@ -7,6 +7,9 @@ export const zarrLimits = {
   maxRetries: 2,
 } as const
 
+// Older deployments can still serve the original 5–15 s timeout settings.
+const MIN_TIMEOUT_MS = 20_000
+
 // Per page. The byte budget covers decoded chunks only, never preallocated.
 export const zarrDefaults = {
   maxConcurrency: 64,
@@ -15,10 +18,13 @@ export const zarrDefaults = {
   scanWindow: 16,
   ionReadWindow: zarrLimits.ionReadWindow,
   workerCount: zarrLimits.workerCount,
-  initialLoadTimeoutMs: 45000,
-  metadataTimeoutMs: 5000,
-  interactiveTimeoutMs: 15000,
-  backgroundTimeoutMs: 30000,
+  // Allow three stalled 35 s attempts plus backoff and other first-image reads.
+  initialLoadTimeoutMs: 120_000,
+  metadataTimeoutMs: 35_000,
+  interactiveTimeoutMs: 35_000,
+  backgroundTimeoutMs: 45_000,
+  meanSpectrumTimeoutMs: 35_000,
+  umapTimeoutMs: 35_000,
   maxRetries: zarrLimits.maxRetries,
 }
 
@@ -32,7 +38,8 @@ export function zarrSettings(input?: Partial<ZarrConfig>): ZarrConfig {
       continue
     const limit =
       key in zarrLimits ? zarrLimits[key as keyof typeof zarrLimits] : Math.floor(2147483647 / 4)
-    result[key] = Math.min(value, limit)
+    const minimum = key.endsWith('TimeoutMs') ? MIN_TIMEOUT_MS : 0
+    result[key] = Math.max(minimum, Math.min(value, limit))
   }
   result.backgroundConcurrency = Math.min(result.backgroundConcurrency, result.maxConcurrency)
   return result

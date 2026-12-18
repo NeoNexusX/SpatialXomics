@@ -152,6 +152,8 @@ export function pickPartPlan(totalBytes: number): PartPlan {
  * spectra 组的缓存/并发在运行时 config.json 的 zarr 块里配，见 runtimeConfig.ts。
  */
 export const ZARR_STORE = {
+  /** 读取离子图的助手工具总时限，覆盖默认的三次数据块尝试和退避。 */
+  ionToolTimeoutMs: 120_000,
   /** 默认 m/z 容差 */
   defaultMzTolerance: 0.0001,
   /** m/z 容差取值范围：最小 1e-8，最大 1 */

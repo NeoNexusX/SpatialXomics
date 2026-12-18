@@ -8,6 +8,7 @@ import type { KmeansEmbeddingInput } from '@/features/vizworkbench/utils/kmeans'
 
 // UMAP grid is 1 × width; `points` are the embedded (x, y) cells.
 const kmeans = vi.hoisted(() => ({
+  open: vi.fn(),
   load: vi.fn(async () => {}),
   dispose: vi.fn(),
   finish: null as ((result: unknown) => void) | null,
@@ -33,8 +34,15 @@ vi.mock('../useZarrIonImage', async () => {
 vi.mock('@/services/zarr/api/zarrAccessApi', () => ({
   getZarrUrl: async () => 'https://cdn.test/run.zarr/',
 }))
+vi.mock('@/shared/config/runtimeConfig', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/config/runtimeConfig')>()),
+  getConfig: () => ({ zarr: { umapTimeoutMs: 48_000 } }),
+}))
 vi.mock('@/services/clustering/clusteringZarrStore', () => ({
   ClusteringZarrStore: class {
+    constructor(_url: string, config: unknown) {
+      kmeans.open(config)
+    }
     async init() {}
     async loadUmap() {
       await kmeans.load()
@@ -81,6 +89,7 @@ describe('useOverlayData local KMeans', () => {
     )
     const pending = api.retryClustering()
     await vi.waitFor(() => expect(finish).toBeDefined())
+    expect(kmeans.open).toHaveBeenCalledWith(expect.objectContaining({ umapTimeoutMs: 48_000 }))
     page.unmount()
     expect(kmeans.dispose).toHaveBeenCalledTimes(1)
     finish()

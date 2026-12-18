@@ -147,11 +147,55 @@ describe('createZarrFetchStore', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
+  it('allows slow mean spectrum metadata and data to arrive on the first attempt', async () => {
+    vi.useFakeTimers()
+    const { pending, fetchMock } = mockPendingFetch()
+    const store = createZarrFetchStore(ROOT)
+    for (const key of ['/stats/mean_spectrum/zarr.json', '/stats/mean_spectrum/c/0'] as const) {
+      const read = store.get(key, { priority: 'background' })
+      await vi.advanceTimersByTimeAsync(31_728)
+      expect(fetchMock.mock.lastCall![1]!.signal!.aborted).toBe(false)
+      pending[pending.length - 1]!.release()
+      expect((await read)!.byteLength).toBe(1)
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['/stats/mean_spectrum/zarr.json', 'background', 'metadataTimeoutMs', 20_000],
+    ['/analysis/umap/zarr.json', 'background', 'metadataTimeoutMs', 20_000],
+    ['/stats/mean_spectrum/c/0', 'background', 'meanSpectrumTimeoutMs', 38_000],
+    ['/analysis/umap/coordinates/c/0/0', 'background', 'umapTimeoutMs', 39_000],
+    ['/axes/mz/c/0', 'critical', 'interactiveTimeoutMs', 42_000],
+    ['/ion_image/intensity/c/1', 'interactive', 'interactiveTimeoutMs', 42_000],
+    ['/spectra/intensity/c/7', 'background', 'backgroundTimeoutMs', 45_000],
+  ] as const)('uses the configured idle deadline for %s', async (path, priority, key, ms) => {
+    vi.useFakeTimers()
+    const { fetchMock } = mockPendingFetch()
+    const store = createZarrFetchStore(ROOT, {
+      metadataTimeoutMs: 5000, // legacy configuration should respect the 20 s floor
+      meanSpectrumTimeoutMs: 38_000,
+      umapTimeoutMs: 39_000,
+      interactiveTimeoutMs: 42_000,
+      maxRetries: 0,
+    })
+    const result = store.get(path, { priority }).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(ms - 1)
+    expect(fetchMock.mock.calls[0]![1]!.signal!.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fetchMock.mock.calls[0]![1]!.signal!.aborted).toBe(true)
+    expect(await result).toMatchObject({
+      code: 'timeout',
+      attempts: 1,
+      cause: { name: 'TimeoutError', message: expect.stringContaining(`${key}=${ms}`) },
+    })
+  })
+
   it('aborts a stalled download and retries without holding the queue slot', async () => {
     vi.useFakeTimers()
     const { pending, fetchMock } = mockPendingFetch()
     const read = createZarrFetchStore(ROOT).get('/spectra/intensity/c/7')
-    await vi.advanceTimersByTimeAsync(14_999)
+    await vi.advanceTimersByTimeAsync(34_999)
     expect(fetchMock.mock.calls[0]![1]!.signal!.aborted).toBe(false)
     await vi.advanceTimersByTimeAsync(1_001)
     expect(fetchMock).toHaveBeenCalledTimes(2)
@@ -166,11 +210,14 @@ describe('createZarrFetchStore', () => {
     const result = createZarrFetchStore(ROOT)
       .get('/spectra/offsets/zarr.json')
       .catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(34_999)
+    expect(fetchMock.mock.calls[0]![1]!.signal!.aborted).toBe(false)
     await vi.runAllTimersAsync()
     expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(await result).toMatchObject({
       code: 'timeout',
       attempts: 3,
+      cause: { message: expect.stringContaining('metadataTimeoutMs=35000') },
       url: ROOT + 'spectra/offsets/zarr.json',
     })
   })

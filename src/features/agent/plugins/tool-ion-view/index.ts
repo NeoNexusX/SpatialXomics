@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
+import { ZARR_STORE } from '@/shared/config/defaults'
 import { datasetBinding } from '../../bridge/datasetBinding'
 import { defineTool } from '../tools'
 import { argumentHint, IonViewArgumentError, parameters, parseAction, type Action } from './actions'
@@ -20,7 +21,7 @@ export function apply(ctx: Context) {
     defineTool({
       name: 'operate_ion_view',
       category: 'page',
-      timeoutMs: 60000,
+      timeoutMs: ZARR_STORE.ionToolTimeoutMs,
       description,
       parameters,
       additionalProperties: false,

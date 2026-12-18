@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { filterNavItems, getConfig, isNavVisible, loadConfig, type NavItem } from '../runtimeConfig'
+import { zarrDefaults } from '../zarr'
 
 function mockConfig(config: Record<string, unknown>): void {
   vi.stubGlobal(
@@ -16,6 +18,38 @@ afterEach(() => {
 })
 
 describe('zarr tuning config', () => {
+  it('ships the same Zarr timeouts as the built-in fallback', () => {
+    const config = JSON.parse(readFileSync('public/config.json', 'utf8'))
+    expect(config.zarr).toEqual(zarrDefaults)
+    expect(zarrDefaults.initialLoadTimeoutMs).toBeGreaterThan(
+      zarrDefaults.interactiveTimeoutMs * (zarrDefaults.maxRetries + 1),
+    )
+  })
+
+  it('enforces a 20 s minimum on old timeouts and preserves longer overrides', async () => {
+    mockConfig({
+      zarr: {
+        initialLoadTimeoutMs: 12_000,
+        metadataTimeoutMs: 5000,
+        interactiveTimeoutMs: 15_000,
+        meanSpectrumTimeoutMs: 10_000,
+        umapTimeoutMs: 15_000,
+        backgroundTimeoutMs: 60_000,
+        maxRetries: 0,
+      },
+    })
+    await loadConfig()
+    expect(getConfig().zarr).toMatchObject({
+      initialLoadTimeoutMs: 20_000,
+      metadataTimeoutMs: 20_000,
+      interactiveTimeoutMs: 20_000,
+      meanSpectrumTimeoutMs: 20_000,
+      umapTimeoutMs: 20_000,
+      backgroundTimeoutMs: 60_000,
+      maxRetries: 0,
+    })
+  })
+
   it('falls back to built-in defaults when the block is missing', async () => {
     mockConfig({ appName: 'Test' })
 

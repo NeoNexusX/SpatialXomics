@@ -18,7 +18,7 @@
 import PQueue from 'p-queue'
 import type { AbsolutePath, AsyncReadable } from 'zarrita'
 
-import { zarrDefaults, type ZarrConfig } from '@/shared/config/zarr'
+import { zarrDefaults, zarrSettings, type ZarrConfig } from '@/shared/config/zarr'
 import { priorityRank, type Demand, type ZarrPriority } from './sharedRequest'
 export type { ZarrPriority } from './sharedRequest'
 
@@ -109,42 +109,49 @@ type Attempt =
   | { kind: 'status'; status: number }
   | { kind: TransportFailure; status?: number; cause: unknown }
 
+// 所有 zarr.json 共用元数据时限，平均谱和 UMAP 的专用时限仅用于数据块。
+function idleTimeoutKey(relative: string, priority: ZarrPriority) {
+  if (relative.endsWith('zarr.json')) return 'metadataTimeoutMs'
+  if (relative.startsWith('analysis/umap/')) return 'umapTimeoutMs'
+  if (relative.startsWith('stats/mean_spectrum/')) return 'meanSpectrumTimeoutMs'
+  return priority === 'background' ? 'backgroundTimeoutMs' : 'interactiveTimeoutMs'
+}
+
 export function createZarrFetchStore(
   rootUrl: string,
-  config: ZarrConfig = zarrDefaults,
+  settings?: Partial<ZarrConfig>,
 ): ZarrFetchStore {
   if (!rootUrl) throw new Error('[zarrFetch] rootUrl is required')
+  const config = zarrSettings(settings)
   const root = rootUrl.endsWith('/') ? rootUrl : `${rootUrl}/`
   const byteStats = new Map<string, { bytes: number; chunks: number }>()
 
-  async function attempt(
-    url: string,
-    cache: RequestCache,
-    options: ZarrRequestOptions,
-  ): Promise<Attempt> {
+  async function attempt(relative: string, options: ZarrRequestOptions): Promise<Attempt> {
     const { signal, demand } = options
     const getPriority = () => demand?.priority ?? options.priority ?? 'interactive'
     const download = async (): Promise<Attempt> => {
       signal?.throwIfAborted()
       const timeout = new AbortController()
       const attemptSignal = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal
-      const ms =
-        cache === 'no-cache'
-          ? config.metadataTimeoutMs
-          : url.includes('/analysis/umap/')
-            ? 15000
-            : url.includes('/stats/mean_spectrum/')
-              ? 10000
-              : getPriority() === 'background'
-                ? config.backgroundTimeoutMs
-                : config.interactiveTimeoutMs
-      let timer = setTimeout(() => timeout.abort(), ms)
-      const deadline = setTimeout(() => timeout.abort(), ms * 4)
+      const key = idleTimeoutKey(relative, getPriority())
+      const ms = config[key]
       let status: number | undefined
       const parts: Uint8Array[] = []
       let size = 0
+      const expire = (kind: 'idle' | 'total', limit: number) => {
+        timeout.abort(
+          new DOMException(
+            `Zarr ${kind} timeout after ${limit} ms (${key}=${ms}, ${size} bytes received)`,
+            'TimeoutError',
+          ),
+        )
+      }
+      const onIdle = () => expire('idle', ms)
+      let timer = setTimeout(onIdle, ms)
+      const deadline = setTimeout(() => expire('total', ms * 4), ms * 4)
       try {
-        const res = await fetch(url, { credentials: 'omit', cache, signal: attemptSignal })
+        const cache = relative.endsWith('zarr.json') ? 'no-cache' : 'default'
+        const res = await fetch(root + relative, { credentials: 'omit', cache, signal: attemptSignal })
         status = res.status
         if (!res.ok) {
           res.body?.cancel().catch(() => {})
@@ -156,7 +163,7 @@ export function createZarrFetchStore(
         const reader = res.body.getReader()
         for (;;) {
           clearTimeout(timer)
-          timer = setTimeout(() => timeout.abort(), ms)
+          timer = setTimeout(onIdle, ms)
           const { done, value } = await reader.read()
           if (done) break
           parts.push(value)
@@ -172,7 +179,7 @@ export function createZarrFetchStore(
           : status === undefined
             ? 'network'
             : 'incomplete'
-        return { kind, status, cause }
+        return { kind, status, cause: timeout.signal.reason ?? cause }
       } finally {
         clearTimeout(timer)
         clearTimeout(deadline)
@@ -221,14 +228,13 @@ export function createZarrFetchStore(
     const relative = key.replace(/^\/+/, '')
     if (!relative) throw new Error('[zarrFetch] key is required')
     const url = root + relative
-    const cache: RequestCache = relative.endsWith('zarr.json') ? 'no-cache' : 'default'
     const { signal, missing = 'absent' } = options
 
     for (let tries = 0; ; tries++) {
       const canRetry =
         tries <
         (relative.startsWith('analysis/umap/') ? Math.min(1, config.maxRetries) : config.maxRetries)
-      const result = await attempt(url, cache, options)
+      const result = await attempt(relative, options)
       if (result.kind === 'ok') {
         const arrayPath = chunkArrayPath(relative)
         if (arrayPath) {
