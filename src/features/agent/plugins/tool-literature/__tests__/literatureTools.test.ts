@@ -23,7 +23,7 @@ function respond(body: unknown) {
 }
 
 describe('tool-literature plugin contract', () => {
-  it('registers all three tools with flexible selection descriptions and expected limits', async () => {
+  it('registers all three tools with PubMed-first routing guidance and expected limits', async () => {
     const ctx = new Context()
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -58,14 +58,16 @@ describe('tool-literature plugin contract', () => {
       })
       expect(ft.parameters.properties).toMatchObject({ pmcid: {}, section: {}, keywords: {} })
 
-      for (const desc of [pm.description, ep.description]) {
-        expect(desc).not.toContain('Search PubMed first')
-        expect(desc).not.toContain('Use only after pubmed_search has errored')
-        expect(desc).not.toContain('then stop')
-        expect(desc).toContain('Choose freely')
-      }
+      expect(pm.description).toContain('Search PubMed first')
+      expect(pm.description).toContain('For usual journal-evidence requests, start here')
+      expect(pm.description).toContain('If PubMed errors, returns no useful hits')
+      expect(pm.description).toContain('Use europepmc_search directly when the request specifically needs preprints')
+      expect(pm.description).not.toContain('Choose freely')
+      expect(ep.description).toContain('For ordinary peer-reviewed journal evidence, start with pubmed_search')
+      expect(ep.description).toContain('when the request needs preprints')
       expect(ep.description).toContain('[tiab]')
       expect(ep.description).toContain('not peer-reviewed')
+      expect(ep.description).not.toContain('Choose freely between europepmc_search and pubmed_search')
     } finally {
       await ctx.fiber.dispose()
     }

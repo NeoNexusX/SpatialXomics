@@ -1086,8 +1086,8 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
       tool: 'pubmed_search',
       args: { query: 'mass spectrometry imaging lipidomics', maxResults: 2 },
       note: [
-        'PubMed 同行评审检索（支持 MeSH/字段标签、sort、年份与 pubType 过滤）：total_hits + 作者/期刊/日期/类型/关键词/标识符 + 完整摘要（≤2000 字符）。',
-        'efetch 失败时退化为仅元数据；与 europepmc_search 按需选用或并用，不足时可换另一库或网页搜索（web_search / exa_web_search）。',
+        'PubMed 是常规同行评审文献检索的默认首选（支持 MeSH/字段标签、sort、年份与 pubType 过滤）：total_hits + 作者/期刊/日期/类型/关键词/标识符 + 完整摘要（≤2000 字符）。',
+        'efetch 失败时退化为仅元数据；需要预印本、OA 全文、引用排序/计数或分页时可直接使用 Europe PMC；PubMed 无有用结果、报错或摘要不足时再尝试 Europe PMC，仍不足时用网页搜索。',
       ],
     },
     {
@@ -1097,7 +1097,7 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
       args: { query: 'mass spectrometry imaging lipidomics', maxResults: 2 },
       note: [
         'Europe PMC 检索（含预印本、OA 全文标记、被引次数、sort/年份/OA/source 过滤与 cursor 翻页）：完整摘要（≤2000 字符），预印本显式标注未经同行评审。',
-        '与 pubmed_search 按需选用，不要带 PubMed 的 [tiab]/[MeSH Terms] 标签。',
+        '需要预印本、OA 全文、引用排序/计数或分页时使用；也可作为 PubMed 无有用结果、报错或摘要不足时的补充来源。常规同行评审检索默认先用 pubmed_search；不要带 PubMed 的 [tiab]/[MeSH Terms] 标签。',
       ],
     },
     {
