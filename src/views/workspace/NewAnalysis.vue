@@ -38,6 +38,7 @@ const {
   statusBadge,
   buildParamKey,
   getParam,
+  getParamError,
   onIntInput,
   onFloatInput,
   onNumBlur,
@@ -89,6 +90,7 @@ const {
           :method-params="methodParams"
           :build-param-key="buildParamKey"
           :get-param="getParam"
+          :get-param-error="getParamError"
           :is-selected="isSelected"
           :toggle-single="toggleSingle"
           :on-int-input="onIntInput"

@@ -7,13 +7,12 @@
  * 所有接口需登录态，未登录一律 401。
  */
 import { auth_api } from '@/shared/api/httpClient'
+import { unwrap, type Page } from '@/shared/api/response'
 import { ENV } from '@/shared/config'
-import type { DatabasePageMeta } from '../types/database'
 
-// 约定：本模块所有函数都返回**解包后的响应体**（res.data），调用方不再处理 axios 信封。
 
 /** 列表行（后端 snake_case；entry_key 即 HMDB ID，如 HMDB0001234） */
-export interface SiDbEntry {
+interface SiDbEntry {
   entry_key: string
   name: string
   formula: string
@@ -35,10 +34,6 @@ export interface SiDbFilters {
 /** 服务端排序白名单（与后端一致，非法值 422） */
 export type SiDbSortBy = 'entry_key' | 'name' | 'mass' | 'origin'
 
-export interface SiDbListResult {
-  meta: DatabasePageMeta & { current_records?: number }
-  data: SiDbEntry[]
-}
 
 /**
  * POST /annotations/si-db/list?page&size&sort_by&order — 唯一查询接口。
@@ -49,11 +44,12 @@ export async function listSiDb(
   page = 1,
   size = 10,
   sort?: { sortBy: SiDbSortBy; order: 'asc' | 'desc' },
-): Promise<SiDbListResult> {
-  const res = await auth_api.post<SiDbListResult>('/annotations/si-db/list', filters, {
-    params: { page, size, sort_by: sort?.sortBy ?? 'entry_key', order: sort?.order ?? 'asc' },
-  })
-  return res.data
+): Promise<Page<SiDbEntry>> {
+  return unwrap(
+    auth_api.post<Page<SiDbEntry>>('/annotations/si-db/list', filters, {
+      params: { page, size, sort_by: sort?.sortBy ?? 'entry_key', order: sort?.order ?? 'asc' },
+    }),
+  )
 }
 
 /** GET /annotations/si-db/download — 两步下载的第一步：换取内嵌短时 token 的直链 */
@@ -65,8 +61,7 @@ export interface SiDbDownloadInfo {
 }
 
 export async function getSiDbDownload(): Promise<SiDbDownloadInfo> {
-  const res = await auth_api.get<SiDbDownloadInfo>('/annotations/si-db/download')
-  return res.data
+  return unwrap(auth_api.get<SiDbDownloadInfo>('/annotations/si-db/download'))
 }
 
 /**
@@ -75,10 +70,20 @@ export async function getSiDbDownload(): Promise<SiDbDownloadInfo> {
  * 列表接口走的正是这条路。fetch 整库 CSV 需要读响应体，直连绝对地址会跨域，
  * 改写后三个环境行为一致。浏览器整库下载（downloadSiDbCsv）不经这里——契约
  * 要求用 <a> 直连直链以保留进度条与断点续传。
+ *
+ * 回传的路径本身可能已带 /api 前缀（后端部署在 https://<站点>/api 下时回传
+ * https://<站点>/api/annotations/si-db/relay/download），也可能是不带前缀的裸路由；
+ * 先去掉前缀再拼，否则会拼出 /api/api/… 而 404。
  */
 export function toProxiedRelayUrl(url: string): string {
   const u = new URL(url)
-  return `${ENV.apiBase.replace(/\/+$/, '')}${u.pathname}${u.search}`
+  const apiBase = ENV.apiBase.replace(/\/+$/, '')
+  // apiBase 的路径部分（'/api'）；配成绝对地址时同样取到路径
+  const basePath = new URL(apiBase, 'http://localhost').pathname.replace(/\/+$/, '')
+  const route = u.pathname.startsWith(`${basePath}/`)
+    ? u.pathname.slice(basePath.length)
+    : u.pathname
+  return `${apiBase}${route}${u.search}`
 }
 
 /**

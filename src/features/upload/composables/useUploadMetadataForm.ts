@@ -63,7 +63,7 @@ function createForm(): UploadMetadataFormState {
     tissue_modification: '',
     maldi_matrix: '',
     maldi_matrix_application: '',
-    // 预填最常用溶剂;SolventPicker 按 "N% 名称" 逗号分隔解析,可整条删除
+    // 预填最常用溶剂;SolventPicker 按 "数值 单位 组分名" 逗号分隔解析,可整条删除
     solvent: '100% Water',
     spectrum_mode: '',
     storage_mode: '',
@@ -103,6 +103,11 @@ export function useUploadMetadataForm() {
     form.value.analyzer = ''
     form.value.pixel_size_horizontal = ''
     form.value.pixel_size_vertical = ''
+    // spectrum/storage mode 同属 imzML 解析字段：换文件时若新文件缺这些
+    // cvParam，applyParsedSettings 的 if 不触发，不清空会把上一个文件的
+    // 值悄悄带给下一个文件（必填校验还拦不住）。
+    form.value.spectrum_mode = ''
+    form.value.storage_mode = ''
     detectedSpectrumMode.value = ''
     detectedStorageMode.value = ''
   }

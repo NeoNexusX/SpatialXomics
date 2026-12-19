@@ -1,4 +1,5 @@
 import { api, auth_api, extractBackendError } from '@/shared/api/httpClient'
+import { toPage, unwrap, type Page } from '@/shared/api/response'
 import { mapCollectionDetail, mapCollectionSummary } from '../mappers/collectionMapper'
 import { isCollectionApiError } from '../types/collection'
 import { t } from '@/i18n'
@@ -6,7 +7,6 @@ import type {
   CollectionApiError,
   CollectionCreatePayload,
   CollectionDetail,
-  CollectionListMeta,
   CollectionPatchPayload,
   CollectionSummary,
   MemberRemovalResult,
@@ -17,106 +17,84 @@ import type {
  * Collection API 客户端。约定（同 datasetApi）：所有函数返回解包后的响应体，
  * 并已通过 collectionMapper 转成前端类型；错误统一转成 CollectionApiError
  * （携带 status + 后端 detail 原文），供 composable 判定 409/403/404 细分文案。
+ * 422（请求体校验失败）例外：message 是一句本地化提示，后端原文只进 console.error。
  *
  * 除公开页（getPublicCollection 走免登录 api 实例）外全部 auth_api。
  */
 
 function toCollectionApiError(err: any): CollectionApiError {
-  const e = new Error(extractBackendError(err, t('common.state.error'))) as CollectionApiError
-  e.status = err?.response?.status
+  const status: number | undefined = err?.response?.status
+  // 422 是请求体校验失败：detail 是 Pydantic 的英文技术信息（且不带字段名），不直接给用户看，
+  // 只提示一句，原文进控制台排查。能提前拦住的校验（长度等）由前端在表单里做掉
+  const rejectedByValidation = status === 422
+  const e = new Error(
+    rejectedByValidation
+      ? t('collections.validation.requestInvalid')
+      : extractBackendError(err, t('common.state.error')),
+  ) as CollectionApiError
+  e.status = status
   // 409 的 detail 是字符串原文（invalid collection members 等）；422 时是校验数组，String 化即可
   const detail = err?.response?.data?.detail
   e.backendMessage = typeof detail === 'string' ? detail : String(detail ?? e.message)
+  if (rejectedByValidation) console.error('[collections] 422 validation rejected:', detail)
   return e
 }
 
-async function unwrap<T>(fn: () => Promise<{ data: T }>): Promise<T> {
+/** 发请求并取出响应体；失败时抛 CollectionApiError */
+async function request<T>(call: () => Promise<{ data: T }>): Promise<T> {
   try {
-    return (await fn()).data
+    return await unwrap(call())
   } catch (err) {
     throw toCollectionApiError(err)
   }
 }
 
 /**
- * 取用户可读错误文案。CollectionApiError 的 message 已是后端 detail 原文
- * （extractBackendError 在包装时已归一化），不能再走 extractBackendError——
- * 它把非 axios 错误直接替换成 fallback，会吞掉 409 的细分原因。
+ * 取用户可读错误文案。CollectionApiError 的 message 已是可直接展示的文案
+ * （一般是后端 detail 原文，extractBackendError 在包装时已归一化；422 是一句本地化提示），
+ * 不能再走 extractBackendError——它把非 axios 错误直接替换成 fallback，会吞掉 409 的细分原因。
  */
 export function collectionErrorMessage(err: any, fallback: string): string {
   if (isCollectionApiError(err)) return err.message || err.backendMessage || fallback
   return extractBackendError(err, fallback)
 }
 
-/** 响应信封防御归一：列表接口可能返回纯数组或 { data } / { items } 信封 */
-function normalizeList(body: any): any[] {
-  if (Array.isArray(body)) return body
-  if (body && Array.isArray(body.data)) return body.data
-  if (body && Array.isArray(body.items)) return body.items
-  return []
-}
-
-/** meta 防御归一：缺字段时退化为单页语义 */
-function toListMeta(meta: any): CollectionListMeta {
-  return {
-    current_page: meta?.current_page ?? 1,
-    current_records: meta?.current_records ?? 0,
-    total_pages: meta?.total_pages ?? 1,
-    total_records: meta?.total_records ?? 0,
-  }
-}
-
-/** POST /collections/list 与 POST /collections/list_all 的分页响应（{meta, data}，与文件列表一致） */
-export interface CollectionListResponse {
-  meta: CollectionListMeta
-  data: CollectionSummary[]
-}
-
 /**
  * 集合列表筛选体（POST body）。不筛选也要发 {}——后端对缺失 body 返回 422；
  * 字段支持单值或数组（数组 = OR），语义见后端接口文档 §4.3：
- * name/title/journal_name/owner_username 模糊、member_type/collection_type 精确、
- * organism 等词表字段为「集合内包含该值」。
+ * name/title/journal_name/owner_username 模糊；member_type / collection_type 与集合上的
+ * 数组做交集匹配（大小写不敏感）；organism 等词表字段为「集合内包含该值」。
  */
 export type CollectionListFilters = Record<string, any>
 
-// POST /collections/list?page=&size= — 当前登录用户的集合（owner 过滤），updated_at 倒序；
-// 筛选条件走 body（CollectionFilter，不筛选也发 {}），分页走 query
-export async function listCollections(
+/** 两个列表接口的分页和筛选契约完全一致 */
+async function listPage(
+  path: string,
   page: number,
   size: number,
-  filters: CollectionListFilters = {},
-): Promise<CollectionListResponse> {
-  const body = await unwrap<any>(() =>
-    auth_api.post('/collections/list', filters, { params: { page, size } }),
-  )
-  return { meta: toListMeta(body?.meta), data: normalizeList(body).map(mapCollectionSummary) }
+  filters: CollectionListFilters,
+): Promise<Page<CollectionSummary>> {
+  const { data, meta } = toPage(await request(() => auth_api.post(path, filters, { params: { page, size } })))
+  return { meta, data: data.map(mapCollectionSummary) }
+}
+
+// POST /collections/list?page=&size= — 当前登录用户的集合（owner 过滤），updated_at 倒序；
+// 筛选条件走 body（CollectionFilter，不筛选也发 {}），分页走 query
+export function listCollections(page: number, size: number, filters: CollectionListFilters = {}) {
+  return listPage('/collections/list', page, size, filters)
 }
 
 // POST /collections/list_all?page=&size= — 全库集合（任意登录用户，不做 owner 过滤），
 // 用于「浏览全部」；筛选/分页契约与 /collections/list 完全一致
-export async function listAllCollections(
-  page: number,
-  size: number,
-  filters: CollectionListFilters = {},
-): Promise<CollectionListResponse> {
-  const body = await unwrap<any>(() =>
-    auth_api.post('/collections/list_all', filters, { params: { page, size } }),
-  )
-  return { meta: toListMeta(body?.meta), data: normalizeList(body).map(mapCollectionSummary) }
-}
-
-// GET /collections/{public_id} — 详情 + 有序成员
-export async function getCollection(publicId: string): Promise<CollectionDetail> {
-  const body = await unwrap(() => auth_api.get(`/collections/${publicId}`))
-  return mapCollectionDetail(body)
+export function listAllCollections(page: number, size: number, filters: CollectionListFilters = {}) {
+  return listPage('/collections/list_all', page, size, filters)
 }
 
 // POST /collections — 创建；file_public_ids 顺序 = position，响应为完整 CollectionDetail
 export async function createCollection(
   payload: CollectionCreatePayload,
 ): Promise<CollectionDetail> {
-  const body = await unwrap(() => auth_api.post('/collections', payload))
+  const body = await request(() => auth_api.post('/collections', payload))
   return mapCollectionDetail(body)
 }
 
@@ -125,7 +103,7 @@ export async function updateCollection(
   publicId: string,
   patch: CollectionPatchPayload,
 ): Promise<CollectionDetail> {
-  const body = await unwrap(() => auth_api.patch(`/collections/${publicId}`, patch))
+  const body = await request(() => auth_api.patch(`/collections/${publicId}`, patch))
   return mapCollectionDetail(body)
 }
 
@@ -133,7 +111,9 @@ export async function updateCollection(
 export async function deleteCollection(
   publicId: string,
 ): Promise<{ publicId: string; deleted: boolean }> {
-  const body = await unwrap<any>(() => auth_api.delete(`/collections/${publicId}`))
+  const body = await request<{ public_id?: string; deleted?: boolean } | null>(() =>
+    auth_api.delete(`/collections/${publicId}`),
+  )
   return { publicId: body?.public_id ?? publicId, deleted: !!body?.deleted }
 }
 
@@ -142,7 +122,7 @@ export async function addMembers(
   publicId: string,
   filePublicIds: string[],
 ): Promise<CollectionDetail> {
-  const body = await unwrap(() =>
+  const body = await request(() =>
     auth_api.post(`/collections/${publicId}/members`, { file_public_ids: filePublicIds }),
   )
   return mapCollectionDetail(body)
@@ -153,7 +133,7 @@ export async function removeMembers(
   publicId: string,
   filePublicIds: string[],
 ): Promise<MemberRemovalResult> {
-  const body = await unwrap<any>(() =>
+  const body = await request<{ public_id?: string; removed?: string[]; skipped?: string[] } | null>(() =>
     auth_api.delete(`/collections/${publicId}/members`, { data: { file_public_ids: filePublicIds } }),
   )
   return {
@@ -169,7 +149,7 @@ export async function reorderMembers(
   publicId: string,
   filePublicIds: string[],
 ): Promise<CollectionDetail> {
-  const body = await unwrap(() =>
+  const body = await request(() =>
     auth_api.patch(`/collections/${publicId}/members/order`, { file_public_ids: filePublicIds }),
   )
   return mapCollectionDetail(body)
@@ -177,6 +157,6 @@ export async function reorderMembers(
 
 // GET /collections/public/{public_id} — 免登录公开页详情（响应无数字 id，见 PublicCollectionDetail）
 export async function getPublicCollection(publicId: string): Promise<PublicCollectionDetail> {
-  const body = await unwrap(() => api.get(`/collections/public/${publicId}`))
+  const body = await request(() => api.get(`/collections/public/${publicId}`))
   return mapCollectionDetail(body)
 }

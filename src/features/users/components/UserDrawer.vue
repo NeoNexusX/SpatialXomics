@@ -205,16 +205,21 @@ const hasErrors = computed(() => Object.keys(errors.value).length > 0)
             <label class="form-control">
               <span class="kawaru-text-87 font-medium text-base-content/50 mb-1">{{ $t('users.drawer.maxProcessing') }}</span>
               <input
-                v-model.number="quotaLimits.max_processing_size"
+                v-model.number="quotaLimits.max_processing_count"
                 type="number"
                 min="1"
+                step="1"
                 class="input input-bordered kawaru-text-87 h-8"
-                :class="{ 'input-error': errors['max_processing_size'] }"
+                :class="{ 'input-error': errors['max_processing_count'] }"
                 placeholder="≥ 1"
-                @input="validateQuotaField('max_processing_size', quotaLimits.max_processing_size)"
-                @blur="validateQuotaField('max_processing_size', quotaLimits.max_processing_size)"
+                @input="
+                  validateQuotaField('max_processing_count', quotaLimits.max_processing_count, true)
+                "
+                @blur="
+                  validateQuotaField('max_processing_count', quotaLimits.max_processing_count, true)
+                "
               />
-              <span v-if="errors['max_processing_size']" class="kawaru-text-75 text-error mt-0.5">{{ errors['max_processing_size'] }}</span>
+              <span v-if="errors['max_processing_count']" class="kawaru-text-75 text-error mt-0.5">{{ errors['max_processing_count'] }}</span>
             </label>
             <label class="form-control">
               <span class="kawaru-text-87 font-medium text-base-content/50 mb-1">{{ $t('users.drawer.maxDownloads') }}</span>

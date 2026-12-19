@@ -28,7 +28,9 @@ function collectParams(
 ) {
   if (!method?.params) return
   for (const param of method.params) {
-    const value = options.methodParams[buildParamKey(groupKey, methodId, param.key)]
+    const raw = options.methodParams[buildParamKey(groupKey, methodId, param.key)]
+    // 文本参数去掉首尾空格再判断：只敲了空格的输入框看起来是空的，不该原样提交
+    const value = param.type === 'text' && typeof raw === 'string' ? raw.trim() : raw
     if (
       (param.type === 'text' || param.type === 'float') &&
       (value === '' || value === undefined || value === 'none')

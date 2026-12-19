@@ -32,7 +32,7 @@
       "quotaLimits": "配额上限",
       "maxFileCount": "最大文件数",
       "maxStorage": "最大存储（GB）",
-      "maxProcessing": "最大处理量（GB）",
+      "maxProcessing": "最大处理次数",
       "maxDownloads": "最大下载次数",
       "saveQuota": "保存配额",
       "mustBeNumber": "须为 ≥ 1 的数字",

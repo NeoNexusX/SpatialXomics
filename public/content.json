@@ -12,131 +12,6 @@
       "https://cdn.neonexus.top/docs/20260826173023945.png"
     ]
   },
-  "features": {
-    "items": [
-      {
-        "word": "OPEN",
-        "title": {
-          "en": "Open & Interoperable",
-          "zh-CN": "开放与互通"
-        },
-        "desc": {
-          "en": "Designed with an open-source spirit from the ground up, we break down data silos, enable open knowledge sharing, and collectively advance the spatial omics community.",
-          "zh-CN": "秉持开源精神打造，打破数据孤岛，促进知识共享，共同推动空间组学领域发展。"
-        },
-        "image": "https://neonexus-picture.oss-ap-southeast-1.aliyuncs.com/test/mz726.539885.png"
-      },
-      {
-        "word": "SMART",
-        "title": {
-          "en": "SMART Analysis",
-          "zh-CN": "智能分析"
-        },
-        "desc": {
-          "en": "Powered by cloud-native infrastructure and AI, every analysis becomes faster, smarter, and more accessible to researchers at any scale.",
-          "zh-CN": "依托云原生基础设施与人工智能，让每一次分析更快、更智能，也让不同规模的研究者都能轻松使用。"
-        },
-        "image": "https://neonexus-picture.oss-ap-southeast-1.aliyuncs.com/test/kmeans_image2.png"
-      },
-      {
-        "word": "FAST",
-        "title": {
-          "en": "Fast at Scale",
-          "zh-CN": "规模化高速处理"
-        },
-        "desc": {
-          "en": "Backed by a homegrown computing framework and cloud-native infrastructure, SpatialXomics delivers high-performance computation that scales effortlessly with your data.",
-          "zh-CN": "基于自主研发的计算框架和云原生基础设施，SpatialXomics 提供可随数据规模灵活扩展的高性能计算能力。"
-        },
-        "image": "https://neonexus-picture.oss-ap-southeast-1.aliyuncs.com/test/umap_image2.png"
-      }
-    ]
-  },
-  "timeline": [
-    {
-      "date": {
-        "en": "October 21",
-        "zh-CN": "10月21日"
-      },
-      "version": "0.7.5",
-      "features": [
-        {
-          "en": "NPZ mask import for region comparison",
-          "zh-CN": "区域比较支持导入 NPZ 掩膜"
-        },
-        {
-          "en": "Export differential and enriched ions from comparisons",
-          "zh-CN": "比较结果可导出差异与富集离子"
-        },
-        {
-          "en": "New HMDB database page with filtering and CSV download",
-          "zh-CN": "新增 HMDB 数据库页，支持筛选与下载"
-        },
-        {
-          "en": "Import full annotation libraries from the platform, reused locally",
-          "zh-CN": "注释库可从平台整库导入并复用"
-        },
-        {
-          "en": "New database guide and annotation guide updates",
-          "zh-CN": "新增数据库指南，注释指南更新"
-        }
-      ]
-    },
-    {
-      "date": {
-        "en": "October 9",
-        "zh-CN": "10月9日"
-      },
-      "version": "0.7.4",
-      "features": [
-        {
-          "en": "AI Agent platform with multi-evidence annotation scoring",
-          "zh-CN": "AI Agent 平台与注释多证据打分"
-        },
-        {
-          "en": "ROI highlighting and mask export",
-          "zh-CN": "ROI 联动高亮与掩膜导出"
-        },
-        {
-          "en": "GBK/GB18030 support for annotation CSV",
-          "zh-CN": "注释 CSV 支持 GBK 编码"
-        },
-        {
-          "en": "Gray out Gamma and display range during multi-ion overlay",
-          "zh-CN": "多离子叠加时置灰不适用控件"
-        },
-        {
-          "en": "Documentation overhaul: unified guides and account pages",
-          "zh-CN": "文档大更新：指南统一与账号管理重写"
-        }
-      ]
-    },
-    {
-      "date": {
-        "en": "September 24",
-        "zh-CN": "9月24日"
-      },
-      "version": "0.7.3",
-      "features": [
-        {
-          "en": "Collections v2 revamp with metadata vocabulary",
-          "zh-CN": "集合中心 v2 改版，元数据接入词表"
-        },
-        {
-          "en": "One-click share link copy",
-          "zh-CN": "分享链接一键复制"
-        },
-        {
-          "en": "Private datasets shareable without going public",
-          "zh-CN": "私有数据集可直接分享，无需设公开"
-        },
-        {
-          "en": "Unified loading skeletons and UI polish",
-          "zh-CN": "加载骨架统一与界面优化"
-        }
-      ]
-    }
-  ],
   "team": [
     {
       "name": {
@@ -345,14 +220,9 @@
   },
   "githubHeatmap": {
     "owner": "NeoNexusX",
-    "repo": "MassVision",
-    "branch": "dev",
+    "repo": "SpatialXomics",
+    "branch": "test",
     "days": 365,
-    "title": {
-      "en": "SpatialXomics · Activity",
-      "zh-CN": "SpatialXomics · 开发动态"
-    },
-    "repoUrl": "https://github.com/NeoNexusX/MassFlow",
-    "orientation": "auto"
+    "repoUrl": "https://github.com/NeoNexusX/SpatialXomics"
   }
 }

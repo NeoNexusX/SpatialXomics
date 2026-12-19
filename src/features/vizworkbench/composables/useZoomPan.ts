@@ -1,4 +1,5 @@
 import { ref, onBeforeUnmount } from 'vue'
+import { zoomCamera } from '../utils/fitTransform'
 
 export function useZoomPan(
   // Arguments
@@ -26,16 +27,15 @@ export function useZoomPan(
    * in container coordinates.
    */
   function zoomAt(mx: number, my: number, newZoom: number) {
-    const clamped = Math.max(1, Math.min(40, newZoom))
-    if (clamped === zoom.value) return
-    const scale = clamped / zoom.value
-    panX.value = mx - scale * (mx - panX.value)
-    panY.value = my - scale * (my - panY.value)
-    zoom.value = clamped
-    if (zoom.value === 1) {
-      panX.value = 0
-      panY.value = 0
-    }
+    const next = zoomCamera(
+      { zoom: zoom.value, panX: panX.value, panY: panY.value },
+      mx,
+      my,
+      newZoom,
+    )
+    zoom.value = next.zoom
+    panX.value = next.panX
+    panY.value = next.panY
   }
 
   function setZoom(newZoom: number) {
@@ -59,7 +59,7 @@ export function useZoomPan(
     zoomAt(mx, my, zoom.value * factor)
   }
 
-  function onPanStart(e: MouseEvent, containerRef: HTMLElement | null) {
+  function onPanStart(e: MouseEvent) {
     if (zoom.value <= 1 || e.button !== 0) return
     e.preventDefault()
     const startX = e.clientX - panX.value
@@ -86,5 +86,5 @@ export function useZoomPan(
     if (activePanUp) document.removeEventListener('mouseup', activePanUp)
   })
 
-  return { zoom, panX, panY, resetZoom, zoomIn, zoomOut, setZoom, onWheel, onPanStart }
+  return { zoom, panX, panY, resetZoom, zoomIn, zoomOut, onWheel, onPanStart }
 }

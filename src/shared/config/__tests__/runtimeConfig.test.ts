@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { filterNavItems, getConfig, isNavVisible, loadConfig, type NavItem } from '../runtimeConfig'
+import { zarrDefaults } from '../zarr'
 
 function mockConfig(config: Record<string, unknown>): void {
   vi.stubGlobal(
@@ -16,42 +18,83 @@ afterEach(() => {
 })
 
 describe('zarr tuning config', () => {
+  it('ships the same Zarr timeouts as the built-in fallback', () => {
+    const config = JSON.parse(readFileSync('public/config.json', 'utf8'))
+    expect(config.zarr).toEqual(zarrDefaults)
+    expect(zarrDefaults.initialLoadTimeoutMs).toBeGreaterThan(
+      zarrDefaults.interactiveTimeoutMs * (zarrDefaults.maxRetries + 1),
+    )
+  })
+
+  it('enforces a 20 s minimum on old timeouts and preserves longer overrides', async () => {
+    mockConfig({
+      zarr: {
+        initialLoadTimeoutMs: 12_000,
+        metadataTimeoutMs: 5000,
+        interactiveTimeoutMs: 15_000,
+        meanSpectrumTimeoutMs: 10_000,
+        umapTimeoutMs: 15_000,
+        backgroundTimeoutMs: 60_000,
+        maxRetries: 0,
+      },
+    })
+    await loadConfig()
+    expect(getConfig().zarr).toMatchObject({
+      initialLoadTimeoutMs: 20_000,
+      metadataTimeoutMs: 20_000,
+      interactiveTimeoutMs: 20_000,
+      meanSpectrumTimeoutMs: 20_000,
+      umapTimeoutMs: 20_000,
+      backgroundTimeoutMs: 60_000,
+      maxRetries: 0,
+    })
+  })
+
   it('falls back to built-in defaults when the block is missing', async () => {
     mockConfig({ appName: 'Test' })
 
     await loadConfig()
 
-    expect(getConfig().zarr).toEqual({
-      spectraChunkCacheSize: 100,
-      spectraConcurrency: 16,
+    expect(getConfig().zarr).toMatchObject({
+      maxConcurrency: 64,
+      chunkCacheMB: 512,
+      scanWindow: 16,
     })
+  })
+
+  it('bounds the cache and worker pool, allowing retries to be disabled', async () => {
+    mockConfig({ zarr: { chunkCacheMB: 8192, workerCount: 64, maxRetries: 0 } })
+    await loadConfig()
+    expect(getConfig().zarr).toMatchObject({ chunkCacheMB: 512, workerCount: 2, maxRetries: 0 })
   })
 
   it('preserves valid explicit values', async () => {
     mockConfig({
       appName: 'Test',
-      zarr: { spectraChunkCacheSize: 40, spectraConcurrency: 32 },
+      zarr: { maxConcurrency: 64, chunkCacheMB: 256, scanWindow: 8 },
     })
 
     await loadConfig()
 
-    expect(getConfig().zarr).toEqual({
-      spectraChunkCacheSize: 40,
-      spectraConcurrency: 32,
+    expect(getConfig().zarr).toMatchObject({
+      maxConcurrency: 64,
+      chunkCacheMB: 256,
+      scanWindow: 8,
     })
   })
 
   it('rejects out-of-range or non-integer values', async () => {
     mockConfig({
       appName: 'Test',
-      zarr: { spectraChunkCacheSize: 0, spectraConcurrency: 1.5 },
+      zarr: { maxConcurrency: 0, chunkCacheMB: 1.5, scanWindow: -3 },
     })
 
     await loadConfig()
 
-    expect(getConfig().zarr).toEqual({
-      spectraChunkCacheSize: 100,
-      spectraConcurrency: 16,
+    expect(getConfig().zarr).toMatchObject({
+      maxConcurrency: 64,
+      chunkCacheMB: 512,
+      scanWindow: 16,
     })
   })
 })
@@ -106,7 +149,10 @@ describe('optional config blocks', () => {
   })
 
   it('passes pagination through untouched (the UI builds its select from it)', async () => {
-    mockConfig({ appName: 'Test', pagination: { defaultPageSize: 10, pageSizeOptions: [6, 10, 20] } })
+    mockConfig({
+      appName: 'Test',
+      pagination: { defaultPageSize: 10, pageSizeOptions: [6, 10, 20] },
+    })
 
     await loadConfig()
 

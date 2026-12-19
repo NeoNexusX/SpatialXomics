@@ -14,7 +14,7 @@ export interface AdminUser {
   file_count?: number
   max_total_file_size?: number
   max_file_count?: number
-  max_processing_size?: number
+  max_processing_count?: number
   max_download_count?: number
 }
 
@@ -28,7 +28,7 @@ export interface UserListFilters {
 export interface UserQuotaLimits {
   max_total_file_size: number
   max_file_count: number
-  max_processing_size: number
+  max_processing_count: number
   max_download_count: number
 }
 

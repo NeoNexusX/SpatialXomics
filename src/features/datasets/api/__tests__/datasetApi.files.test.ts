@@ -19,7 +19,6 @@ import {
   deleteFile,
   getDownloadMetadata,
   getDownloadRaw,
-  getDownloadRawNoauth,
   getFileMetadata,
   patchFileMetadata,
   rawConvertProcess,
@@ -82,14 +81,14 @@ describe('datasetApi file paths (public_id)', () => {
     expect(authGet).toHaveBeenCalledTimes(1)
   })
 
-  it('switches to the anonymous client for public raw downloads', async () => {
-    anonGet.mockResolvedValue({ data: {} })
+  it('patches numeric and text metadata and returns the updated file body', async () => {
+    const patch = { mz: 300.5, pixel_size_horizontal: 0, organism: '', analyzer: 'timsTOF fleX' }
+    const updated = { public_id: PID, filename: 'brain.imzML', ...patch }
+    authPatch.mockResolvedValue({ data: updated })
 
-    await getDownloadRaw(PID, true)
-    expect(anonGet).toHaveBeenCalledWith(`/files/${PID}/download_raw`)
-
-    await getDownloadRawNoauth(PID)
-    expect(anonGet).toHaveBeenCalledWith(`/files/${PID}/download_raw_noauth`)
+    expect(await patchFileMetadata(PID, patch)).toEqual(updated)
+    expect(authPatch).toHaveBeenCalledWith(`/files/${PID}`, patch)
+    expect(api.patch).not.toHaveBeenCalled()
   })
 
   it('creates processes with file_public_id and no numeric conversion', async () => {

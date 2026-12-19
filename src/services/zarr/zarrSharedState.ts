@@ -2,8 +2,8 @@
  * Zarr 共享状态（services 层的跨 feature API）。
  *
  * 原 vizworkbench useZarrIonImage 的模块级状态：可视化工作台写入，
- * assistant（analysisContext 的 agent 上下文工具）等跨 feature 只读消费。
- * 按 docs/dev/前端架构边界.md 的规则——跨模块复用的状态收在 services 层；
+ * agent（analysisContext 的上下文工具）等跨 feature 只读消费。
+ * 按 docs/zh/dev/frontend-architecture.md 的规则，跨模块复用的状态收在 services 层；
  * feature 内部消费者仍从 useZarrIonImage 的转发导出导入，路径不变。
  *
  * ⚠️ 模块级单例：约 20 个状态挂在模块作用域，由可视化工作台独占使用。
@@ -13,7 +13,7 @@
  */
 
 import { ref, shallowRef } from 'vue'
-import type { ZarrOssStore } from './zarrOssStore'
+import type { ZarrStore } from './zarrStore'
 import type { MetadataAttrs, DataMode, PixelSpectrum } from './types/zarr'
 
 // ---- Module-level shared state ----
@@ -22,11 +22,23 @@ import type { MetadataAttrs, DataMode, PixelSpectrum } from './types/zarr'
  * Zarr store 实例。useZarrIonImage 在 init/dispose 时经 {@link setZarrStore} 维护；
  * 经 import 活绑定读取的代码始终拿到当前实例。
  */
-export let store: ZarrOssStore | null = null
+export let store: ZarrStore | null = null
 
 /** 替换 store 实例（init 建新会话 / dispose 释放）；旧实例的 dispose 由调用方负责 */
-export function setZarrStore(next: ZarrOssStore | null): void {
+export function setZarrStore(next: ZarrStore | null): void {
   store = next
+}
+
+/** 当前会话的 run 与 zarr 根 URL：UMAP 读取同一个 run 时直接复用，不再请求后端 */
+let zarrSource: { runId: string; url: string } | null = null
+
+export function setZarrSource(next: { runId: string; url: string } | null): void {
+  zarrSource = next
+}
+
+/** 当前会话已经拿到的 zarr 根 URL（run 不同则返回 null） */
+export function currentZarrUrl(runId: string): string | null {
+  return zarrSource?.runId === runId ? zarrSource.url : null
 }
 
 /** Shared m/z axis (Float64Array). Only populated for continuous mode. */
@@ -93,17 +105,12 @@ export function setSpectrumView(view: SpectrumView): void {
 // ---- Shared context snapshot ----
 
 export interface SharedZarrContext {
-  store: ZarrOssStore | null
+  store: ZarrStore | null
   mzAxis: Float64Array | null
   ionShape: { width: number; height: number } | null
   dataMode: DataMode | null
   rowAxis: 'pixel' | 'ion' | null
   meanChartData: [number, number][]
-  spectrumLoading: boolean
-  spectrumError: string | null
-  nMz: number
-  ticMatrix: Float32Array | null
-  pixelSpectrum: typeof pixelSpectrum.value
 }
 
 export function getSharedZarrContext(): SharedZarrContext {
@@ -114,11 +121,6 @@ export function getSharedZarrContext(): SharedZarrContext {
     dataMode: dataModeRef.value,
     rowAxis: rowAxisRef.value,
     meanChartData: meanChartData.value,
-    spectrumLoading: spectrumLoading.value,
-    spectrumError: spectrumError.value,
-    nMz: nMz.value,
-    ticMatrix: ticMatrix.value,
-    pixelSpectrum: pixelSpectrum.value,
   }
 }
 
@@ -127,6 +129,7 @@ export function getSharedZarrContext(): SharedZarrContext {
  * Shared by useZarrIonImage's disposeZarrState() and init() reset block.
  */
 export function resetZarrSharedState(): void {
+  zarrSource = null
   mzAxisRef.value = null
   ionDims.value = null
   dataModeRef.value = null
@@ -138,6 +141,7 @@ export function resetZarrSharedState(): void {
   meanSpectrumRef.value = null
   spectrumLoading.value = false
   spectrumError.value = null
+  nMz.value = 0
 
   ticMatrix.value = null
   ticLoading.value = false

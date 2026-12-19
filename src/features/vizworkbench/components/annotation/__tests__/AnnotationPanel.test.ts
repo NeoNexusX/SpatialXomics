@@ -4,12 +4,8 @@ import AnnotationPanel from '../AnnotationPanel.vue'
 import positiveCsv from '@/features/vizworkbench/utils/annotation/__fixtures__/peaks.positive.csv?raw'
 import dbCsv from '@/features/vizworkbench/utils/annotation/__fixtures__/annotation-db.csv?raw'
 import { parseTestSpectrum } from '@/features/vizworkbench/utils/annotation/__fixtures__/testPeaks'
-import {
-  loadStoredDb,
-  saveStoredDb,
-  clearStoredDb,
-} from '@/features/vizworkbench/utils/annotation/dbStore'
-import { getAnnotationRows } from '@/features/assistant/providers/analysisContext'
+import { loadStoredDb, saveStoredDb } from '@/features/vizworkbench/utils/annotation/dbStore'
+import { captureTurnPage, getAnnotationRows } from '@/features/agent/bridge/analysisContext'
 import { dataModeRef, meanSpectrumRef, mzAxisRef } from '@/services/zarr/zarrSharedState'
 import type { Acquisition } from '@/features/vizworkbench/types/acquisition'
 import { i18n, loadCoreMessages, loadFeatureMessages } from '@/i18n'
@@ -73,20 +69,21 @@ const acquisition: Acquisition = {
   storageMode: 'continuous',
 }
 
-// 本文件是重集成测试（真实 worker harness + settle() 的固定 220ms 等待）：
-// 最重用例单独跑约 3.8s，在 coverage / 全量并行的负载下会超过默认 5s 上限。
-// 统一放宽到 15s——超时只是失败上限，不影响正常用例的耗时。
-vi.setConfig({ testTimeout: 15_000 })
-
 /** 测试数据当作对齐数据集：平均轴 + 平均谱 */
 const spectrum = parseTestSpectrum(positiveCsv)
 
 beforeAll(async () => {
-  await Promise.all([loadCoreMessages('en'), loadFeatureMessages('vizworkbench')])
+  await Promise.all([
+    loadCoreMessages('en'),
+    loadFeatureMessages('vizworkbench'),
+    loadFeatureMessages('databases'),
+  ])
   dataModeRef.value = 'continuous'
 })
 
 beforeEach(() => {
+  // 只接管 setTimeout：结果批量刷新和防抖不用真等，worker 和 Promise 仍然走真实调度
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.clearAllMocks()
   vi.mocked(loadStoredDb).mockResolvedValue(null)
   vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected database download'))
@@ -95,7 +92,10 @@ beforeEach(() => {
   meanSpectrumRef.value = spectrum.mean
 })
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 afterAll(() => {
   mzAxisRef.value = null
@@ -106,7 +106,7 @@ afterAll(() => {
 const settle = async () => {
   for (let i = 0; i < 2; i++) {
     await flushPromises()
-    await new Promise((r) => setTimeout(r, 220))
+    await vi.advanceTimersByTimeAsync(220)
   }
 }
 
@@ -194,99 +194,23 @@ describe('AnnotationPanel', () => {
     wrapper.unmount()
   })
 
-  it('never matches zero-intensity points and drops the weakest n% with the slider', async () => {
-    // 把 PC 34:1 [M+K]⁺ 所在的点的平均强度置 0
-    const mean = Float32Array.from(spectrum.mean)
-    const kIdx = spectrum.axis.findIndex((mz) => Math.abs(mz - 798.541) < 0.01)
-    expect(kIdx).toBeGreaterThanOrEqual(0)
-    mean[kIdx] = 0
-    meanSpectrumRef.value = mean
+  // 删减记录（2026-12-03 冗余清理）：
+  // - 零强度排除 + 弱峰滑条 → inputs.test（峰裁剪/keptCount）与 pipeline.test 已覆盖
+  // - 换库/坏库/清库/恢复 → useAnnotation.db.test 是这层的正主
+  // 仅保留面板级独有行为：Start 门控主流程、重开结果不自动跑。
 
-    const wrapper = mountPanel('run-2')
-    await selectDb(wrapper)
-    await startAnnotation(wrapper)
-    const nonZero = spectrum.axis.length - 1
-    expect(wrapper.text()).toContain(`${nonZero} / ${nonZero} peaks matched`)
-    let rows = getAnnotationRows()!
-    expect(rows.some((r) => Math.abs(r.obsMz - spectrum.axis[kIdx]!) < 1e-6)).toBe(false)
-    expect(
-      rows
-        .filter((r) => r.name === 'PC 34:1')
-        .map((r) => r.adduct)
-        .sort(),
-    ).toEqual(['[M+H]+', '[M+Na]+'])
-
-    // 滑动条：去掉最弱的 50%（松手才生效）
-    const slider = wrapper.find('input[type="range"]')
-    await slider.setValue(50)
-    await slider.trigger('change')
-    await settle()
-    const kept = nonZero - Math.floor(nonZero / 2)
-    expect(wrapper.text()).toContain(`${kept} / ${nonZero} peaks matched`)
-    expect(wrapper.text()).toContain('Drop weakest 50%')
-    expect(getAnnotationRows()).toBeNull()
-    await startAnnotation(wrapper)
-    const threshold = [...mean].filter((v) => v > 0).sort((a, b) => a - b)[nonZero - kept]!
-    rows = getAnnotationRows()!
-    expect(rows.length).toBeGreaterThan(0)
-    for (const r of rows) expect(r.intensity!).toBeGreaterThanOrEqual(threshold)
-
-    wrapper.unmount()
-  })
-
-  it('waits for Start after replacing a database or selecting it again', async () => {
-    const wrapper = mountPanel('run-3')
-    await selectDb(wrapper)
-    await startAnnotation(wrapper)
-    expect(getAnnotationRows()!.some((r) => r.name !== 'PC 34:1')).toBe(true)
-
-    const input = wrapper.find('input[type="file"]')
-    const csv = 'ID,Name,Formula,InChI,Mass\nX1,PC 34:1,C42H82NO8P,,759.5778056\n'
-    const file = new File([csv], 'my-db.csv', { type: 'text/csv' })
-    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
-    await input.trigger('change')
-    await settle()
-
-    expect(wrapper.text()).toContain('my-db.csv · 1 formulas')
-    expect(getAnnotationRows()).toBeNull()
-    await startAnnotation(wrapper)
-    const rows = getAnnotationRows()!
-    expect(rows.length).toBe(3)
-    expect(new Set(rows.map((r) => r.name))).toEqual(new Set(['PC 34:1']))
-
-    // 不是数据库的 CSV（峰列表）：报错，继续用当前的库
-    const bad = new File(['m/z,intensity\n536.1682,1200\n'], 'peaks.csv', { type: 'text/csv' })
-    Object.defineProperty(input.element, 'files', { value: [bad], configurable: true })
-    await input.trigger('change')
-    await settle()
-    expect(wrapper.text()).toContain('my-db.csv · 1 formulas')
-
-    // 清除用户库后回到文件选择，不下载默认库。
-    await wrapper.find('button[title="Clear the selected annotation database"]').trigger('click')
-    await settle()
-    expect(clearStoredDb).toHaveBeenCalledOnce()
-    expect(getAnnotationRows()).toBeNull()
-    expect(wrapper.text()).toContain('Choose the annotation CSV file to match the peaks')
-    expect(globalThis.fetch).not.toHaveBeenCalled()
-
-    // 重新选择库仍需点击开始。
-    await selectDb(wrapper, csv, 'my-db.csv')
-    expect(getAnnotationRows()).toBeNull()
-    await startAnnotation(wrapper)
-    expect(getAnnotationRows()).toHaveLength(3)
-
-    wrapper.unmount()
-  })
-
-  it('restores only the database previously selected by the user', async () => {
+  it('projects original annotation rows even if the live panel resets before the first read', async () => {
     vi.mocked(loadStoredDb).mockResolvedValue({ fileName: 'saved-db.csv', text: dbCsv })
-    const wrapper = mountPanel('run-4')
+    const wrapper = mountPanel('snapshot')
     await settle()
-    expect(wrapper.text()).toContain('saved-db.csv · 31 formulas')
-    expect(getAnnotationRows()).toBeNull()
     await startAnnotation(wrapper)
-    expect(getAnnotationRows()!.length).toBeGreaterThan(0)
-    expect(globalThis.fetch).not.toHaveBeenCalled()
+    const expected = getAnnotationRows()
+    expect(expected?.length).toBeGreaterThan(0)
+    const page = captureTurnPage(undefined)
+    await wrapper.setProps({ runId: 'reset' })
+    await settle()
+    expect(getAnnotationRows()).toBeNull()
+    expect(getAnnotationRows(page)).toEqual(expected)
     wrapper.unmount()
   })
 

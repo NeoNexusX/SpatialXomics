@@ -17,7 +17,7 @@
       @update:intensity-scale="$emit('update:intensityScale', $event)"
       @search-mz="$emit('searchMz', $event)"
       @reset="$emit('reset')"
-      @download="exportPng"
+      @download="exportImage"
     />
     <div
       data-testid="ion-image-viewer"
@@ -25,6 +25,7 @@
       class="ion-image-viewport relative flex-1 min-h-0 bg-base-200 rounded-lg border border-base-300 overflow-hidden"
       :class="containerCursorClass"
       @mousedown="onContainerMouseDown"
+      @wheel.prevent="onContainerWheel"
       @click="onContainerClick"
       @mousemove="onHover"
       @mouseleave="hoverPixel = null"
@@ -39,8 +40,8 @@
           width: containerW + 'px',
           height: containerH + 'px',
         }"
-        @wheel.prevent="onContainerWheel"
       />
+      <slot name="drawing" :image-rect="drawingImageRect" />
       <!-- 悬停提示 -->
       <div
         v-if="hoverPixel"
@@ -113,11 +114,29 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount, type PropType } from 'vue'
 import SvgIcon from '@/shared/components/SvgIcon.vue'
+import {
+  registerContextProviders,
+  unregisterContextProviders,
+} from '@/features/agent/bridge/analysisContext'
+import { downloadCanvas } from '@/shared/utils/download'
 import IonImageToolbar from './IonImageToolbar.vue'
 import { useZoomPan } from '../../composables/useZoomPan'
 import { useCanvasRenderer } from '../../composables/useCanvasRenderer'
-import { computeFitTransform, fitPointToMatrixCell } from '../../utils/fitTransform'
-import { type BlendChannel } from '../../utils/ionChannelBlend'
+import {
+  cameraTransform,
+  computeFitTransform,
+  fitPointToMatrixCell,
+} from '../../utils/fitTransform'
+import {
+  DEFAULT_ION_IMAGE_FORMAT,
+  ION_IMAGE_JPEG_BACKGROUND,
+  ION_IMAGE_JPEG_QUALITY,
+  ION_IMAGE_MIME,
+  flattenOnBackground,
+  ionImageFilename,
+  type IonImageFormat,
+} from '../../utils/ionImageExport'
+import type { IonScene } from '../../utils/ionScene'
 import type { ViewIonChannel } from '../../composables/useIonChannels'
 import type { DataMode } from '@/services/zarr/types/zarr'
 
@@ -198,36 +217,59 @@ const { zoom, panX, panY, resetZoom, zoomIn, zoomOut, onWheel, onPanStart } = us
   () => containerH.value,
 )
 
-/** Channels as the renderer expects them (visible + loaded, color attached). */
-const blendChannels = computed<BlendChannel[]>(() =>
-  (props.channels ?? []).map((c) => ({
-    matrix: c.matrix,
-    color: c.color,
-    opacity: c.opacity,
-  })),
-)
-const channelsModeRef = computed(() => props.channelsMode)
-const roiMaskRef = computed(() => props.roiMask)
+const scene = computed<IonScene>(() => ({
+  matrix: props.matrix,
+  matrixCols: props.matrixCols,
+  matrixRows: props.matrixRows,
+  colormap: props.colormap,
+  intensityScale: props.intensityScale,
+  gamma: props.gamma,
+  displayMin: props.displayMin,
+  displayMax: props.displayMax,
+  overlayData: props.overlayData,
+  overlayWidth: props.overlayWidth,
+  overlayHeight: props.overlayHeight,
+  channels: props.channels,
+  channelsMode: props.channelsMode,
+  roiMask: props.roiMask,
+  roiHighlightData: props.roiHighlightData,
+}))
 
 const { scheduleRender, observeContainer, exportTransparentCanvas } = useCanvasRenderer({
   canvasRef,
   containerW,
   containerH,
-  matrix: computed(() => props.matrix),
-  matrixCols: computed(() => props.matrixCols),
-  matrixRows: computed(() => props.matrixRows),
-  colormap: computed(() => props.colormap),
-  intensityScale: computed(() => props.intensityScale),
-  gamma: computed(() => props.gamma),
-  displayMin: computed(() => props.displayMin),
-  displayMax: computed(() => props.displayMax),
-  overlayData: computed(() => props.overlayData),
-  overlayWidth: computed(() => props.overlayWidth),
-  overlayHeight: computed(() => props.overlayHeight),
-  channels: blendChannels,
-  channelsMode: channelsModeRef,
-  roiMask: roiMaskRef,
-  roiHighlightData: computed(() => props.roiHighlightData),
+  scene,
+})
+
+// A camera change does not invalidate earlier captures. Replacing the raster,
+// display settings, masks or layers does. No matrix escapes into saved sessions.
+const sceneSnapshot = computed(() => ({ scene: scene.value, identity: crypto.randomUUID() }))
+onMounted(() =>
+  registerContextProviders({
+    ionViewport: () => {
+      const width = containerW.value,
+        height = containerH.value
+      if (!width || !height || !props.matrixCols || !props.matrixRows) return null
+      return {
+        ...sceneSnapshot.value,
+        width,
+        height,
+        zoom: zoom.value,
+        panX: panX.value,
+        panY: panY.value,
+      }
+    },
+  }),
+)
+onBeforeUnmount(() => unregisterContextProviders(['ionViewport']))
+
+const drawingImageRect = computed(() => {
+  const { ox, oy, drawW, drawH } = cameraTransform(
+    computeFitTransform(containerW.value, containerH.value, props.matrixCols, props.matrixRows),
+    { zoom: zoom.value, panX: panX.value, panY: panY.value },
+  )
+  return { x: ox, y: oy, width: drawW, height: drawH }
 })
 
 /** 容器光标样式 */
@@ -239,7 +281,6 @@ const containerCursorClass = computed(() => {
 })
 
 function onContainerWheel(e: WheelEvent) {
-  if (props.drawMode) return
   onWheel(e, containerRef.value)
 }
 
@@ -253,7 +294,7 @@ function onContainerMouseDown(e: MouseEvent) {
 
   // 缩放 > 1 时支持拖拽平移
   if (zoom.value > 1 && e.button === 0) {
-    onPanStart(e, containerRef.value)
+    onPanStart(e)
     // 监听 mouseup 来判断是拖拽还是点击
     const onUp = (ev: MouseEvent) => {
       const dx = ev.clientX - mouseDownPos.x
@@ -267,55 +308,45 @@ function onContainerMouseDown(e: MouseEvent) {
   }
 }
 
+/** 鼠标位置换算成矩阵单元格；落在图像之外时 inside 为 false */
+function cellAt(e: MouseEvent, cols: number, rows: number) {
+  const rect = containerRef.value!.getBoundingClientRect()
+  const t = computeFitTransform(rect.width, rect.height, cols, rows)
+  const mx = e.clientX - rect.left
+  const my = e.clientY - rect.top
+  const { col, row } = fitPointToMatrixCell(
+    (mx - panX.value) / zoom.value,
+    (my - panY.value) / zoom.value,
+    t,
+    cols,
+    rows,
+  )
+  return { mx, my, col, row, inside: row >= 0 && row < rows && col >= 0 && col < cols }
+}
+
 // 在容器的 click 事件中处理像素选择
 function onContainerClick(e: MouseEvent) {
   if (mouseMoved) return // 拖拽不触发点击
   if (props.drawMode) return
-  // 不再限制 processed 模式：continuous 也可选像素（test 分支的像素选择增强）
-
-  const container = containerRef.value
-  if (!container) return
-  const rect = container.getBoundingClientRect()
   const data = props.matrix
   const cols = props.matrixCols
   const rows = props.matrixRows
-  if (!data || !data.length || !cols || !rows) return
+  if (!containerRef.value || !data || !data.length || !cols || !rows) return
 
-  const W = rect.width,
-    H = rect.height
-  const t = computeFitTransform(W, H, cols, rows)
-
-  const mx = e.clientX - rect.left
-  const my = e.clientY - rect.top
-  const cx = (mx - panX.value) / zoom.value
-  const cy = (my - panY.value) / zoom.value
-  const { col, row } = fitPointToMatrixCell(cx, cy, t, cols, rows)
-
-  if (row >= 0 && row < rows && col >= 0 && col < cols) {
-    emit('select-pixel', col, row)
-  }
+  const { col, row, inside } = cellAt(e, cols, rows)
+  if (inside) emit('select-pixel', col, row)
 }
 
 // --- 悬停 ---
 
 function onHover(e: MouseEvent) {
-  const container = containerRef.value
-  if (!container) return
-  const rect = container.getBoundingClientRect()
   const data = props.matrix
   const cols = props.matrixCols
   const rows = props.matrixRows
-  if (!cols || !rows) return
+  if (!containerRef.value || !cols || !rows) return
   if (!props.channelsMode && (!data || !data.length)) return
-  const W = rect.width,
-    H = rect.height
-  const t = computeFitTransform(W, H, cols, rows)
-  const mx = e.clientX - rect.left
-  const my = e.clientY - rect.top
-  const cx = (mx - panX.value) / zoom.value
-  const cy = (my - panY.value) / zoom.value
-  const { col, row } = fitPointToMatrixCell(cx, cy, t, cols, rows)
-  if (row >= 0 && row < rows && col >= 0 && col < cols) {
+  const { mx, my, col, row, inside } = cellAt(e, cols, rows)
+  if (inside) {
     const i = row * cols + col
     const channelValues = props.channelsMode
       ? (props.channels ?? []).map((c) => ({
@@ -325,12 +356,14 @@ function onHover(e: MouseEvent) {
           intensity: c.matrix[i] ?? 0,
         }))
       : undefined
+    // The ROI-only view hides every pixel outside the ROIs, so they read as empty.
+    const hidden = props.roiMask ? !props.roiMask[i] : false
     hoverPixel.value = {
       x: mx,
       y: my,
       row,
       col,
-      intensity: data?.[i] ?? 0,
+      intensity: hidden ? 0 : (data?.[i] ?? 0),
       channelValues,
     }
   } else {
@@ -356,41 +389,29 @@ onBeforeUnmount(() => {
   if (pendingMouseUp) document.removeEventListener('mouseup', pendingMouseUp)
 })
 
-watch(
-  () => [
-    props.colormap,
-    props.intensityScale,
-    props.gamma,
-    props.matrix,
-    props.displayMin,
-    props.displayMax,
-    props.overlayData,
-    props.channels,
-    props.channelsMode,
-    props.roiMask,
-    props.roiHighlightData,
-  ],
-  () => scheduleRender(),
-)
+watch(scene, () => scheduleRender())
 
-/** Export the current view as a PNG download (transparent background). */
-function exportPng() {
+/**
+ * 按指定格式导出当前视图（默认 JPG）。
+ * JPG 先铺白底再压缩：JPEG 没有 alpha，透明区域不处理会变成黑色。
+ */
+function exportImage(format: IonImageFormat = DEFAULT_ION_IMAGE_FORMAT) {
   const canvas = exportTransparentCanvas()
   if (!canvas) return
-  const dataUrl = canvas.toDataURL('image/png')
-  const link = document.createElement('a')
   // m/z at the same 6-decimal precision as the rest of the UI
   const label = props.channelsMode
     ? `_channels_${(props.channels ?? []).map((c) => c.mz.toFixed(6)).join('_')}`
     : props.dataMode === 'continuous'
       ? `_mz_${props.selectedMz.toFixed(6)}`
       : ''
-  link.download = `ion_image${label}.png`
-  link.href = dataUrl
-  link.click()
+  const src = format === 'jpeg' ? flattenOnBackground(canvas, ION_IMAGE_JPEG_BACKGROUND) : canvas
+  downloadCanvas(
+    src,
+    ionImageFilename(label, format),
+    ION_IMAGE_MIME[format],
+    ION_IMAGE_JPEG_QUALITY,
+  )
 }
-
-defineExpose({ canvasContainer: containerRef })
 </script>
 
 <style scoped>

@@ -74,13 +74,16 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
-    // 集合公开分享页（免登录）：用 public_id 访问，只读展示。
+    // 集合公开分享页：用 public_id 访问，只读展示。
     // 路径不带 public 段——分享链接直接是 /collections/{public_id}。
     // 与 /collections/overview/:publicId 分段数不同不会冲突，
     // 且 public_id 是 16 位 base62，不会与静态段撞名。
+    // 查看需登录（与数据集分享页统一）：路由守卫拦匿名。详情仍读公开接口
+    // （认证版详情 owner 限定，见上一路由注释），下载走认证 download_raw 并校验身份信息。
     path: '/collections/:publicId',
     name: 'PublicCollection',
     component: view(() => import('../views/PublicCollectionView.vue'), 'collections', 'datasets'),
+    meta: { requiresAuth: true },
   },
   {
     // Dataset Overview：public_id 直接进路径（入口在新标签页打开），刷新/收藏/
@@ -91,13 +94,22 @@ const routes = [
     component: view(() => import('../views/DatasetOverviewView.vue'), 'datasets'),
   },
   {
-    // 数据集分享页。token 仅支持 16 位 public_id；旧 Base64 数字链接的兑换接口
-    // 已下线，legacy token 按无效链接处理（判别见 resolveShareToken）。路由本身
+    // 数据集分享页。token 是 16 位 public_id，其余按无效链接处理。路由本身
     // 不加登录守卫：分享内容需登录浏览，匿名落地后由页面就地引导登录
     // （见 getShareOverviewMetadata）。
     path: '/s/:shareToken',
     name: 'SharedDatasetOverview',
     component: view(() => import('../views/DatasetOverviewView.vue'), 'datasets'),
+  },
+  {
+    path: '/news',
+    name: 'News',
+    component: view(() => import('../views/NewsView.vue'), 'news'),
+  },
+  {
+    path: '/news/:id',
+    name: 'NewsDetail',
+    component: view(() => import('../views/NewsDetailView.vue'), 'news'),
   },
   {
     path: '/login',
@@ -138,6 +150,23 @@ const routes = [
     // 新建分析要选源数据集，会渲染 datasets 的文案
     component: view(() => import('../views/workspace/NewAnalysis.vue'), 'workspace', 'datasets'),
     meta: { requiresAuth: true },
+    // 数量检查放在路由入口：工作台按钮、导航栏链接和直接输入 URL 都走这里。
+    // 动态导入避免 router 与 httpClient 在模块初始化阶段形成循环依赖。
+    beforeEnter: async (to: RouteLocationNormalized, from: RouteLocationNormalized) => {
+      const quota = await import('@/features/workspace/dashboard/composables/useAnalysisQuota')
+      // 刚在数量提醒里点了「继续」：这次导航由提醒框发起，不再检查。
+      if (quota.consumeReminderPass()) return true
+      const result = await quota.inspectAnalysisQuota()
+      // 查询失败已经弹过 toast，仍然拦截；不把「查不到数量」误报成「达到提醒数量」。
+      if (result.failed) return { name: 'Workspace' }
+      if (!result.overLimit) return true
+      // 达到数量只提醒、不拦截：打开全局提醒框并中止本次导航，用户点「继续」后
+      // 由提醒框带着放行标记重新导航，点「取消」就留在当前页面。
+      await quota.loadAnalysisQuotaMessages()
+      quota.remindOverLimit(to.fullPath)
+      // 直接打开或刷新本页时没有当前页面，落到工作台（可以在那里删除任务）。
+      return from.matched.length > 0 ? false : { name: 'Workspace' }
+    },
   },
   {
     // 可视化工作台：分析结果的离子图/光谱/标注可视化页。

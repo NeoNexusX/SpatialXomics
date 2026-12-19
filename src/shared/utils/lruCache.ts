@@ -1,25 +1,42 @@
 /**
- * Simple, generic LRU cache.
+ * Simple, generic LRU cache with O(1) get / set.
  *
- * Design goals:
- * - O(1) get / set
- * - Capacity is resizable at runtime
- * - No third-party dependencies
+ * Capacity is either an entry count (`new LruCache(20)`) or a byte budget
+ * (`new LruCache({ maxBytes, sizeOf })`). With a byte budget the least
+ * recently used entries are evicted until the total size fits; an entry larger
+ * than the whole budget is not kept at all.
  *
  * Implementation note: we rely on `Map`'s built-in insertion-order
  * iteration. On a hit, `get` deletes the entry first and re-inserts it,
  * which moves it to the tail (most-recently-used position).
  */
+export interface LruByteBudget<V> {
+  maxBytes: number
+  sizeOf: (value: V) => number
+}
+
 export class LruCache<K, V> {
   private map = new Map<K, V>()
-  private _maxSize: number
+  private readonly maxEntries: number
+  private readonly maxBytes: number
+  private readonly sizeOf: ((value: V) => number) | null
+  private bytes = 0
 
-  constructor(maxSize = 5) {
-    this._maxSize = Math.max(1, maxSize)
+  constructor(capacity: number | LruByteBudget<V> = 5) {
+    if (typeof capacity === 'number') {
+      this.maxEntries = Math.max(1, capacity)
+      this.maxBytes = Infinity
+      this.sizeOf = null
+    } else {
+      this.maxEntries = Infinity
+      this.maxBytes = Math.max(0, capacity.maxBytes)
+      this.sizeOf = capacity.sizeOf
+    }
   }
 
-  get maxSize(): number {
-    return this._maxSize
+  /** Total size of the cached values (byte-budget mode), otherwise 0. */
+  get totalBytes(): number {
+    return this.bytes
   }
 
   get size(): number {
@@ -35,43 +52,28 @@ export class LruCache<K, V> {
     return v
   }
 
-  has(key: K): boolean {
-    return this.map.has(key)
-  }
-
   set(key: K, value: V): void {
-    if (this.map.has(key)) this.map.delete(key)
+    this.delete(key)
+    const size = this.sizeOf ? this.sizeOf(value) : 0
+    if (size > this.maxBytes) return
     this.map.set(key, value)
-    if (this.map.size > this._maxSize) {
+    this.bytes += size
+    while (this.map.size > this.maxEntries || this.bytes > this.maxBytes) {
       // Evict the least-recently-used entry: the FIRST key in Map iteration order.
       const oldest = this.map.keys().next().value as K | undefined
-      if (oldest !== undefined) this.map.delete(oldest)
+      if (oldest === undefined) break
+      this.delete(oldest)
     }
   }
 
-  delete(key: K): boolean {
-    return this.map.delete(key)
+  delete(key: K): void {
+    if (!this.map.has(key)) return
+    if (this.sizeOf) this.bytes -= this.sizeOf(this.map.get(key) as V)
+    this.map.delete(key)
   }
 
   clear(): void {
     this.map.clear()
-  }
-
-  /** Returns keys in LRU order (least-recently-used → most-recently-used). */
-  keys(): K[] {
-    return Array.from(this.map.keys())
-  }
-
-  values(): V[] {
-    return Array.from(this.map.values())
-  }
-
-  resize(maxSize: number): void {
-    this._maxSize = Math.max(1, maxSize)
-    while (this.map.size > this._maxSize) {
-      const oldest = this.map.keys().next().value as K | undefined
-      if (oldest === undefined) break
-      this.map.delete(oldest)
-    }
+    this.bytes = 0
   }
 }

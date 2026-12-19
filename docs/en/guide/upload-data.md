@@ -4,7 +4,7 @@ Upload paired imzML/ibd files, fill in metadata, and manage the datasets you con
 
 **Author:** Chen Kejiang
 
-**Feedback:** Found a bug or have a suggestion? Open a [GitHub Issue](https://github.com/NeoNexusX/MassVision/issues) or email **jydong@xmu.edu.cn**.
+**Feedback:** Found a bug or have a suggestion? Open a [GitHub Issue](https://github.com/NeoNexusX/SpatialXomics/issues) or email **jydong@xmu.edu.cn**.
 
 ## Upload a Dataset
 
@@ -43,7 +43,7 @@ Fields marked with \* are required. The spectrum and storage modes are read from
 | **Pixel Size Y (μm)** | Yes | Vertical pixel size | Integer, 1–200 |
 | **Spectrum Mode** | Yes | Spectrum type | profile (continuous) / centroid (peak-picked) |
 | **Storage Mode** | Yes | imzML storage mode | continuous / processed |
-| **Solvent** | Depends | Solvent composition | Pre-filled "100% Water"; options include Water, ACN, MeOH, Ethanol, IPA, Acetone |
+| **Solvent** | Depends | Solvent composition | Pre-filled "100% Water"; each entry is "amount + unit + component". Units: `%` (composition, ≤100), `mM`, `μM`, `nM`, `M`, `mg/mL`, `μg/mL` (mass concentration requires a volume); choose `Other` to type a custom unit. Components include Water, ACN, Acetic acid, Ammonium fluoride, etc. |
 | **MALDI Matrix** | Depends | Matrix compound | CHCA, DHB, NEDC, Sinapinic acid, 9-AA, Norharmane, DAN |
 | **Matrix Application** | Depends | How matrix was applied | Spraying, Airbrush, Automated sprayer, Sublimation, Spotting |
 | **m/z** | No | Reference m/z for resolving power | Number |
@@ -72,7 +72,7 @@ Whether Solvent, MALDI Matrix, and Matrix Application are required depends on th
 
 ## What Happens During Upload
 
-The upload runs entirely in the browser and streams to Alibaba Cloud OSS. The combined size of the source files in one upload is capped at **100 GB**:
+The upload runs entirely in the browser and streams to Alibaba Cloud OSS. The combined size of the source files in one upload is capped at **200 GB**:
 
 1. A Web Worker hashes the source files with MD5 and asks the server whether the content already exists. A hit reuses the stored copy immediately.
 2. On a miss, the client fetches temporary STS credentials and initializes a multipart upload.

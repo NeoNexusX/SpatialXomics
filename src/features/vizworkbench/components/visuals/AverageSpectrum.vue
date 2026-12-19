@@ -2,7 +2,7 @@
   <div class="flex h-[320px] flex-col lg:h-full">
     <!-- 标题区：header 插槽放附加控件（如 SpectrumSection 的平均谱 / 像素谱切换） -->
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mb-3">
-      <h3 class="kawaru-text-95 font-semibold">{{ title }}</h3>
+      <h2 class="kawaru-text-87 font-semibold">{{ title }}</h2>
       <slot name="header" />
       <div
         v-if="!loading && !error && showPeakCount"
@@ -51,6 +51,12 @@
         ref="chartContainerRef"
         class="absolute inset-0 bg-base-100 overflow-hidden"
       ></div>
+      <span
+        v-if="intensityExponent"
+        class="pointer-events-none absolute top-0 -translate-x-1/2 kawaru-text-75 leading-4"
+        :style="{ left: `${multiplierCenter}px`, color: palette.axis.label }"
+        >×10<sup>{{ intensityExponent }}</sup></span
+      >
       <!-- 更新遮罩：新数据到达前保留旧谱。变为可见时延迟淡入（缓存命中时新谱通常先到，
            遮罩根本不出现），隐藏时不延迟；pointer-events-none 不挡谱图交互 -->
       <div
@@ -75,6 +81,7 @@ import {
   DataZoomInsideComponent,
   DataZoomSliderComponent,
   GraphicComponent,
+  type GraphicComponentOption,
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { DataMode } from '@/services/zarr/types/zarr'
@@ -129,19 +136,21 @@ const chartContainerRef = ref<HTMLDivElement | null>(null)
 // ---- 底部垂直布局预算（px）----
 // grid.bottom 取各项之和而非写死值，保证轴名/刻度不被 dataZoom 滑块遮挡
 const CHART_LAYOUT = {
-  /** 刻度数字带（ECharts 默认 12px 字号，渲染 ~9px） */
-  axisLabelBand: 10,
-  /** "m/z" 轴名字号，需与 xAxis.nameTextStyle.fontSize 一致 */
+  /** 刻度与 m/z 共用一行，下方留出滑块顶部拖柄和间隙 */
+  tickMargin: 8,
+  tickFont: 12,
+  sliderClearance: 11,
+  /** 右端刻度居中，给长小数的右半部分留出空间 */
+  axisNameGap: 44,
+  axisNameWidth: 36,
   axisNameFont: 18,
-  /** 轴名空隙，需与 xAxis.nameGap 一致 */
-  axisNameMargin: 16,
   /** 滑块厚度，需与 dataZoom slider.height 一致 */
   zoomHeight: 24,
   /** 滑块底距，需与 dataZoom slider.bottom 一致 */
   zoomBottom: 8,
   /** 红色选择线上方 m/z 标签字号，需与 buildSelectorGraphic 的 font 一致 */
   selectorLabelFont: 16,
-  /** 标签底边与网格顶边的间隙，需与 buildSelectorGraphic 的 position 偏移一致 */
+  /** 标签底边与网格顶边的间隙，需与 buildSelectorGraphic 的 y 偏移一致 */
   selectorLabelGap: 2,
 } as const
 
@@ -153,11 +162,19 @@ const GRID_TOP = Math.ceil(CHART_LAYOUT.selectorLabelFont * 1.25) + CHART_LAYOUT
 
 /** grid.bottom：以上各项之和 */
 const GRID_BOTTOM =
-  CHART_LAYOUT.axisLabelBand +
-  CHART_LAYOUT.axisNameFont +
-  CHART_LAYOUT.axisNameMargin +
+  CHART_LAYOUT.tickMargin +
+  CHART_LAYOUT.tickFont +
+  CHART_LAYOUT.sliderClearance +
   CHART_LAYOUT.zoomHeight +
   CHART_LAYOUT.zoomBottom
+
+const intensityExponent = ref(0)
+const multiplierCenter = ref(0)
+
+function intensitySplits(height: number) {
+  // 2～4 个区间对应约 3～5 个刻度，实际间隔由 ECharts 取整。
+  return Math.max(2, Math.min(4, Math.floor((height - GRID_TOP - GRID_BOTTOM) / 32)))
+}
 
 /** 当前主题对应的整套图表配色（ECharts 不读 CSS 变量，需随主题重建 options） */
 const { isDark } = useTheme()
@@ -199,26 +216,46 @@ let nativeClickHandler: ((e: MouseEvent) => void) | null = null
 let nativeMouseDownHandler: ((e: MouseEvent) => void) | null = null
 let nativeMouseDownX = 0
 
+// ECharts 会按刻度宽度调整网格，倍率、选中标签和点击判断共用实际绘图区。
+function getGridRect() {
+  type GridModel = {
+    coordinateSystem?: { getRect(): { x: number; y: number; width: number; height: number } }
+  }
+  const chart = chartInstance as unknown as {
+    getModel(): { getComponent(type: 'grid', index: number): GridModel | undefined }
+  } | null
+  return chart?.getModel().getComponent('grid', 0)?.coordinateSystem?.getRect()
+}
+
+function syncMultiplierPosition() {
+  if (!intensityExponent.value) return
+  const grid = getGridRect()
+  if (grid) multiplierCenter.value = grid.x + 4
+}
+
 /**
  * 构建红色选择线的 graphic 配置。
  * 只在 continuous 模式下显示；processed 模式没有共享 m/z 轴，不显示。
  */
-function buildSelectorGraphic(): unknown[] {
+function buildSelectorGraphic(): GraphicComponentOption[] {
   // processed 模式没有共享 m/z 轴，不需要选择线
   if (!chartInstance || props.dataMode === 'processed') return []
   const idx = props.selectedMzIndex
   const mz = props.selectedMz
   if (idx == null || idx < 0 || mz == null) return []
   const x = chartInstance.convertToPixel({ xAxisIndex: 0 }, mz)
-  const gridModel = (chartInstance as any).getModel().getComponent('grid', 0)
-  const gridRect = gridModel?.coordinateSystem?.getRect?.()
-  const topY = gridRect ? gridRect.y : 24
-  const bottomY = gridRect ? gridRect.y + gridRect.height : 200
-  const label = mz
+  const gridRect = getGridRect()
+  if (!gridRect) return []
+  const topY = gridRect.y
+  const bottomY = topY + gridRect.height
+  const outside = x < gridRect.x - 0.5 || x > gridRect.x + gridRect.width + 0.5
+  // 左端选峰时为倍率留出半个标签宽度和间距，仅移动文字，红线仍对准真实峰。
+  const labelX = intensityExponent.value ? Math.max(x + 4, multiplierCenter.value + 28) : x + 4
 
   return [
     {
       id: 'mz-selector-line',
+      ignore: outside,
       type: 'line',
       z: 100,
       silent: true,
@@ -227,16 +264,18 @@ function buildSelectorGraphic(): unknown[] {
     },
     {
       id: 'mz-selector-label',
+      ignore: outside,
       type: 'text',
       z: 100,
       silent: true,
-      position: [x + 4, topY - CHART_LAYOUT.selectorLabelGap],
+      x: labelX,
+      y: topY - CHART_LAYOUT.selectorLabelGap,
       style: {
-        text: label,
+        text: String(mz),
         fill: palette.value.selector,
         font: `${CHART_LAYOUT.selectorLabelFont}px monospace`,
-        textAlign: 'left',
-        textVerticalAlign: 'bottom',
+        align: 'left',
+        verticalAlign: 'bottom',
       },
     },
   ]
@@ -244,7 +283,7 @@ function buildSelectorGraphic(): unknown[] {
 
 function updateSelector() {
   if (!chartInstance || isUnmounted || props.dataMode === 'processed') return
-  chartInstance.setOption({ graphic: buildSelectorGraphic() as any })
+  chartInstance.setOption({ graphic: buildSelectorGraphic() })
 }
 
 /**
@@ -343,7 +382,7 @@ function buildShadowData(data: ChartPoint[], targetWidth: number): ChartPoint[] 
 
 type ZoomWindow = [start: number, end: number]
 
-/** ECharts 未公开的 dataZoom 模型接口（与 buildSelectorGraphic 读 grid 模型同理） */
+/** ECharts 未公开的 dataZoom 模型接口（与 getGridRect 读 grid 模型同理） */
 interface DataZoomModel {
   getPercentRange(): number[] | undefined
   getValueRange(): number[] | undefined
@@ -382,7 +421,11 @@ function clampZoomWindow(zoom: ZoomWindow | null, data: ChartPoint[]): ZoomWindo
  * notMerge: true 传入，确保 dataZoom 缩略图与主图完全同步。
  * zoom 为沿用的 m/z 缩放窗口（null = 全谱）。
  */
-function buildOptions(targetWidth: number, zoom: ZoomWindow | null): Record<string, unknown> {
+function buildOptions(
+  targetWidth: number,
+  zoom: ZoomWindow | null,
+  splitNumber: number,
+): Record<string, unknown> {
   const isProfile = props.spectrumMode === 'profile'
   // 沿用的窗口按 m/z 值还原（startValue/endValue），否则显示全谱
   const zoomRange = zoom ? { startValue: zoom[0], endValue: zoom[1] } : { start: 0, end: 100 }
@@ -401,7 +444,12 @@ function buildOptions(targetWidth: number, zoom: ZoomWindow | null): Record<stri
           </div>`
       },
     },
-    grid: { left: 54, right: 54, top: GRID_TOP, bottom: GRID_BOTTOM },
+    grid: {
+      left: 54,
+      right: CHART_LAYOUT.axisNameGap + CHART_LAYOUT.axisNameWidth,
+      top: GRID_TOP,
+      bottom: GRID_BOTTOM,
+    },
     xAxis: {
       type: 'value',
       name: 'm/z',
@@ -413,12 +461,24 @@ function buildOptions(targetWidth: number, zoom: ZoomWindow | null): Record<stri
       // 和缩略图口径一致。
       min: props.chartData[0]?.[0],
       max: props.chartData[props.chartData.length - 1]?.[0],
-      nameLocation: 'center',
-      nameGap: CHART_LAYOUT.axisNameMargin,
-      axisLabel: { color: colors.axis.label },
+      nameLocation: 'end',
+      nameGap: CHART_LAYOUT.axisNameGap,
+      axisLabel: {
+        color: colors.axis.label,
+        margin: CHART_LAYOUT.tickMargin,
+        fontSize: CHART_LAYOUT.tickFont,
+        hideOverlap: true,
+      },
       axisPointer: { label: { show: false } },
       nameTextStyle: {
         fontSize: CHART_LAYOUT.axisNameFont,
+        verticalAlign: 'top',
+        padding: [
+          CHART_LAYOUT.tickMargin + (CHART_LAYOUT.tickFont - CHART_LAYOUT.axisNameFont) / 2,
+          0,
+          0,
+          0,
+        ],
         color: colors.axis.nameText,
         fontFamily: '"Times New Roman", Times, serif',
         fontStyle: 'italic',
@@ -432,7 +492,22 @@ function buildOptions(targetWidth: number, zoom: ZoomWindow | null): Record<stri
       name: t('vizworkbench.spectrum.intensity'),
       nameLocation: 'center',
       nameGap: 48,
-      axisLabel: { color: colors.axis.label },
+      splitNumber,
+      // 缩放时用当前窗口的强度范围更新倍率，返回 undefined 保留自动取整的轴上限。
+      max({ min, max }: { min: number; max: number }) {
+        const peak = Math.max(Math.abs(min), Math.abs(max))
+        intensityExponent.value =
+          Number.isFinite(peak) && peak >= 1e5 ? Math.floor(Math.log10(peak / 10)) : 0
+        return undefined
+      },
+      axisLabel: {
+        color: colors.axis.label,
+        hideOverlap: true,
+        formatter(value: number) {
+          if (!intensityExponent.value) return echarts.format.addCommas(value)
+          return String(Number((value / 10 ** intensityExponent.value).toPrecision(6)))
+        },
+      },
       nameTextStyle: { fontSize: 20, color: colors.axis.nameText },
       axisLine: { lineStyle: { color: colors.axis.line } },
       axisTick: { lineStyle: { color: colors.axis.line } },
@@ -526,7 +601,11 @@ function renderChart() {
   // 彻底销毁重建，保证 dataZoom 缩略图和主图完全一致
   chartInstance?.dispose()
   chartInstance = echarts.init(container)
-  chartInstance.setOption(buildOptions(container.clientWidth || 800, zoom), { notMerge: true })
+  chartInstance.on('rendered', syncMultiplierPosition)
+  let splitNumber = intensitySplits(container.clientHeight)
+  chartInstance.setOption(buildOptions(container.clientWidth || 800, zoom, splitNumber), {
+    notMerge: true,
+  })
 
   // 注册事件（仅 continuous 模式）
 
@@ -540,9 +619,7 @@ function renderChart() {
       const rect = chartContainerRef.value.getBoundingClientRect()
       const px = e.clientX - rect.left
 
-      const gridModel = (chartInstance as any).getModel().getComponent('grid', 0)
-      const gridRect: { x: number; y: number; width: number; height: number } | undefined =
-        gridModel?.coordinateSystem?.getRect?.()
+      const gridRect = getGridRect()
       if (!gridRect) return
       if (px < gridRect.x || px > gridRect.x + gridRect.width) return
 
@@ -565,6 +642,11 @@ function renderChart() {
   // 响应式调整
   resizeObserver = new ResizeObserver(() => {
     chartInstance?.resize()
+    const nextSplits = intensitySplits(container.clientHeight)
+    if (nextSplits !== splitNumber) {
+      splitNumber = nextSplits
+      chartInstance?.setOption({ yAxis: { splitNumber } })
+    }
     scheduleSelectorUpdate()
   })
   resizeObserver.observe(chartContainerRef.value!)

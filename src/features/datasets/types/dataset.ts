@@ -67,7 +67,7 @@ export interface File {
 
 // ── API response types (separated from api/datasetApi.ts) ──
 
-// GET /files/{public_id}/download_raw - pre-signed URLs for imzML + ibd, zero polling
+// GET /files/{public_id}/download_raw - CDN links for imzML + ibd (login required), zero polling
 export interface DownloadRawEntry {
   filename: string
   url: string
@@ -90,6 +90,20 @@ export interface FilePublicResponse {
   experiment_type?: string | null
   organism?: string | null
   [key: string]: unknown
+}
+
+// POST /processes/mine 列表里的一条处理记录
+export interface ProcessItem {
+  id: number
+  status: string
+  params_json: string
+  /** 源文件对外标识（16 位字符串 public_id），后端字段 source_file_public_id */
+  source_file_public_id: string
+  error_message: string | null
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+  filename?: string
 }
 
 // GET /stats/processing - Processing statistics for current user

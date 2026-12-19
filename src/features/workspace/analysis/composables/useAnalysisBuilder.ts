@@ -1,15 +1,15 @@
-import { computed, onMounted, reactive, ref, watch, type Ref } from 'vue'
+import { computed, reactive, ref, watch, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   usePreprocessingMethods,
   allMethodGroups,
   buildParamKey,
   buildDefaultMethodParams,
+  type MethodParam,
 } from '@/features/workspace/analysis/composables/usePreprocessingMethods'
 import { createProcess } from '@/features/datasets/api/datasetApi'
 import { extractBackendError } from '@/shared/api/httpClient'
 import { useToast } from '@/shared/composables/useToast'
-import { useUserQuota } from '@/shared/composables/useUserQuota'
 import { buildProcessPayload } from '@/features/workspace/analysis/services/buildProcessPayload'
 import { vocabLabel } from '@/features/datasets/constants/vocabLabels'
 import { t } from '@/i18n'
@@ -49,8 +49,6 @@ export function useAnalysisBuilder(
     pixelSize: false,
   })
 
-  // 配额状态复用共享的 useUserQuota（取数逻辑一致）
-  const { quotaData: quota, loading: quotaLoading, fetchQuota } = useUserQuota()
   const submitting = ref(false)
 
   allMethodGroups.forEach((group) => {
@@ -133,10 +131,59 @@ export function useAnalysisBuilder(
     return list
   })
 
+  /**
+   * 数值参数的校验文案，合法时为空串。规则来自参数定义里的 min / max / exclusiveMin /
+   * mustBeLessThan，所以新增参数只要在定义处声明范围就会在这里被拦下。
+   *
+   * 只校验 number / float：下拉框恒有取值；文本参数（Ref m/z）留空是否允许还没定，暂不拦。
+   */
+  const getParamError = (groupKey: string, methodId: string, param: MethodParam): string => {
+    if (param.type !== 'number' && param.type !== 'float') return ''
+    const raw = methodParams[buildParamKey(groupKey, methodId, param.key)]
+    if (raw === '' || raw === undefined) return t('workspace.pipeline.paramError.required')
+
+    const value = Number(raw)
+    if (Number.isNaN(value)) return t('workspace.pipeline.paramError.notNumber')
+
+    if (param.min !== undefined && (param.exclusiveMin ? value <= param.min : value < param.min)) {
+      return param.exclusiveMin
+        ? t('workspace.pipeline.paramError.gtMin', { min: param.min })
+        : t('workspace.pipeline.paramError.gteMin', { min: param.min })
+    }
+    if (param.max !== undefined && value > param.max) {
+      return t('workspace.pipeline.paramError.lteMax', { max: param.max })
+    }
+
+    const { mustBeLessThan } = param
+    if (mustBeLessThan) {
+      const bound = methodParams[buildParamKey(groupKey, methodId, mustBeLessThan.key)]
+      // 作为上限的参数自己没填或不合法时不算这条，它那边会单独提示
+      const limit = Number(bound)
+      if (bound !== '' && bound !== undefined && !Number.isNaN(limit) && value >= limit) {
+        return t('workspace.pipeline.paramError.ltParam', { param: mustBeLessThan.label })
+      }
+    }
+    return ''
+  }
+
+  /** 已勾选的方法里第一个不合法的参数；全部合法时为 null。没勾选的方法不参与校验 */
+  const firstInvalidParam = computed(() => {
+    for (const group of allMethodGroups) {
+      const method = group.methods.find((item) => item.id === selectedMethods[group.key])
+      if (!method) continue
+      for (const param of method.params ?? []) {
+        const error = getParamError(group.key, method.id, param)
+        if (error) return { label: param.label, error }
+      }
+    }
+    return null
+  })
+
   const summaryReady = computed(() => {
     return (
       !!selectedDataset.value &&
       pipelineSummary.value.every((item: any) => item.present) &&
+      !firstInvalidParam.value &&
       !!analysisForm.polarity
     )
   })
@@ -225,7 +272,7 @@ export function useAnalysisBuilder(
     const analyzer = (dataset.analyzer || '').toString().toLowerCase()
     if (analyzer) {
       if (analyzer.includes('orbit')) analysisForm.analyzer = 'Orbitrap'
-      else if (analyzer.includes('ft') || analyzer.includes('fticr'))
+      else if (analyzer.includes('ft'))
         analysisForm.analyzer = 'FTICR'
       else if (analyzer.includes('q') && analyzer.includes('tof')) analysisForm.analyzer = 'Q-TOF'
       else if (analyzer.includes('tof')) analysisForm.analyzer = 'TOF'
@@ -245,6 +292,12 @@ export function useAnalysisBuilder(
 
   const submit = async () => {
     if (!canSubmit.value || submitting.value) return
+    // 参数没填或不合法：不提交。提示里点名第一个有问题的参数，具体原因标在它的输入框下方
+    const invalid = firstInvalidParam.value
+    if (invalid) {
+      showToast(t('workspace.pipeline.paramInvalid', { param: invalid.label }), 'error')
+      return
+    }
     submitting.value = true
     try {
       const payload = buildProcessPayload({
@@ -275,16 +328,19 @@ export function useAnalysisBuilder(
     tryAutoFill()
   })
 
-  // Lifecycle
-  onMounted(fetchQuota)
+  // 方法组不再显示时（换了数据集，或 profile 下取消了峰提取），清掉它的勾选。
+  // 否则勾选会留在 selectedMethods 里：按钮照样可点，载荷也带着它提交，而界面上看不到。
+  watch(availableMethods, (groups) => {
+    const visible = new Set(groups.map((group) => group.key))
+    for (const key of Object.keys(selectedMethods)) {
+      if (!visible.has(key)) selectedMethods[key] = ''
+    }
+  })
 
   return {
-    allMethodGroups,
     availableMethods,
     modeNotice,
     methodParams,
-    quota,
-    quotaLoading,
     submitting,
     canSubmit,
     pipelineSummary,
@@ -292,6 +348,7 @@ export function useAnalysisBuilder(
     statusBadge,
     buildParamKey,
     getParam,
+    getParamError,
     onIntInput,
     onFloatInput,
     onNumBlur,

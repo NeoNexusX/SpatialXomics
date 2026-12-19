@@ -37,6 +37,9 @@ export const ICON_MAP = {
   pencil: 'heroicons:pencil',
   lasso: 'lucide:lasso',
   square: 'lucide:square',
+  ellipse: 'lucide:ellipse',
+  waypoints: 'lucide:waypoints',
+  'grid-2x2-check': 'lucide:grid-2x2-check',
   upload: 'heroicons:arrow-up-tray',
   download: 'heroicons:arrow-down-tray',
   refresh: 'heroicons:arrow-path',
@@ -51,6 +54,7 @@ export const ICON_MAP = {
   sparkles: 'heroicons:sparkles',
   scale: 'heroicons:scale',
   close: 'heroicons:x-mark',
+  photo: 'heroicons:photo',
   circle_stack: 'heroicons:circle-stack',
   queue_list: 'heroicons:queue-list',
   rectangle_stack: 'heroicons:rectangle-stack',
@@ -64,6 +68,7 @@ export const ICON_MAP = {
   settings: 'heroicons:cog-6-tooth',
   'paper-clip': 'heroicons:paper-clip',
   'code-bracket': 'heroicons:code-bracket',
+  megaphone: 'heroicons:megaphone',
   book: 'heroicons:book-open',
 } satisfies Record<string, string>
 

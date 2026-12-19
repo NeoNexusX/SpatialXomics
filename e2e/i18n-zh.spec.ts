@@ -69,7 +69,7 @@ test.describe('zh-CN · guest routes', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
   const routes: [path: string, key: string][] = [
-    ['/', 'home.actions.datasets'],
+    ['/', 'home.actions.join'],
     ['/datasets', 'common.page.publicDatasets'],
     ['/login', 'auth.login.title'],
     ['/register', 'auth.register.title'],

@@ -1,5 +1,3 @@
-import type { FilePublicResponse } from '@/features/datasets/types/dataset'
-
 /**
  * Collection（文件集合）：把公开 imzML 文件组织成带学术元数据的策展容器。
  * 集合不复制文件，只是"文件指针 + 顺序"；member_count / total_size 实时聚合。
@@ -61,6 +59,17 @@ export interface CollectionMember {
   status: string
   isPublic: boolean
   experimentType: string | null
+  // ---- 样本 / 采集元数据：集合级汇总字段（organism 等 8 个）的推导来源 ----
+  // 后端成员行就是完整的 FilePublic，本来就带着这些取值。字段名与数据集的 File 保持一致，
+  // 两边共用同一套推导逻辑（utils/deriveCollectionMetadata）。null = 文件上未填写
+  organism: string | null
+  organismPart: string | null
+  sampleStabilization: string | null
+  sampleGrowthConditions: string | null
+  tissueModification: string | null
+  polarity: string | null
+  ionSource: string | null
+  analyzer: string | null
 }
 
 /**
@@ -138,13 +147,3 @@ export function isCollectionApiError(e: unknown): e is CollectionApiError {
   return e instanceof Error && 'backendMessage' in e
 }
 
-/** 与 PaginationFooter / buildPageList 对齐的分页元信息（POST /collections/list(_all) 的 meta 原样） */
-export interface CollectionListMeta {
-  current_page: number
-  current_records: number
-  total_pages: number
-  total_records: number
-}
-
-/** FilePublic 原始响应的别名：API 层返回前由 mapper 转成 CollectionMember */
-export type FilePublic = FilePublicResponse

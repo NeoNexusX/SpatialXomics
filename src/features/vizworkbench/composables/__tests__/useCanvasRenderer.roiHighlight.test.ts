@@ -1,44 +1,15 @@
 import { describe, expect, it, beforeEach } from 'vitest'
-import { defineComponent, h, ref, type Ref } from 'vue'
+import { computed, defineComponent, h, ref, type Ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { useCanvasRenderer } from '../useCanvasRenderer'
+import { installCanvasStub, px } from './canvasStub'
 
 /**
- * jsdom has no 2D canvas context, so this stubs `getContext('2d')` with a
- * recording object — same approach as useCanvasRenderer.channels.test.ts. The
- * ROI highlight is a SECOND overlay layer, so what matters here is that it is
- * blitted independently of (and after) the main overlay and that the view mask
- * clips it the same way.
+ * The ROI highlight is a SECOND overlay layer, so what matters here is that it
+ * is blitted independently of (and after) the main overlay and that the view
+ * mask clips it the same way.
  */
 let puts: ImageData[]
-
-function installCanvasStub() {
-  puts = []
-  const contexts = new WeakMap<HTMLCanvasElement, unknown>()
-  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string) {
-    if (type !== '2d') return null
-    let ctx = contexts.get(this)
-    if (!ctx) {
-      ctx = {
-        canvas: this,
-        imageSmoothingEnabled: true,
-        fillStyle: '',
-        setTransform() {},
-        clearRect() {},
-        fillRect() {},
-        drawImage() {},
-        createImageData(w: number, h: number) {
-          return { data: new Uint8ClampedArray(w * h * 4), width: w, height: h }
-        },
-        putImageData(img: ImageData) {
-          puts.push(img)
-        },
-      }
-      contexts.set(this, ctx)
-    }
-    return ctx
-  } as unknown as HTMLCanvasElement['getContext']
-}
 
 interface Harness {
   render: () => void
@@ -60,29 +31,24 @@ function makeRenderer(cols = 2, rows = 2): Harness {
   const overlayData = ref<Uint8ClampedArray | null>(null)
   const roiHighlightData = ref<Uint8ClampedArray | null>(null)
   const roiMask = ref<Uint8Array | null>(null)
-  const staticRef = <T>(v: T) => ref(v)
+  const scene = computed(() => ({
+    matrix: matrix.value,
+    matrixCols: colsRef.value,
+    matrixRows: rowsRef.value,
+    colormap: 'inferno',
+    intensityScale: 'linear',
+    gamma: 1,
+    overlayData: overlayData.value,
+    overlayWidth: colsRef.value,
+    overlayHeight: rowsRef.value,
+    roiMask: roiMask.value,
+    roiHighlightData: roiHighlightData.value,
+  }))
 
   let api: ReturnType<typeof useCanvasRenderer> | null = null
   const Harness = defineComponent({
     setup() {
-      api = useCanvasRenderer({
-        canvasRef,
-        containerW,
-        containerH,
-        matrix,
-        matrixCols: colsRef,
-        matrixRows: rowsRef,
-        colormap: staticRef('inferno'),
-        intensityScale: staticRef('linear'),
-        gamma: staticRef(1),
-        displayMin: staticRef<number | undefined>(undefined),
-        displayMax: staticRef<number | undefined>(undefined),
-        overlayData,
-        overlayWidth: colsRef,
-        overlayHeight: rowsRef,
-        roiMask,
-        roiHighlightData,
-      })
+      api = useCanvasRenderer({ canvasRef, containerW, containerH, scene })
       return () => h('div')
     },
   })
@@ -110,10 +76,6 @@ function solid(n: number, r: number, g: number, b: number, a: number) {
   return buf
 }
 
-function px(img: ImageData, i: number) {
-  return [img.data[i * 4], img.data[i * 4 + 1], img.data[i * 4 + 2], img.data[i * 4 + 3]]
-}
-
 /** Every blitted layer at the given grid size, in draw order. */
 function layers(w: number, h: number) {
   return puts.filter((p) => p.width === w && p.height === h)
@@ -126,7 +88,9 @@ function topLayer(w: number, h: number) {
 }
 
 describe('useCanvasRenderer ROI highlight layer', () => {
-  beforeEach(() => installCanvasStub())
+  beforeEach(() => {
+    puts = installCanvasStub().puts
+  })
 
   it('blits the ROI layer after the main overlay, independently', () => {
     const r = makeRenderer()
@@ -163,6 +127,18 @@ describe('useCanvasRenderer ROI highlight layer', () => {
     const roi = layers(2, 2)[1]!
     expect(px(roi, 0)).toEqual([255, 0, 0, 100])
     expect(px(roi, 1)![3]).toBe(0)
+  })
+
+  it('leaves the ion image blank outside the view mask', () => {
+    const r = makeRenderer()
+    r.roiMask.value = new Uint8Array([1, 0, 0, 0])
+
+    r.render()
+
+    const image = layers(2, 2)[0]!
+    const background = [0x0a, 0x0a, 0x0f, 255]
+    expect(px(image, 0)).not.toEqual(background)
+    expect([1, 2, 3].map((i) => px(image, i))).toEqual([background, background, background])
   })
 
   it('includes the ROI layer on the transparent export path', () => {

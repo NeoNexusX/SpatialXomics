@@ -6,7 +6,7 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
-
+*.pnpm-store/v11
 node_modules
 .DS_Store
 dist
@@ -23,8 +23,11 @@ docs/.vitepress/.temp
 # AI 审查工具的本地产物
 .codex-review/
 
-# MassBank 离线索引构建的本地产物（下载缓存/重试脚本，见 build-massbank-index.mjs）
-scripts/.massbank-*
+# Claude Code 个人本地权限缓存
+.claude/settings.local.json
+
+# skill 只放在用户级，不同步进项目
+.claude/skills/
 
 # Editor directories and files
 .vscode/*
@@ -49,7 +52,11 @@ public/AI Agent 架构总结.md
 public/AI-Agent-BYOK配置方案.md
 public/AI-Agent代码目录结构说明.md
 
-# 谱图/通路离线索引（体积大不入库，由 scripts/build-*-index.mjs 本地生成）
+# Skill 与报告模板的中文译本（只供本地阅读，不入库、不注册为资源）
+src/features/agent/plugins/skill-bundled/skills/**/SKILL.zh-CN.md
+src/features/agent/plugins/skill-bundled/skills/**/*.zh-CN.md
+
+# 本地数据目录（不入库，避免误提交本地数据文件）
 public/data/
 
 # 用户自己的注释数据库（保留在发布目录外，不入库、不分发）
@@ -64,23 +71,15 @@ public/data/
 
 .eslintcache
 
-# Cypress
-/cypress/videos/
-/cypress/screenshots/
-
 # Vitest
 __screenshots__/
 
 test-results/
 playwright-report/
 .auth/
-.vscode/
-!.vscode/extensions.json
-.idea
-.DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
+tools-output/
 public/说明 (1).md
+
+# Browser smoke-test artifacts
+.playwright-cli/
+output/playwright/

@@ -1,0 +1,442 @@
+/** HMDB metabolite XML from the SXO RefDB snapshot. */
+import { refdbUrl, refdbXml } from '../tool-sxo-kegg'
+
+/** Chemical taxonomy as recorded under <taxonomy>. */
+export interface HmdbTaxonomy {
+  description?: string
+  directParent?: string
+  kingdom?: string
+  superClass?: string
+  klass?: string
+  subClass?: string
+  molecularFramework?: string
+  alternativeParents: string[]
+  substituents: string[]
+  externalDescriptors: string[]
+}
+
+/** One non-empty field of HMDB's External Links section, labelled as on the HMDB page. */
+export interface HmdbExternalLink {
+  field: string
+  label: string
+  value: string
+}
+
+export interface HmdbConcentration {
+  biospecimen: string
+  value?: string
+  units?: string
+  subjectAge?: string
+  subjectSex?: string
+  subjectCondition?: string
+  references: string[]
+}
+
+export interface HmdbProfile {
+  accession: string
+  name: string
+  updateDate?: string
+  description?: string
+  smiles?: string
+  inchi?: string
+  inchikey?: string
+  synonyms: string[]
+  formula?: string
+  monoisotopicMass?: string
+  averageMass?: string
+  iupacName?: string
+  traditionalIupac?: string
+  casRegistryNumber?: string
+  taxonomy?: HmdbTaxonomy
+  /** Leaf terms of the `Role` ontology tree only (HMDB's Role section). */
+  roles: string[]
+  tissues: string[]
+  cellLocations: string[]
+  biospecimens: string[]
+  /** HMDB pathway names with their KEGG map id when the archive records one. */
+  pathways: HmdbPathway[]
+  normalConcentrations: HmdbConcentration[]
+  /** Non-empty external database ids, in HMDB External Links order. */
+  externalLinks: HmdbExternalLink[]
+}
+
+/** One HMDB pathway entry; keggMapId is present when the archive records a KEGG map. */
+export interface HmdbPathway {
+  name: string
+  keggMapId?: string
+}
+
+export function normalizeHmdbId(value: string): string {
+  const id = value.trim().toUpperCase()
+  if (!/^HMDB(?:\d{5}|\d{7})$/.test(id)) {
+    throw new Error(`Invalid HMDB id "${value}"; expected HMDB followed by five or seven digits`)
+  }
+  return id
+}
+
+export function hmdbPage(id: string): string {
+  return `https://hmdb.ca/metabolites/${id}`
+}
+
+export function hmdbRefdbRequest(id: string): string {
+  return `hmdb/metabolites/${normalizeHmdbId(id)}/xml`
+}
+
+function child(parent: Element, tag: string): Element | undefined {
+  return Array.from(parent.children).find((element) => element.tagName === tag)
+}
+
+function text(parent: Element, tag: string): string | undefined {
+  const value = child(parent, tag)?.textContent?.trim() || undefined
+  // Read the leaf primary accession, not the nested secondary-accession history.
+  if (tag === 'accession') {
+    return Array.from(parent.children)
+      .find((element) => element.tagName === tag && element.children.length === 0)
+      ?.textContent?.trim() || undefined
+  }
+  return value
+}
+
+function unique(values: (string | undefined)[]): string[] {
+  return [
+    ...new Set(values.filter((value): value is string => !!value?.trim()).map((v) => v.trim())),
+  ]
+}
+
+function section(parent: Element | undefined, tag: string): Element | undefined {
+  return parent ? child(parent, tag) : undefined
+}
+
+/**
+ * Semantic-aware description truncation: cut on the last sentence boundary
+ * before the cap so a truncated description never stops mid-sentence (a
+ * plain character cut would drop the point of the final clause). Falls back
+ * to the character cap when no boundary fits.
+ */
+export function truncateDescription(value: string, cap = 1000): string {
+  if (value.length <= cap) return value
+  const head = value.slice(0, cap)
+  const lastStop = Math.max(head.lastIndexOf('. '), head.lastIndexOf('.\n'))
+  if (lastStop > cap * 0.5) return head.slice(0, lastStop + 1)
+  return head
+}
+
+/**
+ * HMDB's External Links section: every `*_id` element of the metabolite root,
+ * with the label the HMDB metabolite page shows (checked against the archived
+ * HMDB0007861 page, 2026-02 snapshot), in page order.
+ */
+const EXTERNAL_LINK_FIELDS: { field: string; label: string }[] = [
+  { field: 'drugbank_id', label: 'DrugBank ID' },
+  { field: 'phenol_explorer_compound_id', label: 'Phenol Explorer Compound ID' },
+  { field: 'foodb_id', label: 'FooDB ID' },
+  { field: 'knapsack_id', label: 'KNApSAcK ID' },
+  { field: 'chemspider_id', label: 'Chemspider ID' },
+  { field: 'kegg_id', label: 'KEGG Compound ID' },
+  { field: 'biocyc_id', label: 'BioCyc ID' },
+  { field: 'bigg_id', label: 'BiGG ID' },
+  { field: 'wikipedia_id', label: 'Wikipedia Link' },
+  { field: 'metlin_id', label: 'METLIN ID' },
+  { field: 'pubchem_compound_id', label: 'PubChem Compound' },
+  { field: 'pdb_id', label: 'PDB ID' },
+  { field: 'chebi_id', label: 'ChEBI ID' },
+  { field: 'fbonto_id', label: 'Food Biomarker Ontology' },
+  { field: 'vmh_id', label: 'VMH ID' },
+]
+
+/**
+ * Walk an ontology <descendant> subtree collecting leaf terms. Only leaf terms
+ * carry molecule-specific values; internal nodes are vocabulary shared by every
+ * metabolite.
+ */
+function collectOntologyLeaves(element: Element, into: string[]): void {
+  const children = Array.from(child(element, 'descendants')?.children ?? []).filter(
+    (node) => node.tagName === 'descendant',
+  )
+  const term = text(element, 'term')
+  if (children.length === 0) {
+    if (term) into.push(term)
+    return
+  }
+  for (const node of children) collectOntologyLeaves(node, into)
+}
+
+/**
+ * Parse only documented HMDB fields; optional sections are omitted when absent.
+ * Tag names verified against real archived v4/v5 XML (2024-07 snapshot of
+ * HMDB0003502, 2026-02 snapshot of HMDB0007861): record dates are
+ * `creation_date`/`update_date`; structure identifiers are root-level `smiles`/
+ * `inchi`/`inchikey`; taxonomy lives under root `taxonomy` (kingdom/super_class/
+ * class/sub_class/direct_parent, `alternative_parents`/`substituents`/
+ * `external_descriptors` lists); ontology trees are rooted at Physiological
+ * effect/Disposition/Process/Role and only the Role tree maps to the page's
+ * "Role" section, so only its LEAF terms (e.g. "Energy source") are kept;
+ * normal concentrations sit under `normal_concentrations > concentration` with
+ * biospecimen/value/units/subject_age/subject_sex/subject_condition; external
+ * links are the root-level `*_id` elements (see EXTERNAL_LINK_FIELDS).
+ */
+export function parseHmdbXml(source: string): HmdbProfile {
+  const xml = new DOMParser().parseFromString(source, 'text/xml')
+  const root =
+    xml.documentElement.localName === 'hmdb'
+      ? Array.from(xml.documentElement.children).find((element) => element.localName === 'metabolite')
+      : xml.documentElement.localName === 'metabolite'
+        ? xml.documentElement
+        : undefined
+  if (!root) throw new Error('Invalid HMDB XML: expected a metabolite document')
+  const accession = text(root, 'accession')
+  const name = text(root, 'name')
+  if (!accession || !name) throw new Error('Invalid HMDB XML: missing accession or primary name')
+
+  const synonyms = Array.from(section(root, 'synonyms')?.children ?? [])
+    .filter((element) => element.tagName === 'synonym')
+    .map((element) => element.textContent?.trim())
+  const biology = section(root, 'biological_properties')
+  const tissues = Array.from(section(biology, 'tissue_locations')?.children ?? [])
+    .filter((element) => element.tagName === 'tissue')
+    .map((element) => element.textContent?.trim())
+  const cellLocations = Array.from(section(biology, 'cellular_locations')?.children ?? [])
+    .filter((element) => element.tagName === 'cellular')
+    .map((element) => element.textContent?.trim())
+  const biospecimens = Array.from(section(biology, 'biospecimen_locations')?.children ?? [])
+    .filter((element) => element.tagName === 'biospecimen')
+    .map((element) => element.textContent?.trim())
+  const pathways: HmdbPathway[] = Array.from(section(biology, 'pathways')?.children ?? [])
+    .filter((element) => element.tagName === 'pathway')
+    .flatMap((element) => {
+      const name = text(element, 'name')
+      if (!name) return []
+      const map = /^map\d{5}$/i.exec(text(element, 'kegg_map_id') ?? '')?.[0]?.toLowerCase()
+      return [{ name, ...(map ? { keggMapId: map } : {}) }]
+    })
+
+  const taxonomyEl = section(root, 'taxonomy')
+  const taxonomy: HmdbTaxonomy | undefined = taxonomyEl
+    ? {
+        description: text(taxonomyEl, 'description')?.replace(/\s+/g, ' '),
+        directParent: text(taxonomyEl, 'direct_parent'),
+        kingdom: text(taxonomyEl, 'kingdom'),
+        superClass: text(taxonomyEl, 'super_class'),
+        klass: text(taxonomyEl, 'class'),
+        subClass: text(taxonomyEl, 'sub_class'),
+        molecularFramework: text(taxonomyEl, 'molecular_framework'),
+        alternativeParents: unique(
+          Array.from(section(taxonomyEl, 'alternative_parents')?.children ?? []).map(
+            (element) => element.textContent?.trim() ?? undefined,
+          ),
+        ),
+        substituents: unique(
+          Array.from(section(taxonomyEl, 'substituents')?.children ?? []).map(
+            (element) => element.textContent?.trim() ?? undefined,
+          ),
+        ),
+        externalDescriptors: unique(
+          Array.from(section(taxonomyEl, 'external_descriptors')?.children ?? []).map(
+            (element) => element.textContent?.trim() ?? undefined,
+          ),
+        ),
+      }
+    : undefined
+
+  // The page's "Role" section is the `Role` root of the ontology; the other
+  // roots (Physiological effect/Disposition/Process) are not "Role" content.
+  const roles: string[] = []
+  for (const rootEl of Array.from(section(root, 'ontology')?.children ?? []).filter(
+    (element) => element.tagName === 'root',
+  )) {
+    if (text(rootEl, 'term') !== 'Role') continue
+    for (const node of Array.from(child(rootEl, 'descendants')?.children ?? []).filter(
+      (element) => element.tagName === 'descendant',
+    )) {
+      collectOntologyLeaves(node, roles)
+    }
+  }
+
+  const externalLinks: HmdbExternalLink[] = EXTERNAL_LINK_FIELDS.flatMap(({ field, label }) => {
+    const value = text(root, field)
+    return value ? [{ field, label, value }] : []
+  })
+
+  const normalConcentrations = Array.from(section(root, 'normal_concentrations')?.children ?? [])
+    .filter((element) => element.tagName === 'concentration')
+    .map((element) => ({
+      biospecimen: text(element, 'biospecimen') ?? '',
+      value: text(element, 'concentration_value'),
+      units: text(element, 'concentration_units'),
+      subjectAge: text(element, 'subject_age'),
+      subjectSex: text(element, 'subject_sex'),
+      subjectCondition: text(element, 'subject_condition'),
+      references: Array.from(section(element, 'references')?.children ?? [])
+        .filter((ref) => ref.tagName === 'reference')
+        .map((ref) =>
+          `${text(ref, 'reference_text') ?? ''}${text(ref, 'pubmed_id') ? ` (PMID: ${text(ref, 'pubmed_id')})` : ''}`.trim(),
+        )
+        .filter(Boolean),
+    }))
+    .filter((entry) => entry.biospecimen)
+
+  return {
+    accession: normalizeHmdbId(accession),
+    name,
+    updateDate: text(root, 'update_date')?.replace(/\s+UTC$/, ''),
+    smiles: text(root, 'smiles'),
+    inchi: text(root, 'inchi'),
+    inchikey: text(root, 'inchikey'),
+    synonyms: unique(synonyms),
+    formula: text(root, 'chemical_formula'),
+    monoisotopicMass: text(root, 'monisotopic_molecular_weight'),
+    averageMass: text(root, 'average_molecular_weight'),
+    iupacName: text(root, 'iupac_name'),
+    traditionalIupac: text(root, 'traditional_iupac'),
+    casRegistryNumber: text(root, 'cas_registry_number'),
+    description: text(root, 'description')?.replace(/\s+/g, ' '),
+    taxonomy,
+    roles: unique(roles),
+    tissues: unique(tissues),
+    cellLocations: unique(cellLocations),
+    biospecimens: unique(biospecimens),
+    pathways: uniquePathways(pathways),
+    normalConcentrations,
+    externalLinks,
+  }
+}
+
+/** Deduplicate pathways by map id (or name when the archive has no map id). */
+function uniquePathways(pathways: HmdbPathway[]): HmdbPathway[] {
+  const seen = new Set<string>()
+  return pathways.filter((pathway) => {
+    const key = pathway.keggMapId ?? pathway.name.toLowerCase()
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+/**
+ * Pathways carry the KEGG map id so the caller can query members
+ * (kegg_pathway membersOf) or the map image (kegg_pathway ids + withImage)
+ * without guessing the map from a name.
+ */
+function formatPathways(pathways: HmdbPathway[], limit: number): string[] {
+  if (!pathways.length) return []
+  const lines = [`Pathways (${pathways.length}):`]
+  for (const pathway of pathways.slice(0, limit)) {
+    lines.push(
+      pathway.keggMapId
+        ? `- ${pathway.name} [${pathway.keggMapId}](https://www.kegg.jp/pathway/${pathway.keggMapId})`
+        : `- ${pathway.name} (no KEGG map id recorded)`,
+    )
+  }
+  if (pathways.length > limit) lines.push(`  … +${pathways.length - limit} more`)
+  return lines
+}
+
+function limitedLines(label: string, values: string[], limit: number): string | undefined {
+  if (!values.length) return undefined
+  return `${label} (${values.length}): ${values.slice(0, limit).join('; ')}${values.length > limit ? ` … +${values.length - limit} more` : ''}`
+}
+
+function formatTaxonomy(taxonomy: HmdbTaxonomy): string[] {
+  const lines: string[] = []
+  const chain = [
+    taxonomy.kingdom,
+    taxonomy.superClass,
+    taxonomy.klass,
+    taxonomy.subClass,
+    taxonomy.directParent,
+  ].filter(Boolean)
+  if (chain.length) lines.push(`Taxonomy Class: ${chain.join(' > ')}`)
+  if (taxonomy.molecularFramework) lines.push(`Molecular Framework: ${taxonomy.molecularFramework}`)
+  const alts = limitedLines('Alternative Parents', taxonomy.alternativeParents, 6)
+  if (alts) lines.push(alts)
+  const subs = limitedLines('Substituents', taxonomy.substituents, 10)
+  if (subs) lines.push(subs)
+  const descriptors = limitedLines('External Descriptors', taxonomy.externalDescriptors, 4)
+  if (descriptors) lines.push(descriptors)
+  return lines
+}
+
+function formatConcentration(entry: HmdbConcentration): string {
+  const details = [
+    entry.value ? `${entry.value} ${entry.units ?? ''}`.trim() : undefined,
+    entry.subjectAge,
+    entry.subjectSex,
+    entry.subjectCondition,
+  ]
+    .filter(Boolean)
+    .join(', ')
+  const reference = entry.references[0]
+  return `- ${entry.biospecimen}${details ? `: ${details}` : ''}${reference ? ` | ${reference}` : ''}`
+}
+
+export function formatHmdbProfile(profile: HmdbProfile): string {
+  // Field labels follow the HMDB metabolite page (Record Information /
+  // Metabolite Identification / Chemical Taxonomy / Biological Properties /
+  // Normal Concentrations / External Links), not the XML tag names, so the
+  // model can map a line straight to the page a user is reading.
+  const lines = [
+    `HMDB ID: ${profile.accession}`,
+    `Common Name: ${profile.name}`,
+    profile.updateDate ? `Update Date: ${profile.updateDate}` : undefined,
+    limitedLines('Synonyms', profile.synonyms, 10),
+    profile.formula ? `Chemical Formula: ${profile.formula}` : undefined,
+    profile.monoisotopicMass
+      ? `Monoisotopic Molecular Weight: ${profile.monoisotopicMass}`
+      : undefined,
+    profile.averageMass ? `Average Molecular Weight: ${profile.averageMass}` : undefined,
+    profile.iupacName ? `IUPAC Name: ${profile.iupacName}` : undefined,
+    profile.traditionalIupac ? `Traditional Name: ${profile.traditionalIupac}` : undefined,
+    profile.casRegistryNumber ? `CAS Registry Number: ${profile.casRegistryNumber}` : undefined,
+    profile.smiles ? `SMILES: ${profile.smiles}` : undefined,
+    profile.inchi ? `InChI Identifier: ${profile.inchi}` : undefined,
+    profile.inchikey ? `InChI Key: ${profile.inchikey}` : undefined,
+  ]
+  if (profile.description) {
+    const truncated = truncateDescription(profile.description)
+    lines.push(
+      `Description: ${truncated}${truncated.length < profile.description.length ? ' …' : ''}`,
+    )
+  }
+  if (profile.taxonomy) lines.push(...formatTaxonomy(profile.taxonomy))
+  lines.push(
+    limitedLines('Role', profile.roles, 12),
+    limitedLines('Tissue Locations', profile.tissues, 12),
+    limitedLines('Cellular Locations', profile.cellLocations, 8),
+    limitedLines('Biospecimen Locations', profile.biospecimens, 8),
+  )
+  lines.push(...formatPathways(profile.pathways, 12))
+  if (profile.normalConcentrations.length) {
+    lines.push(
+      `Normal Concentrations (${profile.normalConcentrations.length}):`,
+      ...profile.normalConcentrations.slice(0, 8).map(formatConcentration),
+    )
+    if (profile.normalConcentrations.length > 8) {
+      lines.push(`  … +${profile.normalConcentrations.length - 8} more`)
+    }
+  }
+  for (const link of profile.externalLinks) lines.push(`${link.label}: ${link.value}`)
+  lines.push(
+    `page: ${hmdbPage(profile.accession)}`,
+    `refdb: ${refdbUrl(hmdbRefdbRequest(profile.accession))}`,
+    'source: SXO RefDB (Kawaru HMDB snapshot; version 2021-10-24)',
+  )
+  return lines.filter((line): line is string => !!line).join('\n')
+}
+
+export async function hmdbLookupById(value: string, signal?: AbortSignal): Promise<string> {
+  const id = normalizeHmdbId(value)
+  const path = hmdbRefdbRequest(id)
+  try {
+    return formatHmdbProfile(parseHmdbXml(await refdbXml(path, signal)))
+  } catch (error) {
+    signal?.throwIfAborted()
+    const detail = error instanceof Error ? error.message : String(error)
+    return [
+      `accession: ${id}`,
+      'HMDB content could not be retrieved from SXO RefDB; no HMDB profile was retrieved.',
+      `page: ${hmdbPage(id)}`,
+      `refdb: ${refdbUrl(path)}`,
+      `You can cite or open these links, or give them to the user. Error detail: ${detail}`,
+    ].join('\n')
+  }
+}

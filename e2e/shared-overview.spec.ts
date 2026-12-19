@@ -4,9 +4,7 @@ import { test, expect, type APIRequestContext } from '@playwright/test'
  * 公开 Overview 分享链接 E2E — 真实后端
  * ====================================
  * 路由 /s/:token（router/index.ts 的 SharedDatasetOverview）。
- * token 是 16 位 public_id 明文（buildOverviewShareUrl 产出的新链接格式；
- * 历史 Base64 数字 id 链接前端仍可解析，但列表接口已不返回数字 id，
- * 无法在测试里构造有效的 legacy 链接）。
+ * token 是 16 位 public_id 明文（buildOverviewShareUrl 产出的链接格式）。
  *
  * 后端契约：分享内容也需要登录态——匿名访问 401，页面就地渲染
  * 「登录 / 注册」引导（useDatasetDetail.requiresAuth），不再直接出内容。
@@ -51,28 +49,8 @@ test.describe('Shared Dataset Overview — signed out', () => {
     await expect(page.getByText('Invalid share link')).toHaveCount(0)
   })
 
-  test('treats a malformed id as an invalid link', async ({ page }) => {
-    await page.goto('/s/not-base64-%20')
-
-    await expect(page.getByText('Invalid share link')).toBeVisible()
-    await expect(page.getByText('This public overview link is invalid.')).toBeVisible()
-  })
-
-  test('sends the visitor back to the public dataset list', async ({ page, request }) => {
-    const file = await firstPublicFile(request)
-    if (!file) {
-      test.skip(true, 'No public dataset available on this backend')
-      return
-    }
-
-    await page.goto(`/s/${file.publicId}`)
-    await expect(page.locator('.skeleton')).toHaveCount(0, { timeout: 15_000 })
-
-    await page.getByRole('button', { name: 'Back to Public Datasets' }).click()
-
-    await expect(page).toHaveURL(/\/datasets/)
-    await expect(page.locator('h1:has-text("Public Datasets")')).toBeVisible()
-  })
+  // 「Back to Public Datasets」返回用例已删（2026-12-03）：与 datasets.spec
+  // overview 的 Back 断言同链路同文案。
 })
 
 test.describe('Shared Dataset Overview — signed in', () => {

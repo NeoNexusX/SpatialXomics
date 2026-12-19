@@ -4,7 +4,7 @@ The **Database** entry in the top navigation bar opens the platform's built-in r
 
 **Author:** Chen Kejiang
 
-**Feedback:** Found a bug or have a suggestion? Open a [GitHub Issue](https://github.com/NeoNexusX/MassVision/issues) or email **jydong@xmu.edu.cn**.
+**Feedback:** Found a bug or have a suggestion? Open a [GitHub Issue](https://github.com/NeoNexusX/SpatialXomics/issues) or email **jydong@xmu.edu.cn**.
 
 ::: tip When the annotation service is down
 Page data comes from the backend annotation service. When the service is unavailable, the page shows an error message — click **Retry** to reload; once the service recovers, retrying brings back the full database.
@@ -33,7 +33,7 @@ The current source is **HMDB 4.0 Metabolites**. Columns: ID, formula, name, InCh
 
 ## Using the Database for Annotation
 
-This database plugs into annotation in [Data Visualization](./data-visualization) directly:
+This database plugs into annotation in [Data Annotation](./data-annotation) directly:
 
 - **Direct import**: pick it from the **Platform** dropdown in the annotation panel — the full CSV is saved as a local file (the Chromium Save dialog defaults to the Downloads folder) and imported; importing again reuses the saved file instead of downloading it again.
 - **Manual import**: the **Download full CSV** button on the right of the toolbar downloads the complete database (about 38.5 MB). Its header row is `ID,Name,Formula,InChI,Mass,Origin`, which matches the annotation-database template and can be imported as an annotation CSV.

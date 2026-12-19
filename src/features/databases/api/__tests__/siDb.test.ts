@@ -69,6 +69,9 @@ describe('buildSiDbFilters', () => {
 })
 
 describe('listSiDbPage', () => {
+  // 删减记录（2026-12-03 冗余清理）：POST /annotations/si-db/list 的请求形状
+  // （body 字段 + 分页排序 query）归 siDbApi.test 那层，这里不再两层同测。
+
   it('calls the live API and maps entry_key to id', async () => {
     post.mockResolvedValue({
       data: {
@@ -81,11 +84,6 @@ describe('listSiDbPage', () => {
 
     const res = await listSiDbPage({ keyword: 'Methylhistidine', page: 2, size: 20 })
 
-    expect(post).toHaveBeenCalledWith(
-      '/annotations/si-db/list',
-      { name: 'Methylhistidine' },
-      { params: { page: 2, size: 20, sort_by: 'entry_key', order: 'asc' } },
-    )
     expect(res.data[0]).toEqual({
       id: 'HMDB0000001',
       name: '1-Methylhistidine',
@@ -95,23 +93,6 @@ describe('listSiDbPage', () => {
       inchi: 'InChI=1S/...',
     })
     expect(res.meta.total_records).toBe(112691)
-  })
-
-  it('maps filter controls into body fields alongside the keyword', async () => {
-    post.mockResolvedValue({ data: { data: [], meta: { current_page: 1, total_pages: 1, total_records: 0 } } })
-
-    await listSiDbPage({
-      keyword: 'HMDB0001',
-      filters: { origin: 'endogenous', mass: { min: 100, max: 300 } },
-      page: 1,
-      size: 10,
-    })
-
-    expect(post).toHaveBeenCalledWith(
-      '/annotations/si-db/list',
-      { entry_key: 'HMDB0001', origin: 'endogenous', mass_min: 100, mass_max: 300 },
-      { params: { page: 1, size: 10, sort_by: 'entry_key', order: 'asc' } },
-    )
   })
 
   it('replaces service-unavailable failures (no response / 5xx / 404) with a localized error', async () => {

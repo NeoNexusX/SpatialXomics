@@ -1,16 +1,25 @@
 import { computed, type Ref } from 'vue'
 import { t } from '@/i18n'
 
-interface MethodParam {
+export interface MethodParam {
   key: string
   label: string
   type: 'number' | 'float' | 'text' | 'select'
   default?: number | string
+  /** 提交前校验用的取值范围。exclusiveMin 为 true 时 min 本身不合法（后端要求 SNR、Delta 大于 0） */
   min?: number
   max?: number
+  exclusiveMin?: boolean
   step?: number
+  /** 必须小于同一方法里的另一个参数（SG 的 polyorder < window，库会直接报错） */
+  mustBeLessThan?: { key: string; label: string }
   /** 显示文字用 getter：常量表在模块加载时求值，写死字符串切语言后不会刷新 */
   hint?: () => string
+  /**
+   * 输入框占位文字。缺省用 hint——提示本身就是一句适合占位放的短句时不必单独写；
+   * 需要完整解释、但占位只放得下短句的参数（如 Ref m/z）单独给一个。
+   */
+  placeholder?: () => string
   options?: Array<{ label: string; value: string }>
 }
 
@@ -56,6 +65,7 @@ export const allMethodGroups: MethodGroup[] = [
             type: 'number',
             default: 3,
             min: 0,
+            mustBeLessThan: { key: 'window', label: 'Window' },
             hint: () => t('workspace.pipeline.paramHint.polyorder'),
           },
           {
@@ -72,6 +82,7 @@ export const allMethodGroups: MethodGroup[] = [
             type: 'float',
             default: 1.0,
             min: 0,
+            exclusiveMin: true,
             step: 0.1,
             hint: () => t('workspace.pipeline.paramHint.delta'),
           },
@@ -86,7 +97,7 @@ export const allMethodGroups: MethodGroup[] = [
             key: 'sd',
             label: 'Sigma',
             type: 'float',
-            default: 2.0,
+            default: 1.25,
             min: 0,
             step: 0.1,
             hint: () => t('workspace.pipeline.paramHint.sigma'),
@@ -146,10 +157,16 @@ export const allMethodGroups: MethodGroup[] = [
       },
       {
         id: 'ref_numba',
-        label: 'REF',
+        label: 'Reference',
         params: [
           { key: 'scale', label: 'Scale', type: 'float', default: 1.0, min: 0, step: 1 },
-          { key: 'ref', label: 'Ref m/z', type: 'text', hint: () => t('workspace.pipeline.paramHint.ref') },
+          {
+            key: 'ref',
+            label: 'Ref m/z',
+            type: 'text',
+            hint: () => t('workspace.pipeline.paramHint.ref'),
+            placeholder: () => t('workspace.pipeline.paramPlaceholder.ref'),
+          },
           {
             key: 'ref_tolerance',
             label: 'Ref Tolerance',
@@ -175,7 +192,7 @@ export const allMethodGroups: MethodGroup[] = [
             key: 'method',
             label: 'Method',
             type: 'select',
-            default: 'diff',
+            default: 'mad',
             options: [
               { label: 'Differential (diff)', value: 'diff' },
               { label: 'Std Dev (sd)', value: 'sd' },
@@ -189,6 +206,7 @@ export const allMethodGroups: MethodGroup[] = [
             type: 'float',
             default: 2.0,
             min: 0,
+            exclusiveMin: true,
             step: 0.1,
             hint: () => t('workspace.pipeline.paramHint.snr'),
           },
@@ -221,7 +239,7 @@ export const allMethodGroups: MethodGroup[] = [
     methods: [
       {
         id: 'align_py',
-        label: 'Python Backend',
+        label: 'Default',
         params: [
           {
             key: 'binfun',

@@ -4,11 +4,47 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 
 import { defineConfig, loadEnv, type Plugin } from 'vite'
-import type { Connect } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
 import tailwindcss from '@tailwindcss/vite';
 import vueI18n from '@intlify/unplugin-vue-i18n/vite'
+import { parseFrontmatter, parseMarkdown } from 'comark/parse'
+import breaks from 'comark/plugins/breaks'
+import frontmatter from 'comark/plugins/frontmatter'
+import html from 'comark/plugins/html'
+import taskList from 'comark/plugins/task-list'
+import cjkFriendly from 'markdown-it-cjk-friendly'
+import { llmRelayPlugin } from './scripts/llmRelay'
+import { refdbProxyTarget } from './src/features/agent/plugins/tool-sxo-kegg/proxy'
+
+/**
+ * 动态（/news）的 Markdown 在构建时解析，浏览器只拿结果，不用下载解析器。
+ * 文件是 src/features/news/content/<语言>/<YYYY-MM-DD-标识>.md：
+ * - 带 ?meta 导入只得到 frontmatter 里的 title、summary，给列表页
+ * - 直接导入得到整篇的 Comark 文档树，详情页用 MarkdownDocument 渲染
+ * 插件和助手一样没开 components、attributes，原因见 markdownSyntax.ts。
+ * 文件名或 frontmatter 不对时构建直接失败，并指出是哪个文件。
+ */
+const NEWS_PARSER = {
+  registerDefaultPlugins: false,
+  plugins: [frontmatter(), html(), taskList(), breaks(), { name: 'cjk-friendly', markdownItPlugins: [cjkFriendly] }],
+}
+
+function newsMarkdown(): Plugin {
+  return {
+    name: 'news-markdown',
+    async transform(code, id) {
+      const match = /\/features\/news\/content\/[^/]+\/([^/]+)\.md(\?meta)?$/.exec(id)
+      if (!match) return
+      const { title, summary } = parseFrontmatter(code).data
+      if (!/^\d{4}-\d{2}-\d{2}-/.test(match[1]!) || !title || !summary) {
+        this.error('动态的文件名要以 YYYY-MM-DD- 开头，frontmatter 要有 title 和 summary')
+      }
+      const value = match[2] ? { title, summary } : await parseMarkdown(code, NEWS_PARSER)
+      return `export default ${JSON.stringify(value)}`
+    },
+  }
+}
 
 /**
  * 构建期预压缩：为产物额外写出 .gz / .br，配合 nginx 的 gzip_static / brotli_static。
@@ -17,9 +53,7 @@ import vueI18n from '@intlify/unplugin-vue-i18n/vite'
  * 且每个请求省掉一次压缩计算。实测本项目最大的 index CSS：
  * nginx 默认 gzip level 1 = 40.3KB，level 6 = 32.0KB，预压缩 gzip -9 = 31.7KB，brotli q11 = 25.7KB。
  *
- * 只处理 bundle 产物（带 hash 的 assets + index.html），**不碰 public/ 拷贝过来的文件**。
- * 这是有意为之：config.json / content.json 允许运维在服务器上直接改，若存在一份陈旧的
- * .gz，开了 gzip_static 的 nginx 会优先返回那份压缩件，改动就再也不生效了。
+ * 只处理 bundle 产物（带 hash 的 assets + index.html）；public/ 拷贝来的文件由 nginx 运行时 gzip。
  */
 function precompressAssets(): Plugin {
   const COMPRESSIBLE = /\.(js|mjs|css|html|svg|json|txt|map)$/
@@ -57,103 +91,13 @@ function precompressAssets(): Plugin {
   }
 }
 
-/**
- * LLM BYOK 动态转发（仅 dev）：POST /llm-relay/<path>，目标 origin 放
- * x-llm-target header。用 node 原生 fetch 转发（SSE 流式直通，不缓冲）。
- *
- * 为什么不走 server.proxy：vite 7 调 http-proxy 的 proxy.web 时第三参恒为空
- * 对象，动态 router 回调永远不会被读取（源码 proxyMiddleware 里只透传构造期
- * opts），按 header 定向只能自己写中间件。
- *
- * 安全边界：仅 dev server；目标校验 ^https?://origin$，不带路径（路径由请求
- * URL 承载，防 x-llm-target 注入任意完整 URL）。
- */
-function llmRelayPlugin(): Plugin {
-  const middleware: Connect.NextHandleFunction = (req, res, next) => {
-    // 挂载时 use('/llm-relay') 会剥掉前缀，这里 req.url 已是 /<path> 形式
-    if (!req.url || req.url === '/') return next()
-    const target = req.headers['x-llm-target']
-    if (typeof target !== 'string' || !/^https?:\/\/[^/]+$/.test(target)) {
-      res.writeHead(400, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: { message: 'missing/invalid x-llm-target header (expect origin, no path)' } }))
-      return
-    }
-
-    const chunks: Buffer[] = []
-    req.on('data', (c: Buffer) => chunks.push(c))
-    req.on('end', () => {
-      const body = Buffer.concat(chunks)
-      const outgoing = new URL(req.url!, target)
-      // 透传除 host/连接管理外的头（保留 Authorization / Content-Type）
-      const headers: Record<string, string> = {}
-      for (const [k, v] of Object.entries(req.headers)) {
-        if (v == null) continue
-        if (['host', 'connection', 'x-llm-target', 'content-length', 'transfer-encoding'].includes(k)) continue
-        headers[k] = Array.isArray(v) ? v.join(', ') : v
-      }
-
-      fetch(outgoing, {
-        method: req.method,
-        headers,
-        body: req.method === 'GET' || req.method === 'HEAD' ? undefined : body,
-        // @ts-expect-error node fetch 的双工流选项（透传客户端断连）
-        duplex: 'half',
-      })
-        .then(async (upstream) => {
-          const h: Record<string, string> = {}
-          upstream.headers.forEach((v, k) => {
-            // 跳过逐跳头与 content-length（流式转发后长度会变）
-            if (['transfer-encoding', 'connection', 'content-length', 'content-encoding'].includes(k)) return
-            h[k] = v
-          })
-          h['cache-control'] = 'no-cache'
-          res.writeHead(upstream.status, h)
-          if (!upstream.body) {
-            res.end()
-            return
-          }
-          const reader = upstream.body.getReader()
-          try {
-            while (true) {
-              const { done, value } = await reader.read()
-              if (done) break
-              const canContinue = res.write(Buffer.from(value))
-              if (!canContinue) await new Promise<void>((r) => res.once('drain', () => r()))
-            }
-          } catch {
-            // 客户端断开等
-          } finally {
-            res.end()
-          }
-        })
-        .catch((err: unknown) => {
-          if (!res.headersSent) {
-            res.writeHead(502, { 'Content-Type': 'application/json' })
-          }
-          res.end(
-            JSON.stringify({
-              error: { message: `relay failed: ${(err as Error)?.message ?? 'unknown'}`, type: 'relay_error' },
-            }),
-          )
-        })
-    })
-  }
-
-  return {
-    name: 'llm-relay',
-    apply: 'serve',
-    configureServer(server) {
-      server.middlewares.use('/llm-relay', middleware)
-    },
-  }
-}
-
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
-  // envDir 指向 env/ 目录，集中管理多环境 .env 文件
+  // envDir 指向 env/ 目录：所有模式共用 env/.env，本机覆盖放 *.local
   const envDir = fileURLToPath(new URL('./env', import.meta.url))
   const env = loadEnv(mode, envDir, 'VITE_')
   const backendUrl = env.VITE_BACKEND_URL || 'http://localhost:8000'
+  const refdbProxy = refdbProxyTarget(env.VITE_REFDB_URL)
 
   return {
     envDir: envDir,
@@ -161,6 +105,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       vue(),
       vueDevTools(),
+      newsMarkdown(),
       tailwindcss(),
       vueI18n({
         include: [fileURLToPath(new URL('./src/i18n/locales/**', import.meta.url))],
@@ -175,42 +120,26 @@ export default defineConfig(({ mode }) => {
         fullInstall: false,      // 不注册用不到的 <i18n-d> / <i18n-n> 组件
       }),
       precompressAssets(),
-      llmRelayPlugin(),
+      llmRelayPlugin(env.VITE_LLM_PROXY_URL),
     ],
     server: {
       host: '0.0.0.0',
       port: 5173,
       strictPort: true,
       proxy: {
+        // HMDB XML、SXO KEGG JSON 与通路 PNG 共用固定 RefDB 源；保留 refdb 前缀。
+        '/sxo-refdb': { ...refdbProxy, changeOrigin: true },
+        // Live KEGG tools use the official REST API via same-origin requests.
+        '/kegg-rest': {
+          target: 'https://rest.kegg.jp',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/kegg-rest/, ''),
+        },
         '/api': {
           target: backendUrl,
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/api/, '')
         },
-        // AI 助手 LLM 中转（仅 dev）：浏览器直连外部 LLM 端点会受本机代理/CORS 影响
-        // （系统代理转发 502、长 SSE 流被掐断），经 vite dev server 服务端转发规避。
-        // 生产环境不走这里（同源 nginx 转发或浏览器直连 BYOK 端点）。
-        // - /llm-proxy：env 默认端点（VITE_LLM_PROXY_URL）
-        // - /llm-relay：BYOK 任意端点（目标 origin 在 x-llm-target header），由下方
-        //   llmRelayPlugin 中间件处理——http-proxy 的动态 router 在 vite 的调用方式
-        //   （proxy.web 第三参恒为空对象）下不生效，挂在 proxy 配置里没用
-        ...(env.VITE_LLM_PROXY_URL
-          ? {
-              '/llm-proxy': {
-                // target 只取 origin（env URL 可能带 /v1 等路径前缀，路径由请求
-                // 路径承载，否则会拼出 /v1/v1/...）
-                target: new URL(env.VITE_LLM_PROXY_URL).origin,
-                changeOrigin: true,
-                rewrite: (path) => path.replace(/^\/llm-proxy/, ''),
-                // SSE 流式必需：不缓冲，chunk 到达即转发
-                configure: (proxy) => {
-                  proxy.on('proxyRes', (proxyRes) => {
-                    proxyRes.headers['cache-control'] = 'no-cache'
-                  })
-                },
-              },
-            }
-          : {}),
       }
     },
     resolve: {
@@ -264,14 +193,11 @@ export default defineConfig(({ mode }) => {
               // 重型库：仅特定路由用到，保持独立懒加载 chunk
               if (id.includes('node_modules/echarts/') || id.includes('node_modules/zrender/')) return 'vendor-echarts'
               if (id.includes('node_modules/ali-oss/')) return 'vendor-oss'
-              // AI 聊天框架库（TDesign/MateChat/ElementPlusX/DeepChat）不设任何
-              // 特殊规则：它们只被各 Chat* 异步组件引用，Rollup 默认分包会把
-              // 各自的依赖树自然归入对应懒加载 chunk，不会进首屏（此前这里曾维护
-              // 一份 ~40 项的排除正则，但与下方「其余 node_modules 全部交默认分包」
-              // 完全重复——删掉，新增框架/升级依赖不再需要手改构建配置）。
+              // SXO-Harness 的依赖（Anthropic SDK、reka-ui、Comark、shiki）不设特殊规则：它们只被助手的
+              // 异步组件引用，Rollup 默认分包会把它们归入懒加载 chunk，不会进首屏。
               // 其余 node_modules：不强制聚合进单一 vendor，交 Rollup 默认分包。
               // 项目通用库会被 Rollup 归入首屏共享 chunk（效果同旧 vendor 但自主分配），
-              // 仅 AI 助手用的大库则自然落到各自懒加载 chunk。
+              // 仅 SXO-Harness用的库则自然落到各自懒加载 chunk。
               return
             }
           },

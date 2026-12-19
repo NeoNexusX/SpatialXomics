@@ -10,7 +10,7 @@
  * the main thread stays free for rendering / interaction, even on large
  * images. `ml-kmeans` lives entirely inside the worker - it's never loaded on
  * the main thread. The worker is a module-level singleton: created on first
- * use (or preloaded on entering the result page) and reused for every run.
+ * use and terminated when the workbench closes.
  *
  * Deterministic: the worker calls `ml-kmeans` with a fixed `seed` and k-means++
  * init, so the same input and k always produce the same clusters (what the
@@ -33,6 +33,34 @@ export interface KmeansEmbeddingInput {
   coordinates: Uint32Array
   scaledEmbedding: Float32Array
   count: number
+}
+
+/**
+ * The embedding points whose grid cell is set in `mask` (row-major, `width`
+ * columns), so a run clusters only that region and leaves the rest unlabelled.
+ */
+export function embeddingWithin(
+  embedding: KmeansEmbeddingInput,
+  mask: Uint8Array,
+  width: number,
+): KmeansEmbeddingInput {
+  const { coordinates, scaledEmbedding, count } = embedding
+  const kept = new Uint32Array(count)
+  let n = 0
+  for (let i = 0; i < count; i++) {
+    if (mask[coordinates[i * 2 + 1]! * width + coordinates[i * 2]!]) kept[n++] = i
+  }
+  const subset = {
+    coordinates: new Uint32Array(n * 2),
+    scaledEmbedding: new Float32Array(n * 3),
+    count: n,
+  }
+  for (let j = 0; j < n; j++) {
+    const i = kept[j]!
+    subset.coordinates.set(coordinates.subarray(i * 2, i * 2 + 2), j * 2)
+    subset.scaledEmbedding.set(scaledEmbedding.subarray(i * 3, i * 3 + 3), j * 3)
+  }
+  return subset
 }
 
 interface PendingRequest {
@@ -86,13 +114,11 @@ function getWorker(): Worker {
   return worker
 }
 
-/**
- * Preload the ml-kmeans worker (fire-and-forget). Creating the worker makes it
- * fetch + import `ml-kmeans` in its own thread, so by the time the user clicks
- * the KMeans button the chunk is already downloaded. Safe to call repeatedly.
- */
-export function preloadKmeans(): void {
-  getWorker()
+export function disposeKmeans() {
+  worker?.terminate()
+  worker = null
+  pending?.reject(new DOMException('Disposed', 'AbortError'))
+  pending = null
 }
 
 /**

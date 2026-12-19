@@ -5,8 +5,16 @@
  * 第一次出结果后自动收起成一行摘要。
  */
 import { computed, inject, ref, watch } from 'vue'
+import {
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuPortal,
+  DropdownMenuRoot,
+  DropdownMenuTrigger,
+} from 'reka-ui'
 import SvgIcon from '@/shared/components/SvgIcon.vue'
 import AdductMultiSelect, { type AdductOption } from './AdductMultiSelect.vue'
+import SectionHelp from '@/features/vizworkbench/components/SectionHelp.vue'
 import { ANNOTATION_KEY } from '@/features/vizworkbench/composables/useAnnotation'
 import { DATABASE_SOURCES } from '@/features/databases/sources'
 import { adductDisplay, fmtScoreRatio } from '@/features/vizworkbench/utils/annotation/format'
@@ -15,6 +23,7 @@ import {
   DEFAULT_SCORE_RATIO,
   MAX_SCORE_RATIO,
   MIN_SCORE_RATIO,
+  SCORE_RATIO_TOTAL,
 } from '@/features/vizworkbench/utils/annotation/score'
 import {
   adductReasonText,
@@ -121,9 +130,7 @@ const platformPct = computed(() => {
 
 function pickPlatformDb(id: string): void {
   const source = platformDbs.find((s) => s.id === id)
-  // daisyUI 的 focus 下拉不随菜单项点击收起，选完手动失焦关掉。
   // label 在点击时按当前语言取，作为导入后的库名；id 用于按库记住已保存的文件句柄
-  ;(document.activeElement as HTMLElement | null)?.blur()
   if (source?.csvImport) void importPlatformDb(source.csvImport, source.label(), source.id)
 }
 
@@ -243,20 +250,28 @@ function onScoreRatioInput(key: keyof ScoreWeights, e: Event): void {
 
 <template>
   <section class="min-w-0 rounded-lg border border-base-content/20 kawaru-text-68">
-    <button
-      class="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-base-200/60"
-      @click="open = !open"
-    >
-      <SvgIcon
-        type="chevron_down"
-        class="h-3.5 w-3.5 shrink-0 transition-transform"
-        :class="{ '-rotate-90': !open }"
-      />
-      <span class="shrink-0 font-medium">{{ $t('vizworkbench.annotation.conditions') }}</span>
-      <span v-if="!open" class="min-w-0 truncate text-base-content/50" :title="summaryLine">
-        {{ summaryLine }}
-      </span>
-    </button>
+    <h3 class="kawaru-text-75 font-semibold">
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-base-200/60"
+        :aria-expanded="open"
+        @click="open = !open"
+      >
+        <SvgIcon
+          type="chevron_down"
+          class="h-3.5 w-3.5 shrink-0 transition-transform"
+          :class="{ '-rotate-90': !open }"
+        />
+        <span class="shrink-0">{{ $t('vizworkbench.annotation.conditions') }}</span>
+        <span
+          v-if="!open"
+          class="min-w-0 truncate kawaru-text-68 font-normal text-base-content/50"
+          :title="summaryLine"
+        >
+          {{ summaryLine }}
+        </span>
+      </button>
+    </h3>
 
     <div v-show="open" class="flex min-w-0 flex-col gap-3 border-t border-base-content/20 p-3">
       <!-- 数据集采集条件 -->
@@ -329,14 +344,11 @@ function onScoreRatioInput(key: keyof ScoreWeights, e: Event): void {
               <SvgIcon v-else type="upload" class="shrink-0" />
               <span class="min-w-0 truncate">{{ $t('vizworkbench.annotation.importDb') }}</span>
             </button>
-            <!-- 平台库导入：点开列出本站的数据库（当前 HMDB），选中即拉整库 CSV 注入。
-                 触发器必须是原生 <button>：div 上的 :disabled="false" 会被 Vue 渲染成
-                 disabled="false" 属性字符串，daisyUI 的 .btn[disabled] 只看属性存在与否，
-                 会把按钮永久置灰且 pointer-events:none（点不了）。 -->
-            <div v-if="platformDbs.length" class="dropdown shrink-0">
-              <button
-                type="button"
-                class="btn btn-outline btn-sm min-w-0 gap-1 px-2 kawaru-text-62"
+            <!-- 菜单挂到 body，避免侧栏 overflow-hidden 和滚动容器裁剪。 -->
+            <DropdownMenuRoot v-if="platformDbs.length" :modal="false">
+              <DropdownMenuTrigger
+                as="button"
+                class="btn btn-outline btn-sm min-w-0 shrink-0 gap-1 px-2 kawaru-text-62"
                 :disabled="importingDb"
                 :title="$t('vizworkbench.annotation.importFromPlatform')"
                 :aria-label="$t('vizworkbench.annotation.importFromPlatform')"
@@ -352,19 +364,29 @@ function onScoreRatioInput(key: keyof ScoreWeights, e: Event): void {
                     ? $t('vizworkbench.annotation.platformFetching', { pct: platformPct })
                     : $t('vizworkbench.annotation.importFromPlatform')
                 }}</span>
-              </button>
-              <ul
-                tabindex="0"
-                class="menu dropdown-content z-[1] mt-1 w-52 rounded-box bg-base-100 p-1 shadow-lg kawaru-text-62"
-              >
-                <li v-for="s in platformDbs" :key="s.id">
-                  <button type="button" @click="pickPlatformDb(s.id)">
+              </DropdownMenuTrigger>
+              <DropdownMenuPortal>
+                <DropdownMenuContent
+                  align="end"
+                  :side-offset="4"
+                  :collision-padding="8"
+                  hide-when-detached
+                  class="z-[1000] max-h-(--reka-dropdown-menu-content-available-height) w-60 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-box border border-base-content/20 bg-base-100 p-1 text-base-content shadow-lg outline-none kawaru-text-62"
+                >
+                  <DropdownMenuItem
+                    v-for="s in platformDbs"
+                    :key="s.id"
+                    as="button"
+                    type="button"
+                    class="flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left outline-none data-[highlighted]:bg-base-200"
+                    @select="pickPlatformDb(s.id)"
+                  >
                     <SvgIcon type="circle_stack" class="h-4 w-4 shrink-0" />
-                    <span class="min-w-0 truncate" :title="s.label()">{{ s.label() }}</span>
-                  </button>
-                </li>
-              </ul>
-            </div>
+                    <span class="min-w-0 whitespace-normal break-words">{{ s.label() }}</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenuPortal>
+            </DropdownMenuRoot>
           </div>
         </div>
       </div>
@@ -376,21 +398,21 @@ function onScoreRatioInput(key: keyof ScoreWeights, e: Event): void {
         }}</span>
         <div class="flex min-w-0 flex-1 basis-40 flex-col gap-2">
           <template v-if="meanState === 'ready'">
-            <div
-              class="cursor-help"
-              :title="
-                $t('vizworkbench.annotation.peaksHint', {
-                  axis: peakStats.axis,
-                  zero: peakStats.axis - peakStats.nonZero,
-                })
-              "
-            >
+            <div class="flex items-center gap-1">
               {{
                 $t('vizworkbench.annotation.peaksKept', {
                   kept: keptDraft,
                   total: peakStats.nonZero,
                 })
               }}
+              <SectionHelp :label="$t('vizworkbench.annotation.peaks')">
+                {{
+                  $t('vizworkbench.annotation.peaksHint', {
+                    axis: peakStats.axis,
+                    zero: peakStats.axis - peakStats.nonZero,
+                  })
+                }}
+              </SectionHelp>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <input
@@ -455,12 +477,16 @@ function onScoreRatioInput(key: keyof ScoreWeights, e: Event): void {
         </div>
       </div>
 
-      <!-- 空间计算：100% 覆盖全部匹配项 -->
+      <!-- 空间计算：100% 覆盖全部匹配项。说明按钮放在控件区开头而不是标签列里：
+           英文标签（Spatial scoring / Score weights）已占满 6rem 的标签列，再加图标会压到输入框 -->
       <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-2">
         <span class="min-w-24 w-[28%] shrink-0 whitespace-nowrap text-base-content/50">{{
           $t('vizworkbench.annotation.spatialCalculation')
         }}</span>
         <div class="flex min-w-0 flex-1 basis-44 items-baseline gap-2">
+          <SectionHelp :label="$t('vizworkbench.annotation.spatialCalculation')">
+            <p>{{ $t('vizworkbench.annotation.spatialCalculationHelp') }}</p>
+          </SectionHelp>
           <input
             :value="spatialPct"
             type="number"
@@ -504,6 +530,12 @@ function onScoreRatioInput(key: keyof ScoreWeights, e: Event): void {
         }}</span>
         <div class="flex min-w-0 flex-1 basis-44 flex-col gap-2">
           <div class="flex min-w-0 items-baseline gap-1">
+            <!-- mr-1 补足到与空间计算行相同的 0.5rem 间距，两行输入框左缘对齐 -->
+            <SectionHelp class="mr-1" :label="$t('vizworkbench.annotation.scoreWeights')">
+              <p>
+                {{ $t('vizworkbench.annotation.scoreWeightsHelp', { total: SCORE_RATIO_TOTAL }) }}
+              </p>
+            </SectionHelp>
             <template v-for="(part, i) in weightParts" :key="part.key">
               <span v-if="i > 0" class="shrink-0 text-base-content/40" aria-hidden="true">:</span>
               <input

@@ -1,6 +1,6 @@
 import { type ImzmlFilePair, type UnifiedUploadProgress, type PartRetryInfo } from './imzmlHelper'
 import { prepareUpload, NON_DETERMINISTIC_ZIP } from './imzmlCompress'
-import { auth_api } from '@/shared/api/httpClient'
+import { preflightUpload, requestOssUpload, type OssUploadResponse } from '@/features/upload/api/uploadApi'
 import {
   saveUploadSession,
   loadUploadSession,
@@ -11,25 +11,12 @@ import {
 } from './uploadResume'
 import { openMultipartSession, normalizeEtag, type MultipartUploadSession } from './ossMultipart'
 import { abortIntentOf, messageOf, reasonOf } from './uploadAbort'
-import { OSS_UPLOAD, ENV, pickPartPlan, planForPartSize } from '@/shared/config'
+import { OSS_UPLOAD, getConfig, pickPartPlan, planForPartSize } from '@/shared/config'
 import { generateDatasetFilename } from './filenameGenerator'
 import { PartQueue } from './partQueue'
 import { UploadProgressMeter } from './zipSizeEstimator'
 import { ConcurrencyGovernor } from './concurrencyGovernor'
 import { t } from '@/i18n'
-
-// POST /files/upload 的返回
-export interface OssUploadResponse {
-  oss_sts_token: {
-    AccessKeyId: string
-    AccessKeySecret: string
-    SecurityToken: string
-    Expiration: string
-  }
-  oss_bucket: string
-  oss_path: string
-  oss_region_id: string
-}
 
 export interface UploadImzmlOssConfig {
   files?: ImzmlFilePair
@@ -74,7 +61,7 @@ const mismatchedSource = () => t('upload.error.mismatchedSource')
  */
 export type FailureDisposition = 'discard-session' | 'reset-parts' | 'keep-session'
 
-export function dispositionFor(err: unknown, zipMismatch: boolean): FailureDisposition {
+function dispositionFor(err: unknown, zipMismatch: boolean): FailureDisposition {
   if (zipMismatch || (err as { message?: unknown } | null)?.message === NON_DETERMINISTIC_ZIP) {
     return 'discard-session'
   }
@@ -189,8 +176,7 @@ export async function uploadImzmlZipFileOSS({
         message: t('upload.progress.checkingServer'),
       })
 
-      const preflightRes = await auth_api.post(
-        '/files/preflight',
+      const preflightData = await preflightUpload(
         {
           filename: normalizedFilename,
           size: sourceBytes,
@@ -200,9 +186,8 @@ export async function uploadImzmlZipFileOSS({
           ...metadata,
           storage_type: 'oss',
         },
-        { signal },
+        signal,
       )
-      const preflightData = preflightRes.data || preflightRes
       filePublicId = preflightData.public_id
       if (!filePublicId) throw new Error('Preflight did not return public_id')
 
@@ -226,11 +211,7 @@ export async function uploadImzmlZipFileOSS({
       // 阶段 3：取 OSS 凭证（压缩之前 —— 压缩产物直接就要往上传）
       // -----------------------------------------------------------
       onProgress?.({ stage: 'preflight', percent: 100, message: t('upload.progress.fetchingCredentials') })
-      const uploadRes = await auth_api.post(
-        '/files/upload',
-        new URLSearchParams({ filename: normalizedFilename, pre_public_id: filePublicId }),
-      )
-      ossData = uploadRes.data || uploadRes
+      ossData = await requestOssUpload(normalizedFilename, filePublicId)
 
       if (!ossData.oss_sts_token || !ossData.oss_bucket || !ossData.oss_path) {
         throw new Error('Backend did not return complete OSS credentials')
@@ -250,6 +231,8 @@ export async function uploadImzmlZipFileOSS({
   // -----------------------------------------------------------
   // 阶段 4 & 5：边压缩边直传
   // -----------------------------------------------------------
+  // 正式服为传输加速域名；测试服不配，按 region 走地域域名
+  const uploadEndpoint = getConfig().oss.uploadEndpoint
   const clientOptions = {
     region: `oss-${ossData.oss_region_id}`,
     accessKeyId: ossData.oss_sts_token.AccessKeyId,
@@ -258,10 +241,9 @@ export async function uploadImzmlZipFileOSS({
     authorizationV4: true,
     bucket: ossData.oss_bucket,
     timeout: OSS_UPLOAD.timeout,
-    // endpoint is a bare domain (VITE_OSS_ENDPOINT); force https so ali-oss
-    // does not fall back to http:// when assembling the request URL
+    // endpoint is a bare domain; force https so ali-oss doesn't build http:// URLs
     secure: true,
-    ...(ENV.ossEndpoint ? { endpoint: ENV.ossEndpoint } : {}),
+    ...(uploadEndpoint ? { endpoint: uploadEndpoint } : {}),
   }
   // 延迟加载：只有真正开始上传才需要 ali-oss
   const { default: OSS } = await import('ali-oss')

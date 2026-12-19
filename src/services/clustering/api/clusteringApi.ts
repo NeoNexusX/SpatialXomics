@@ -11,16 +11,20 @@
  */
 
 import { auth_api } from '@/shared/api/httpClient'
+import { unwrap } from '@/shared/api/response'
 import type { ClusteringTaskResponse } from '../types/clustering'
 
 /**
  * Create-or-fetch the backend UMAP task for a run. While it is processing the
  * caller may invoke this again and inspect `clustering_status`.
  */
-export async function createClustering(runId: string): Promise<ClusteringTaskResponse> {
+export async function createClustering(
+  runId: string,
+  signal?: AbortSignal,
+): Promise<ClusteringTaskResponse> {
   if (!runId) throw new Error('[clusteringApi] runId is required')
-  const { data } = await auth_api.post<ClusteringTaskResponse>(
-    `/processes/${runId}/clustering`,
+  const data = await unwrap(
+    auth_api.post<ClusteringTaskResponse>(`/processes/${runId}/clustering`, undefined, { signal }),
   )
   if (!data || data.id == null) {
     throw new Error('[clusteringApi] invalid clustering response: missing id')

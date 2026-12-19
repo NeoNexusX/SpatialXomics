@@ -1,12 +1,23 @@
 {
   "appName": "SpatialXomics",
-  "version": "0.7.4",
+  "version": "0.7.7",
   "zarr": {
-    "spectraChunkCacheSize": 100,
-    "spectraConcurrency": 16
+    "maxConcurrency": 64,
+    "backgroundConcurrency": 32,
+    "chunkCacheMB": 512,
+    "scanWindow": 16,
+    "ionReadWindow": 8,
+    "workerCount": 2,
+    "initialLoadTimeoutMs": 120000,
+    "metadataTimeoutMs": 35000,
+    "interactiveTimeoutMs": 35000,
+    "backgroundTimeoutMs": 45000,
+    "meanSpectrumTimeoutMs": 35000,
+    "umapTimeoutMs": 35000,
+    "maxRetries": 2
   },
   "oss": {
-    "previewImageBase": "https://kawaru-oss.oss-cn-hangzhou.aliyuncs.com"
+    "previewImageBase": "https://test-dev-oss.oss-cn-hongkong.aliyuncs.com"
   },
   "pagination": {
     "defaultPageSize": 10,
@@ -20,14 +31,10 @@
     "countdownSeconds": 60,
     "maxAttempts": 10
   },
-  "carousel": {
-    "interval": 3000,
-    "endPause": 5000
-  },
   "nav": {
     "mode": "navbar",
     "modeByPath": {
-      "/": "drawer",
+      "/": "navbar",
       "/login": "drawer",
       "/register": "drawer",
       "/vizworkbench": "drawer"
@@ -138,6 +145,16 @@
           "zh-CN": "数据库"
         },
         "active": true
+      },
+      {
+        "kind": "link",
+        "to": "/news",
+        "icon": "megaphone",
+        "label": {
+          "en": "News",
+          "zh-CN": "动态"
+        },
+        "active": true
       }
     ],
     "userMenu": [
@@ -224,11 +241,8 @@
         "kind": "action",
         "action": "toggle-ai",
         "icon": "sparkles",
-        "label": {
-          "en": "AI Assistant",
-          "zh-CN": "AI 助手"
-        },
-        "active": false,
+        "label": "SXO-Harness",
+        "active": true,
         "requireAuth": true
       },
       {

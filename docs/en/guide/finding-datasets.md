@@ -4,7 +4,18 @@ Search, filter, and sort public and personal datasets on SpatialXomics.
 
 **Author:** Chen Kejiang
 
-**Feedback:** Found a bug or have a suggestion? Open a [GitHub Issue](https://github.com/NeoNexusX/MassVision/issues) or email **jydong@xmu.edu.cn**.
+**Feedback:** Found a bug or have a suggestion? Open a [GitHub Issue](https://github.com/NeoNexusX/SpatialXomics/issues) or email **jydong@xmu.edu.cn**.
+
+## Edit File Metadata
+
+In **My Datasets**, click a card's **Edit** button to update sample attributes, polarity, ionisation source, analyzer, horizontal/vertical pixel size, resolving power, and m/z. Only changed fields are submitted, and the card updates after saving.
+
+- Text accepts up to 128 characters. Choose **Other** for custom text, preserving case, Unicode, and symbols, or **Not specified** to clear a field.
+- Numbers accept non-negative decimals. Leave blank or enter 0 for an unspecified value.
+- If the server changes numeric precision, the dialog stays open, shows the submitted and saved values, and fills the form with the values actually saved.
+- The dialog shows the number of changed fields. **Reset** restores the values from when the dialog opened; **Cancel** closes without saving.
+- Validation errors appear beside the relevant fields. Correct them to retry. Controls are temporarily disabled while saving.
+- Spectrum and storage modes describe the original file and are read-only. Filename, experiment type, and visibility are not edited here.
 
 ## Search by Name
 
@@ -44,7 +55,6 @@ Click **Add filter**, choose your criteria, then click **Apply**.
 | **Filename** | Text | `0e75ee_Human_Brain_MALDI_20_Positive` |
 | **Experiment Type** | Multi-select | imzML, Other |
 | **Submitted By** | Text | Submitter's username |
-| **Owner** | Text | Dataset owner (shown on Public Datasets only) |
 | **Organism** | Multi-select | Human, Mouse, Rat, Zebrafish… |
 | **Organism Part** | Multi-select | Brain, Heart, Liver, Tumor, Whole organism… |
 | **Condition** | Multi-select | Control, Disease, Cancer, Drug-treated, Genetic modification… |
@@ -58,7 +68,7 @@ Click **Add filter**, choose your criteria, then click **Apply**.
 | **Ionisation Source** | Multi-select | MALDI, DESI, SIMS, AP-MALDI, LDI… |
 | **Analyzer** | Multi-select | Orbitrap Exploris 480, Q Exactive HF, timsTOF fleX, TOF… |
 
-**Multi-select** filters are tag inputs: pick values from the vocabulary dropdown or type your own; multiple values within one field are OR-ed. The **Owner** filter is not shown on **My Datasets** — that list is always limited to your own uploads.
+**Multi-select** filters are tag inputs: pick values from the vocabulary dropdown or type your own; multiple values within one field are OR-ed.
 
 ## Sort
 

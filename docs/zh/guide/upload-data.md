@@ -1,10 +1,10 @@
-# 上传数据
+# 上传数据集
 
 本文介绍SpatialXomics中 imzML/ibd 文件对的上传流程与元数据填写规范，以及自动查重、分片上传与断点续传机制。
 
 作者：陈柯江
 
-问题反馈：如果在使用 SpatialXomics 或阅读文档时发现问题，可通过 [GitHub Issue](https://github.com/NeoNexusX/MassVision/issues) 提交反馈，或联系邮箱：**jydong@xmu.edu.cn**。
+问题反馈：如果在使用 SpatialXomics 或阅读文档时发现问题，可通过 [GitHub Issue](https://github.com/NeoNexusX/SpatialXomics/issues) 提交反馈，或联系邮箱：**jydong@xmu.edu.cn**。
 
 
 
@@ -53,7 +53,7 @@
 | **Pixel Size Y (μm)**        | 必填       | 像素纵向尺寸             | 整数，**1–200** μm                                           |
 | **Spectrum Mode**            | 必填       | 谱图模式                 | `profile`（连续谱） / `centroid`（质心谱）                   |
 | **Storage Mode**             | 必填       | imzML 存储模式           | `continuous` / `processed`                                   |
-| **Solvent**                  | 根据离子源 | 溶剂组成                 | 预填 `100% Water`；可选 `Water`, `ACN`, `MeOH`, `Ethanol`, `IPA`, `Acetone`等 |
+| **Solvent**                  | 根据离子源 | 溶剂组成                 | 预填 `100% Water`；每条为「用量 + 单位 + 组分」，单位可选 `%`（组成比例，≤100）、`mM`、`μM`、`nM`、`M`、`mg/mL`、`μg/mL`（质量浓度须带体积），列表里没有时选 `Other` 自填；组分可选 `Water`, `ACN`, `Acetic acid`, `Ammonium fluoride` 等 |
 | **MALDI Matrix**             | 根据离子源 | MALDI 基质               | `CHCA`, `DHB`, `NEDC`, `Sinapinic acid`, `9-AA`, `Norharmane`, `DAN` 等 |
 | **MALDI Matrix Application** | 根据离子源 | 基质涂布方式             | `Spraying`, `Airbrush`, `Automated sprayer`, `Sublimation`, `Spotting`等 |
 | **m/z**                      | 选填       | 检测器分辨率对应的质荷比 | 数字                                                         |
@@ -84,7 +84,7 @@
 
 ### 2. 上传过程说明
 
-上传完全在浏览器内完成，并分片直传阿里云 OSS，单次上传的源文件总大小上限为 **100 GB**：
+上传完全在浏览器内完成，并分片直传阿里云 OSS，单次上传的源文件总大小上限为 **200 GB**：
 
 1. Web Worker 计算源文件 MD5 并询问服务端是否已有相同内容，命中则直接复用已存副本。
 2. 未命中时先获取临时 STS 凭证并初始化分片上传。

@@ -1,3 +1,4 @@
+import { zarrSettings, type ZarrConfig } from './zarr'
 /**
  * 运行时配置（人来编辑的 public/config.json）。
  *
@@ -76,7 +77,7 @@ export function filterNavItems(
 }
 
 /** 分组下的二级菜单项 */
-export interface NavChild extends NavVisibility {
+interface NavChild extends NavVisibility {
   /** 路由地址 */
   to: string
   /** 图标名（对应 SvgIcon 的 IconType） */
@@ -103,7 +104,7 @@ export interface NavLinkItem extends NavVisibility {
 }
 
 /** 顶层菜单：可折叠分组 */
-export interface NavGroupItem extends NavVisibility {
+interface NavGroupItem extends NavVisibility {
   kind: 'group'
   /** 图标名 */
   icon: string
@@ -124,7 +125,7 @@ export interface NavUserLink extends NavChild {
   kind: 'link'
 }
 
-export interface NavUserAction extends NavVisibility {
+interface NavUserAction extends NavVisibility {
   kind: 'action'
   /** 动作类型 */
   action: 'logout'
@@ -144,7 +145,7 @@ export interface NavGuestLink extends NavChild {
  * 统一导航配置（config.json 的 `nav` 块）：一份菜单数据驱动多种形态，
  * 每个页面按 mode + modeByPath 在 navbar / drawer / none 之间选择。
  */
-export interface NavConfig {
+interface NavConfig {
   /** 全局默认形态；缺省 'drawer' */
   mode?: NavMode
   /** 按路由覆盖形态。key 为路径前缀（'/' 只精确匹配首页，其余按前缀匹配、最长者生效） */
@@ -196,7 +197,7 @@ export function resolveNavMode(path: string): NavMode {
  *
  * 每项都支持 NavVisibility 中的 active / requireAuth / requireAdmin / requireGuest 字段。
  */
-export interface FabMainConfig {
+interface FabMainConfig {
   /** drawer 关闭时主按钮显示的图标 */
   iconClosed: string
   /** drawer 打开时主按钮显示的图标 */
@@ -210,7 +211,7 @@ interface FabItemBase extends NavVisibility {
   label: LocalizedText
 }
 
-export interface FabLinkItem extends FabItemBase {
+interface FabLinkItem extends FabItemBase {
   kind: 'link'
   /** 跳转的路由地址 */
   to: string
@@ -219,7 +220,7 @@ export interface FabLinkItem extends FabItemBase {
 /** FAB 上动作型子项支持的动作枚举（与 NavFab 对外 emit 的事件一一对应） */
 export type FabActionKind = 'toggle-theme' | 'toggle-locale' | 'toggle-ai' | 'logout'
 
-export interface FabActionItem extends FabItemBase {
+interface FabActionItem extends FabItemBase {
   kind: 'action'
   /** 动作类型 */
   action: FabActionKind
@@ -227,45 +228,19 @@ export interface FabActionItem extends FabItemBase {
 
 export type FabItem = FabLinkItem | FabActionItem
 
-export interface FabConfig {
+interface FabConfig {
   /** 主按钮图标（必填） */
   main: FabMainConfig
   /** 子项列表，按声明顺序从外向内排列 */
   items: FabItem[]
 }
 
-/**
- * 云端 zarr 读取调优参数（config.json 的 zarr 块），供按部署环境的网络/内存调整。
- * 均可缺省，非法值在 loadConfig 里回退默认。
- */
-export interface ZarrConfig {
-  /**
-   * spectra 组 chunk 缓存上限（LRU，按 chunk 个数计，1 chunk ≈ 1MB，100 ≈ 100MB）。
-   * 缓存的价值在跨请求复用：调整区域后重新比较时，重叠部分直接命中，不重新下载。
-   */
-  spectraChunkCacheSize?: number
-  /**
-   * spectra 组并发下载窗口（同时在下载/解码的 chunk 数上限）。
-   * 1MB chunk 下 ~8 个即可打满常见带宽，16 含裕量；≥1Gbps 链路可到 24-32。
-   */
-  spectraConcurrency?: number
-}
-
-/**
- * OSS 直连配置（config.json 的 `oss` 块）。
- *
- * 预览图等公共读资源不走后端换签名 URL，而是前端直连 OSS；bucket/region 因
- * 部署环境而异（测试/正式服务器不同），故域名放运行时配置：各服务器直接改
- * 服务器上的 config.json 即可切换，无需重新构建。
- */
-export interface OssConfig {
-  /**
-   * 预览图直连 base（末尾不带斜杠）。测试环境形如 https://{bucket}.oss-{region}.aliyuncs.com，
-   * 正式环境为绑定该 bucket 的 CDN 域名（https://cdn.neonexus.top）。
-   * 完整 URL = {previewImageBase}/{image_path}/preview.jpg（目录取自后端 image_path）；
-   * 缺省时在 loadConfig 里回退测试环境域名。
-   */
-  previewImageBase?: string
+/** OSS 直连配置（config.json 的 `oss` 块）：这里是测试服的值，正式服的差异见 env/config.prod.overrides.json */
+interface OssConfig {
+  /** 预览图 base（末尾不带斜杠），完整 URL = {previewImageBase}/{image_path}/preview.jpg */
+  previewImageBase: string
+  /** 上传 endpoint（裸域名）；不写按 region 走地域域名，正式服设为传输加速域名 */
+  uploadEndpoint?: string
 }
 
 /** config.json 的结构 */
@@ -274,15 +249,25 @@ export interface AppConfig {
   appName: string
   /** 应用版本号，如 "0.3.0" */
   version?: string
-  /** AI 助手 LLM 运行时配置；缺省时用 env / 内置默认 */
+  /** SXO-Harness LLM 运行时配置；缺省时用 env / 内置默认 */
   llm?: {
     /** 默认模型名（env 默认 → config.json llm 块覆盖） */
     model?: string
+    /**
+     * 模型请求失败后的自动重试；缺省：最多 5 次，退避 0.5～10 秒。
+     * maxRetries 设为 0 关闭重试。写错时忽略并在控制台警告。
+     */
+    retryPolicy?: {
+      maxRetries?: number
+      /** 哪些失败可以重试；缺省 EMPTY_RESPONSE、RATE_LIMIT、SERVER、TIMEOUT、TRANSPORT、STREAM_CLOSED */
+      retryableCodes?: string[]
+      backoff?: { initialDelayMs?: number; maxDelayMs?: number; jitterRatio?: number }
+    }
   }
-  /** 云端 zarr 读取调优参数；缺省时用内置默认（100MB 缓存 / 16 并发） */
-  zarr?: ZarrConfig
-  /** OSS 直连域名等；缺省时回退内置默认（测试环境 bucket） */
-  oss?: OssConfig
+  /** 云端 zarr 读取调优参数；缺省时用内置默认（64 并发 / 512 MiB 缓存 / 扫描窗口 16） */
+  zarr?: Partial<ZarrConfig>
+  /** OSS 预览图与上传域名 */
+  oss: OssConfig
   /** 分页 */
   pagination: {
     /** 列表默认每页条数 */
@@ -296,13 +281,6 @@ export interface AppConfig {
     countdownSeconds: number
     /** 验证码最大尝试次数 */
     maxAttempts: number
-  }
-  /** 团队轮播（DeveloperCarousel 自动滚动） */
-  carousel: {
-    /** 自动逐张步进的间隔（ms）：每隔多久平滑翻过一张卡；设 0 禁用自动播放 */
-    interval: number
-    /** 滚到末尾后停留多久（ms）再平滑返回开头 */
-    endPause: number
   }
   /** 统一导航（navbar / drawer 按路由二选一）；缺省时只渲染空导航骨架 */
   nav?: NavConfig
@@ -330,16 +308,8 @@ export async function loadConfig(): Promise<AppConfig> {
     throw new Error(`Failed to load ${url}: ${res.status} ${res.statusText}`)
   }
   _config = (await res.json()) as AppConfig
-  _config.zarr ??= {}
-  if (!Number.isInteger(_config.zarr.spectraChunkCacheSize) || _config.zarr.spectraChunkCacheSize! < 1) {
-    _config.zarr.spectraChunkCacheSize = 100
-  }
-  if (!Number.isInteger(_config.zarr.spectraConcurrency) || _config.zarr.spectraConcurrency! < 1) {
-    _config.zarr.spectraConcurrency = 16
-  }
-  _config.oss ??= {}
-  // 缺省回退测试环境域名，保证未配置 oss 块的旧配置行为不变
-  _config.oss.previewImageBase ??= 'https://kawaru-oss.oss-cn-hangzhou.aliyuncs.com'
+  _config.zarr = zarrSettings(_config.zarr)
+  _config.oss ??= { previewImageBase: '' }
   _config.nav ??= { items: [], userMenu: [], guestLinks: [] }
   _config.fab ??= { main: { iconClosed: 'home', iconOpen: 'close' }, items: [] }
   return _config

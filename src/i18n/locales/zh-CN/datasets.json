@@ -108,7 +108,14 @@
     },
     "metadata": {
       "title": "编辑元信息",
-      "notOwner": "你不是该数据集的所有者，无法修改。"
+      "notOwner": "你不是该数据集的所有者，无法修改。",
+      "tooLong": "最多 {max} 个字符。",
+      "invalidNumber": "必须是大于等于 0 的数字。",
+      "invalidFields": "部分字段不合法，请检查高亮的字段。",
+      "notSpecified": "未填写",
+      "numberHint": "支持小数；留空或填 0 表示未填写。",
+      "changedCount": "已修改 {count} 项",
+      "savedWithAdjustments": "已保存。服务器调整了以下数值：{changes}。表单已显示实际保存值，请核对。"
     },
     "my": {
       "searchPlaceholder": "搜索我的数据集",
@@ -149,7 +156,10 @@
       "failed": "下载失败",
       "timeout": "下载准备超时，请稍后重试",
       "limitReached": "下载次数已达上限",
-      "noUrls": "未获取到下载地址"
+      "unavailable": "下载服务暂不可用，请稍后重试或联系管理员",
+      "noUrls": "未获取到下载地址",
+      "profileIncomplete": "请先在个人资料中补全机构、职位、研究领域与国家 / 地区，再下载",
+      "profileUnavailable": "暂时无法获取账户信息，请稍后重试"
     }
   }
 }

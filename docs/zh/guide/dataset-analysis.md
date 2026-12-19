@@ -1,10 +1,10 @@
-# 数据分析
+# 数据集分析
 
 本文介绍如何根据数据的 spectrum/storage mode 选择兼容的预处理方法，配置参数并提交分析任务。
 
 作者：陈柯江
 
-问题反馈：如果在使用 SpatialXomics 或阅读文档时发现问题，可通过 [GitHub Issue](https://github.com/NeoNexusX/MassVision/issues) 提交反馈，或联系邮箱：**jydong@xmu.edu.cn**。
+问题反馈：如果在使用 SpatialXomics 或阅读文档时发现问题，可通过 [GitHub Issue](https://github.com/NeoNexusX/SpatialXomics/issues) 提交反馈，或联系邮箱：**jydong@xmu.edu.cn**。
 
 
 
@@ -66,7 +66,7 @@
   - **可调参数**：
     - `Window`：窗口长度（正整数），默认 5。窗口越大越平滑，但也可能模糊窄峰，可根据峰宽和噪声强度调节。
 
-    - `Sigma`：高斯核的标准差（σ），默认2，控制权重衰减速度。σ 越大平滑越强，峰形展宽越明显。
+    - `Sigma`：高斯核的标准差（σ），默认1.25，控制权重衰减速度。σ 越大平滑越强，峰形展宽越明显。
 
 
 ![image-20260909160302159](https://cdn.neonexus.top/docs/20260909160302194.jpg_view)
@@ -114,7 +114,7 @@
 - **参考峰（REF）归一化**：将每条谱的强度缩放使指定 m/z 附近的信号归一化到目标值。
   - **可调参数**：
     - `Scale`：归一化后的幅度缩放因子，输入值必须为有限非负数。若提供，强度会被乘以此值。
-    - `Ref m/z`：目标内标峰 *m/z* 值，留空则由程序自动取值。
+    - `Ref m/z`：目标内标峰 *m/z* 值。留空则由算法自动选取参考峰。
     - `Ref Tolerance`：参考峰匹配容差，默认 0.1Da。例如 `Ref m/z=500`、`Ref Tolerance=0.1` 可理解为在 `500 ± 0.1 Da` 的邻域内寻找参考信号。输入值必须为有限的非负数。
 
 
@@ -124,7 +124,7 @@
 
 #### 4.4 峰提取
 
-- **Method**：噪声估计方法，`diff` | `sd` | `mad`| `quantile`，默认`diff` 。
+- **Method**：噪声估计方法，`diff` | `sd` | `mad`| `quantile`，默认`mad` 。
   - `diff`基于相邻点差分的噪声估计，适用于基线缓慢变化、噪声波动较小的情况。
   - `sd`基于局部标准差的噪声估计,适用于噪声分布在数据中比较均匀的情况。
   - `mad`基于中位数绝对偏差的稳健估计，适用于含有较多离群值的情况。
@@ -175,6 +175,6 @@
 
 ![image-20260909170806803](https://cdn.neonexus.top/docs/20260909170806890.jpg_view)
 
-创建成功后，自动跳转至`Workspace`,可在Workspace中查看处理进度，详细介绍见[工作区](./workspace)。
+创建成功后，自动跳转至`Workspace`,可在Workspace中查看处理进度，详细介绍见[工作台](./workspace)。
 
 ![image-20260909170958405](https://cdn.neonexus.top/docs/20260909170958484.jpg_view)
