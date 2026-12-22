@@ -85,7 +85,8 @@
     "validation": {
       "required": "{field} is required.",
       "specifyCustom": "Please specify custom value for {field}.",
-      "pixelRange": "{field} must be an integer between 1 and 200."
+      "pixelRange": "{field} must be an integer between 1 and 200.",
+      "englishOnly": "{field}: English characters only. Not supported: {chars}"
     },
     "toast": {
       "parseFailed": "Failed to parse imzML metadata",

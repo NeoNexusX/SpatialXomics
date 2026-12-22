@@ -60,6 +60,7 @@
               class="textarea textarea-bordered w-full kawaru-text-95 field-sizing-content max-h-80 overflow-y-auto resize-none"
               :placeholder="placeholderOf(field)"
             ></textarea>
+            <!-- 带词表的字段手输只收英文，与文件元信息一致 -->
             <TagInput
               v-else
               v-model="d[field.key]"
@@ -68,6 +69,7 @@
               :label-of="collectionVocabLabel"
               :pattern="field.pattern"
               :pattern-message="field.patternMessage?.()"
+              :english-only="!!field.options"
               :placeholder="placeholderOf(field)"
             />
           </component>

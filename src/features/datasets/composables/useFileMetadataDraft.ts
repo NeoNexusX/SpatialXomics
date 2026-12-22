@@ -1,5 +1,6 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import { t } from '@/i18n'
+import { englishOnlyError } from '@/shared/utils/normalizeOtherInput'
 import type { File } from '../types/dataset'
 import type { FileMetadataPatch } from '../api/datasetApi'
 import {
@@ -29,15 +30,19 @@ export function useFileMetadataDraft(baseline: Readonly<Ref<File | null>>) {
     inputRevision.value++
   }
 
-  /** 前端校验：字符串 <= 128；数值 >= 0 且不能是 NaN / Infinity */
+  /** 前端校验：字符串 <= 128 且只有英文；数值 >= 0 且不能是 NaN / Infinity */
   const clientFieldErrors = computed<Partial<Record<FileMetadataKey, string>>>(() => {
     const errors: Partial<Record<FileMetadataKey, string>> = {}
-    if (!baseline.value || !draft.value) return errors
-    for (const { key, kind } of validateFileMetadataDraft(baseline.value, draft.value)) {
-      errors[key] =
-        kind === 'tooLong'
-          ? t('datasets.metadata.tooLong', { max: FILE_METADATA_MAX_STRING_LENGTH })
-          : t('datasets.metadata.invalidNumber')
+    const current = draft.value
+    if (!baseline.value || !current) return errors
+    for (const { key, kind } of validateFileMetadataDraft(baseline.value, current)) {
+      if (kind === 'tooLong') {
+        errors[key] = t('datasets.metadata.tooLong', { max: FILE_METADATA_MAX_STRING_LENGTH })
+      } else if (kind === 'invalidChars') {
+        errors[key] = englishOnlyError(current[key])
+      } else {
+        errors[key] = t('datasets.metadata.invalidNumber')
+      }
     }
     return errors
   })

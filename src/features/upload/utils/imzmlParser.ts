@@ -137,6 +137,7 @@ function parseIonSource(params: ImzMLParam[]): string | undefined {
   if (/\bir\s+maldesi\b/i.test(allText)) return 'IR-MALDESI'
   if (/\bmaldi[\s-]+2\b/i.test(allText)) return 'MALDI-2'
   if (/\bnano[\s-]+desi\b/i.test(allText)) return 'nano-DESI'
+  if (/\bafadesi\b/i.test(allText) || /air\s+flow\s+assisted\s+desorption/i.test(allText)) return 'AFADESI'
   if (/\bsims\b/i.test(allText) || /secondary\s+ion\s+mass\s+spectrometry/i.test(allText)) return 'SIMS'
   if (/\bldi\b/i.test(allText)) return 'LDI'
 
@@ -158,7 +159,19 @@ function parseAnalyzer(params: ImzMLParam[]): string | undefined {
   if (/\borbitrap\s+exploris\s+120\b/i.test(allText) || /\bexploris\s+120\b/i.test(allText)) return 'Orbitrap Exploris 120'
   if (/\bq\s+exactive\s+hf\b/i.test(allText) || /\bq\s+exactive\s+orbitrap\s+hf\b/i.test(allText)) return 'Q Exactive HF'
   if (/\bq\s+exactive\b/i.test(allText)) return 'Q Exactive'
+  if (/\bltq\s+orbitrap\s+xl\b/i.test(allText)) return 'LTQ Orbitrap XL'
+  // 带后缀的型号先于同名基础型号判断，否则会被基础型号提前匹配
+  if (/\btimstof\s+flex\s+maldi\s*2\b/i.test(allText)) return 'timsTOF fleX MALDI-2'
   if (/\btimstof\s+flex\b/i.test(allText)) return 'timsTOF fleX'
+  if (/\bneoflex\b/i.test(allText)) return 'neofleX'
+  if (/\bscimax\b/i.test(allText)) return 'scimaX'
+  if (/\btimsmrms\b/i.test(allText)) return 'timsMRMS'
+  if (/\bxevo\s+mrt\s+p10\b/i.test(allText)) return 'Xevo MRT P10'
+  if (/\bxevo\s+mrt\b/i.test(allText)) return 'Xevo MRT'
+  if (/\bselect\s+series\s+mrt\b/i.test(allText)) return 'SELECT SERIES MRT'
+  if (/\bcyclic\s+ims\s+p20\b/i.test(allText)) return 'Cyclic IMS P20'
+  if (/\bsynapt\s+xs\b/i.test(allText)) return 'SYNAPT XS'
+  if (/\bsynapt\s+g2\s+si\b/i.test(allText)) return 'SYNAPT G2-Si'
 
   // 2) Accession mapping
   const accMap: Record<string, string> = {

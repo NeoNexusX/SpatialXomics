@@ -216,6 +216,17 @@ describe('field validation', () => {
       { key: 'mz', kind: 'invalidNumber' },
     ])
   })
+
+  it('flags changed text that is not English, but leaves untouched old values alone', () => {
+    const legacy = { ...baseFile, organismPart: '肾脏' } as File
+    const draft = toFileMetadataDraft(legacy)
+    draft.condition = 'Control 对照'
+    draft.analyzer = 'timsTOF fleX α'
+
+    expect(validateFileMetadataDraft(legacy, draft)).toEqual([
+      { key: 'condition', kind: 'invalidChars' },
+    ])
+  })
 })
 
 describe('parseFileMetadataValidationIssues', () => {

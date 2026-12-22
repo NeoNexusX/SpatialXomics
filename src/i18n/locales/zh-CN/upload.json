@@ -85,7 +85,8 @@
     "validation": {
       "required": "请填写{field}。",
       "specifyCustom": "请为{field}填写具体内容。",
-      "pixelRange": "{field}须为 1 到 200 之间的整数。"
+      "pixelRange": "{field}须为 1 到 200 之间的整数。",
+      "englishOnly": "{field}只能填英文，不支持：{chars}"
     },
     "toast": {
       "parseFailed": "imzML 元信息解析失败",

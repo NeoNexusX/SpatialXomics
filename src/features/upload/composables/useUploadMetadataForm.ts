@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { ANALYZERS, ION_SOURCES } from '@/features/datasets/constants/datasetMetadata'
 import { getIonSourceFieldRules } from '@/features/upload/utils/ionSourceRules'
+import { describeDisallowedChars } from '@/shared/utils/normalizeOtherInput'
 import { t } from '@/i18n'
 
 export interface UploadMetadataFormState {
@@ -26,13 +27,13 @@ export interface UploadMetadataFormState {
   is_public: boolean
 }
 
-interface RequiredField {
+interface LabeledField {
   key: keyof UploadMetadataFormState
   /** 字段显示名，校验出错时按当前界面语言取 */
   label: () => string
 }
 
-const REQUIRED_FIELDS: RequiredField[] = [
+const REQUIRED_FIELDS: LabeledField[] = [
   { key: 'polarity', label: () => t('common.meta.polarity') },
   { key: 'ionisation_source', label: () => t('common.meta.ionisationSource') },
   { key: 'analyzer', label: () => t('common.meta.analyzer') },
@@ -44,6 +45,21 @@ const REQUIRED_FIELDS: RequiredField[] = [
   { key: 'sample_stabilization', label: () => t('common.meta.sampleStabilization') },
   { key: 'spectrum_mode', label: () => t('common.meta.spectrumMode') },
   { key: 'storage_mode', label: () => t('common.meta.storageMode') },
+]
+
+/** 可以自己填写的文字字段：提交前检查是否只有英文 */
+const FREE_TEXT_FIELDS: LabeledField[] = [
+  { key: 'ionisation_source', label: () => t('common.meta.ionisationSource') },
+  { key: 'analyzer', label: () => t('common.meta.analyzer') },
+  { key: 'solvent', label: () => t('common.meta.solvent') },
+  { key: 'maldi_matrix', label: () => t('common.meta.maldiMatrix') },
+  { key: 'maldi_matrix_application', label: () => t('upload.form.maldiMatrixApplication') },
+  { key: 'organism', label: () => t('common.meta.organism') },
+  { key: 'organism_part', label: () => t('common.meta.organismPart') },
+  { key: 'condition', label: () => t('common.meta.condition') },
+  { key: 'sample_stabilization', label: () => t('common.meta.sampleStabilization') },
+  { key: 'sample_growth_conditions', label: () => t('upload.form.sampleGrowthConditions') },
+  { key: 'tissue_modification', label: () => t('common.meta.tissueModification') },
 ]
 
 function createForm(): UploadMetadataFormState {
@@ -173,6 +189,11 @@ export function useUploadMetadataForm() {
       if (rejectOther && value === 'Other') {
         return t('upload.validation.specifyCustom', { field: label })
       }
+    }
+
+    for (const field of FREE_TEXT_FIELDS) {
+      const chars = describeDisallowedChars(String(form.value[field.key]))
+      if (chars) return t('upload.validation.englishOnly', { field: field.label(), chars })
     }
 
     // Validate pixel size ranges

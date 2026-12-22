@@ -38,6 +38,8 @@
 
 其中*为必填项。Spectrum Mode 与 Storage Mode 会从 imzML 文件头自动读取并预填，修改时需确认。
 
+列表里没有的值可以选 `Other` 自己填写，只能用英文（可含希腊字母、µ、°），大小写按输入保留；全角标点、弯引号和破折号会自动换成半角。
+
 ![元数据表单](https://cdn.neonexus.top/docs/20260908193210320.jpg_view)
 
 下面对各信息填写做一简单介绍：
@@ -48,14 +50,14 @@
 | ---------------------------- | ---------- | ------------------------ | ------------------------------------------------------------ |
 | **Polarity**                 | 必填       | 离子极性                 | `Positive` / `Negative`                                      |
 | **Ionisation Source**        | 必填       | 离子源                   | **MALDI**类、**DESI**类以及其余类别，不同类别后续所需填写的字段不同，详细见动态条件字段 |
-| **Analyzer**                 | 必填       | 质量分析器               | `Orbitrap Exploris 480/240/120`, `Q Exactive HF`, `timsTOF fleX`, `Orbitrap`等 |
+| **Analyzer**                 | 必填       | 质量分析器               | `Orbitrap Exploris 480/240/120`, `Q Exactive HF`, `timsTOF fleX`, `timsTOF fleX MALDI-2`, `neofleX`, `scimaX`, `Xevo MRT`, `SYNAPT XS`, `Orbitrap`等 |
 | **Pixel Size X (μm)**        | 必填       | 像素横向尺寸             | 整数，**1–200** μm                                           |
 | **Pixel Size Y (μm)**        | 必填       | 像素纵向尺寸             | 整数，**1–200** μm                                           |
 | **Spectrum Mode**            | 必填       | 谱图模式                 | `profile`（连续谱） / `centroid`（质心谱）                   |
 | **Storage Mode**             | 必填       | imzML 存储模式           | `continuous` / `processed`                                   |
 | **Solvent**                  | 根据离子源 | 溶剂组成                 | 预填 `100% Water`；每条为「用量 + 单位 + 组分」，单位可选 `%`（组成比例，≤100）、`mM`、`μM`、`nM`、`M`、`mg/mL`、`μg/mL`（质量浓度须带体积），列表里没有时选 `Other` 自填；组分可选 `Water`, `ACN`, `Acetic acid`, `Ammonium fluoride` 等 |
-| **MALDI Matrix**             | 根据离子源 | MALDI 基质               | `CHCA`, `DHB`, `NEDC`, `Sinapinic acid`, `9-AA`, `Norharmane`, `DAN` 等 |
-| **MALDI Matrix Application** | 根据离子源 | 基质涂布方式             | `Spraying`, `Airbrush`, `Automated sprayer`, `Sublimation`, `Spotting`等 |
+| **MALDI Matrix**             | 根据离子源 | MALDI 基质               | `CHCA`, `DHB`, `Super-DHB`, `NEDC`, `Sinapinic acid`, `9-AA`, `Norharmane`, `DAN`, `DAN-HCl`, `2,5-DHAP`, `FMP-10` 等 |
+| **MALDI Matrix Application** | 根据离子源 | 基质涂布方式             | `Spraying`, `Airbrush`, `Automated sprayer`, `Vibrational vaporization`, `Sublimation`, `Spotting`等 |
 | **m/z**                      | 选填       | 检测器分辨率对应的质荷比 | 数字                                                         |
 | **Resolving Power**          | 选填       | 分辨率数值               | 数字                                                         |
 
@@ -64,7 +66,7 @@
 | 离子源家族                                                   | Solvent | MALDI Matrix | MALDI Matrix Application |
 | ------------------------------------------------------------ | ------- | ------------ | ------------------------ |
 | **MALDI** / **MALDI-2** / **AP-MALDI** / **AP-SMALDI**       | ✅ 必填  | ✅ 必填       | ✅ 必填                   |
-| **DESI** / **nano-DESI** / **IR-MALDESI**                    | ✅ 必填  | ❌ 选填       | ❌ 选填                   |
+| **DESI** / **nano-DESI** / **AFADESI** / **IR-MALDESI**      | ✅ 必填  | ❌ 选填       | ❌ 选填                   |
 | **SIMS** / **LDI** / **SALDI** / **LAESI** / **Other** / 未选择 | ❌ 选填  | ❌ 选填       | ❌ 选填                   |
 
 
@@ -73,12 +75,12 @@
 
 | 字段                         | 类型 | 说明              | 可选值                                                       |
 | ---------------------------- | :--- | ----------------- | ------------------------------------------------------------ |
-| **Organism**                 | 必填 | 物种              | `Human`, `Mouse`, `Rat`, `Zebrafish`, `Fruit fly`, `Arabidopsis`等 |
-| **Organism Part**            | 必填 | 取材部位          | `Brain`, `Heart`, `Liver`, `Lung`, `Kidney`, `Spleen`, `Pancreas`等 |
-| **Condition**                | 必填 | 样本状态/实验条件 | `Control`, `Disease`, `Cancer`, `Infection`, `Drug-treated`, `Genetic modification`等 |
-| **Sample Stabilization**     | 必填 | 样本稳定化处理    | `Fresh`, `Fresh frozen`, `Snap frozen`, `FFPE`, `Fixed (formalin)`等 |
-| **Sample Growth Conditions** | 选填 | 样本培养条件      | `In vivo`, `Ex vivo`, `In vitro`, `Cell culture`, `2D culture`, `3D culture`等 |
-| **Tissue Modification**      | 选填 | 组织修饰/前处理   | `None`, `Sectioned`, `Cryosectioned`, `Microdissected`, `Washed`, `Digested`, `Stained`等 |
+| **Organism**                 | 必填 | 物种              | `Human`, `Mouse`, `Rat`, `Pig`, `Zebrafish`, `Fruit fly`, `Arabidopsis`, `Maize`等 |
+| **Organism Part**            | 必填 | 取材部位          | `Brain`, `Heart`, `Liver`, `Lung`, `Kidney`, `Colon`, `Breast`, `Cells`, `Root`, `Leaf`等 |
+| **Condition**                | 必填 | 样本状态/实验条件 | `Control`, `Wild type`, `Healthy`, `Disease`, `Cancer`, `Infection`, `Drug-treated`, `Genetic modification`等 |
+| **Sample Stabilization**     | 必填 | 样本稳定化处理    | `Fresh`, `Fresh frozen`, `Snap frozen`, `FFPE`, `Fixed (formalin)`, `Fixed (paraformaldehyde)`等 |
+| **Sample Growth Conditions** | 选填 | 样本培养条件      | `In vivo`, `Ex vivo`, `Surgical specimen`, `In vitro`, `Cell culture`, `2D culture`, `3D culture`等 |
+| **Tissue Modification**      | 选填 | 组织修饰/前处理   | `None`, `CMC embedding`, `Gelatin embedding`, `Sectioned`, `Cryosectioned`, `Microdissected`, `Washed`, `Digested`, `Stained`等 |
 
 
 

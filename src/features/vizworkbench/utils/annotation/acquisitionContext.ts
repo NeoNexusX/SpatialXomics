@@ -42,6 +42,7 @@ const SOURCE_FAMILY: Record<(typeof ION_SOURCES)[number], SourceFamily> = {
   SALDI: 'ldi',
   DESI: 'esi',
   'nano-DESI': 'esi',
+  AFADESI: 'esi',
   'IR-MALDESI': 'esi',
   LAESI: 'esi',
   SIMS: 'sims',
@@ -68,7 +69,20 @@ const ANALYZER_FAMILY: Record<(typeof ANALYZERS)[number], AnalyzerFamily> = {
   'Orbitrap Exploris 120': 'orbitrap',
   'Q Exactive HF': 'orbitrap',
   'Q Exactive': 'orbitrap',
+  'LTQ Orbitrap XL': 'orbitrap',
   'timsTOF fleX': 'qtof',
+  'timsTOF fleX MALDI-2': 'qtof',
+  neofleX: 'tof',
+  // MRMS 即 FT-ICR
+  scimaX: 'fticr',
+  timsMRMS: 'fticr',
+  // 多反射 TOF 和 Cyclic IMS 在 PSI-MS 里都归为四极杆-飞行时间
+  'Xevo MRT': 'qtof',
+  'Xevo MRT P10': 'qtof',
+  'SELECT SERIES MRT': 'qtof',
+  'Cyclic IMS P20': 'qtof',
+  'SYNAPT XS': 'qtof',
+  'SYNAPT G2-Si': 'qtof',
   Orbitrap: 'orbitrap',
   FTICR: 'fticr',
   TOF: 'tof',
@@ -83,10 +97,10 @@ export function analyzerFamilyOf(analyzer: string | null | undefined): AnalyzerF
   const exact = (ANALYZER_FAMILY as Record<string, AnalyzerFamily>)[raw]
   if (exact) return exact
   const s = raw.toLowerCase()
-  if (/ft-?icr|solarix/.test(s)) return 'fticr'
+  if (/ft-?icr|solarix|scimax|mrms/.test(s)) return 'fticr'
   if (/orbitrap|exactive|exploris|ftms/.test(s)) return 'orbitrap'
-  if (/timstof|q-?tof|synapt|xevo/.test(s)) return 'qtof'
-  if (/\btof\b/.test(s)) return 'tof'
+  if (/timstof|q-?tof|synapt|xevo|\bmrt\b|cyclic/.test(s)) return 'qtof'
+  if (/\btof\b|neoflex/.test(s)) return 'tof'
   return 'other'
 }
 
@@ -95,12 +109,18 @@ export function analyzerFamilyOf(analyzer: string | null | undefined): AnalyzerF
 const MATRIX_KEY: Record<(typeof MALDI_MATRICES)[number], MatrixKey> = {
   'CHCA (α-Cyano-4-hydroxycinnamic acid)': 'chca',
   'DHB (2,5-Dihydroxybenzoic acid)': 'dhb',
+  'Super-DHB': 'dhb',
   'NEDC(N-(1-naphthyl)ethylenediamine dihydrochloride)': 'nedc',
   'Sinapinic acid': 'sa',
   '9-AA (9-Aminoacridine)': '9aa',
   Norharmane: 'norharmane',
   'DAN (1,5-Diaminonaphthalene)': 'dan',
+  'DAN-HCl (1,5-Diaminonaphthalene hydrochloride)': 'dan',
   'DHAP (2,6-Dihydroxyacetophenone)': 'dhap',
+  '2,5-DHAP (2,5-Dihydroxyacetophenone)': 'dhap',
+  'FMP-10 (4-(Anthracen-9-yl)-2-fluoro-1-methylpyridin-1-ium iodide)': 'other',
+  'DCTB (trans-2-[3-(4-tert-Butylphenyl)-2-methyl-2-propenylidene]malononitrile)': 'other',
+  'MBT (2-Mercaptobenzothiazole)': 'other',
   'Ionic liquid matrices': 'ionic',
   'Gold nanoparticle': 'aunp',
   'Silver nanoparticle': 'agnp',

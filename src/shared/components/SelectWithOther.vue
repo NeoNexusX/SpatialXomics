@@ -19,6 +19,7 @@
       <input
         :value="otherText"
         @input="onOtherInput"
+        @compositionend="onOtherInput"
         @blur="onOtherBlur"
         class="input input-bordered input-md w-full kawaru-text-87"
         :class="{ 'input-error': error || otherError }"
@@ -27,7 +28,8 @@
         :aria-label="label || undefined"
         :aria-invalid="!!(error || otherError)"
       />
-      <span v-if="otherError" class="kawaru-text-87 text-error mt-1 block">{{ otherError }}</span>
+      <!-- 父级传了 error 时以父级为准，同一个问题不提示两遍 -->
+      <span v-if="otherError && !error" class="kawaru-text-87 text-error mt-1 block">{{ otherError }}</span>
     </div>
   </IconSelect>
 </template>
@@ -37,8 +39,9 @@ import { computed, ref, watch } from 'vue'
 import { t } from '@/i18n'
 import IconSelect from '@/shared/components/IconSelect.vue'
 import {
+  englishOnlyError,
   normalizeOtherInput,
-  toTitleCase,
+  toAsciiEquivalents,
   validateOtherInput,
 } from '@/shared/utils/normalizeOtherInput'
 
@@ -61,7 +64,7 @@ const props = defineProps<{
   required?: boolean
   /** 自由输入的最大长度；默认沿用注册/上传表单的 50，编辑弹窗传 128 以对齐后端 */
   maxLength?: number
-  /** 元信息编辑保留原始文本；校验交由父表单，避免改写大小写或限制 Unicode。 */
+  /** verbatim：元信息编辑保留空格原样、清空时发 ''，长度交由父表单校验。两种模式都只收英文。 */
   customInputMode?: 'normalized' | 'verbatim'
 }>()
 
@@ -81,14 +84,19 @@ const selectOptions = computed(() =>
 const maxLength = computed(() => props.maxLength ?? 50)
 
 const isOther = ref(false)
+/** 与输入框内容保持一致；提交值由它派生，重绘时才不会吞掉用户刚敲的空格 */
 const otherText = ref('')
 const otherError = ref('')
+
+function valueOf(text: string): string {
+  return props.customInputMode === 'verbatim' ? text : normalizeOtherInput(text)
+}
 
 watch(
   () => props.modelValue,
   (val) => {
-    // 自定义输入清空后仍保留输入框；只跳过本控件刚发出的值。
-    if (props.customInputMode === 'verbatim' && isOther.value && val === otherText.value) return
+    // 跳过本控件刚发出的值（含清空时的 ''），输入框保持原样
+    if (isOther.value && val === valueOf(otherText.value)) return
     if (val === 'Other') {
       isOther.value = true
       otherText.value = ''
@@ -113,21 +121,29 @@ function onSelectChange(value: string) {
   emit('update:modelValue', props.customInputMode === 'verbatim' && isOther.value ? '' : value)
 }
 
+/** 把能对应的字符就地换成 ASCII，光标留在原处 */
+function replaceInPlace(input: HTMLInputElement): string {
+  const raw = input.value
+  const text = toAsciiEquivalents(raw)
+  if (text !== raw) {
+    const caret = toAsciiEquivalents(raw.slice(0, input.selectionStart ?? raw.length)).length
+    input.value = text
+    input.setSelectionRange(caret, caret)
+  }
+  return text
+}
+
 function onOtherInput(e: Event) {
-  const raw = (e.target as HTMLInputElement).value
-  if (props.customInputMode === 'verbatim') {
-    otherText.value = raw
-    otherError.value = ''
-    emit('update:modelValue', raw)
+  const input = e.target as HTMLInputElement
+  // 输入法组字时改写输入框会打断输入法：只同步原文，选字上屏（compositionend）后再处理
+  if ((e as InputEvent).isComposing) {
+    otherText.value = input.value
     return
   }
-  const normalized = normalizeOtherInput(raw)
-  otherText.value = normalized
-  otherError.value = ''
-  // Only emit non-empty values — deleting all text should not collapse the input
-  if (normalized.trim()) {
-    emit('update:modelValue', normalized)
-  }
+  const text = replaceInPlace(input)
+  otherText.value = text
+  otherError.value = englishOnlyError(text)
+  emit('update:modelValue', valueOf(text))
 }
 
 function onOtherBlur() {
@@ -140,15 +156,9 @@ function onOtherBlur() {
     return
   }
 
-  const validationError = validateOtherInput(otherText.value, maxLength.value)
-  if (validationError) {
-    otherError.value = validationError
-    return
-  }
-
-  otherError.value = ''
-  const sanitized = toTitleCase(otherText.value)
-  otherText.value = sanitized
-  emit('update:modelValue', sanitized)
+  const value = normalizeOtherInput(otherText.value)
+  otherText.value = value
+  otherError.value = validateOtherInput(value, maxLength.value)
+  emit('update:modelValue', value)
 }
 </script>

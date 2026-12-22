@@ -108,6 +108,7 @@ import {
   parseSolventEntry,
   type SolventUnit,
 } from '@/features/datasets/utils/solventEntry'
+import { englishOnlyError, toAsciiEquivalents } from '@/shared/utils/normalizeOtherInput'
 import { t } from '@/i18n'
 
 const props = defineProps<{
@@ -140,9 +141,11 @@ const amount = computed(() => {
   return val
 })
 
-// 实际单位：下拉选了 Other 时取自填值
+// 实际单位：下拉选了 Other 时取自填值（全角字符等先换成 ASCII）
 const effectiveUnit = computed(() => {
-  return unitSelection.value === CUSTOM_UNIT ? customUnit.value.trim() : unitSelection.value
+  return unitSelection.value === CUSTOM_UNIT
+    ? toAsciiEquivalents(customUnit.value).trim()
+    : unitSelection.value
 })
 
 // 百分比是组成比例（0 < x ≤ 100，0.1% TFA 这类小比例也合法）；浓度只要求 > 0
@@ -153,9 +156,13 @@ function amountMessage(): string {
 }
 
 const customUnitError = computed(() => {
-  if (unitSelection.value !== CUSTOM_UNIT || customUnit.value.trim()) return ''
-  return t('upload.solvent.customUnitRequired')
+  if (unitSelection.value !== CUSTOM_UNIT) return ''
+  if (!effectiveUnit.value) return t('upload.solvent.customUnitRequired')
+  return englishOnlyError(effectiveUnit.value)
 })
+
+// 自填组分名的提示由 SelectWithOther 就地显示，这里只用来拦添加
+const solventNameError = computed(() => englishOnlyError(selectedSolvent.value))
 
 const isValidAmount = computed(() => {
   const val = amount.value
@@ -189,7 +196,12 @@ function entryLabel(entry: string): string {
 
 // Can add check
 const canAdd = computed(() => {
-  return isValidAmount.value && effectiveUnit.value !== '' && selectedSolvent.value.trim() !== ''
+  return (
+    isValidAmount.value &&
+    !customUnitError.value &&
+    selectedSolvent.value.trim() !== '' &&
+    !solventNameError.value
+  )
 })
 
 // Add solvent
@@ -208,6 +220,11 @@ function addSolvent() {
 
   if (!selectedSolvent.value.trim()) {
     error.value = t('upload.solvent.selectSolvent')
+    return
+  }
+
+  if (solventNameError.value) {
+    error.value = solventNameError.value
     return
   }
 

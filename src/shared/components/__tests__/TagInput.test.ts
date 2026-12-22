@@ -181,4 +181,26 @@ describe('TagInput with options', () => {
     ])
     wrapper.unmount()
   })
+
+  it('englishOnly rejects non-English free text but still maps translated labels', async () => {
+    const wrapper = mountWithOptions([], { englishOnly: true })
+    await type(wrapper, '正离子, 小鼠')
+    await wrapper.find('input').trigger('keydown.enter')
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.text()).toContain('English characters only. Not supported: 小, 鼠')
+
+    // 全角逗号也能分隔，全角括号换成半角
+    await type(wrapper, '正离子，Custom（a）')
+    await wrapper.find('input').trigger('keydown.enter')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[['Positive', 'Custom(a)']]])
+    wrapper.unmount()
+  })
+
+  it('keeps free text as typed without englishOnly, as the filters need', async () => {
+    const wrapper = mountWithOptions()
+    await type(wrapper, '小鼠')
+    await wrapper.find('input').trigger('keydown.enter')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[['小鼠']]])
+    wrapper.unmount()
+  })
 })

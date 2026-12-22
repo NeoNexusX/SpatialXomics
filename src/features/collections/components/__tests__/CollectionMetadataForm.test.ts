@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import CollectionMetadataForm from '../CollectionMetadataForm.vue'
+import TagInput from '@/shared/components/TagInput.vue'
 import { toMetadataDraft } from '../../utils/metadataPatch'
 import { i18n, loadCoreMessages, loadFeatureMessages } from '@/i18n'
 
@@ -59,5 +60,21 @@ describe('CollectionMetadataForm', () => {
     const button = wrapper.find('button')
 
     expect(button.element.closest('label')).toBeNull()
+  })
+
+  // 只有带词表的字段限制英文；DOI 有自己的格式规则，Access 是自由标签
+  it('turns on englishOnly for vocabulary fields only', () => {
+    const wrapper = mountForm()
+    const flags = Object.fromEntries(
+      wrapper.findAllComponents(TagInput).map((c) => [c.props('name'), c.props('englishOnly')]),
+    )
+
+    expect(flags).toMatchObject({
+      'Member Type': true,
+      Organism: true,
+      Analyzer: true,
+      DOI: false,
+      Access: false,
+    })
   })
 })

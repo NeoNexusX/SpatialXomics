@@ -57,7 +57,7 @@
 
 ![image-20261008160820237](https://cdn.neonexus.top/docs/20261008160820287.jpg_view)
 
-**第 4 步：元数据。** `Member Type`、`Collection Type`以及`Sample`/`Acquisition`组中的`Organism`、`Organism Part`、`Sample Stabilization`、`Polarity`、`Ionisation Source`、`Analyzer`为必填；`Sample`与`Acquisition`相关字段会根据所选数据集自动填写，手动修改某个字段后，该字段不再随数据集自动更新，需要时可点击`Reset to detected`还原。`Citation`信息（`DOI`、`Title`、`Journal`、`Access`、`Published`、`Citation`、`Abstract`）均为选填，其中 DOI 需符合 `10.1000/xyz123`、`doi:10.1000/xyz123` 或 `https://doi.org/10.1000/xyz123` 格式；`Title`最多 500 个字符，`Journal`最多 255 个字符，`Citation`与`Abstract`最多 16000 个字符。
+**第 4 步：元数据。** `Member Type`、`Collection Type`以及`Sample`/`Acquisition`组中的`Organism`、`Organism Part`、`Sample Stabilization`、`Polarity`、`Ionisation Source`、`Analyzer`为必填；`Sample`与`Acquisition`相关字段会根据所选数据集自动填写，手动修改某个字段后，该字段不再随数据集自动更新，需要时可点击`Reset to detected`还原。带列表的字段也可以输入列表外的值，但只能用英文（可含希腊字母、µ、°）。`Citation`信息（`DOI`、`Title`、`Journal`、`Access`、`Published`、`Citation`、`Abstract`）均为选填，其中 DOI 需符合 `10.1000/xyz123`、`doi:10.1000/xyz123` 或 `https://doi.org/10.1000/xyz123` 格式；`Title`最多 500 个字符，`Journal`最多 255 个字符，`Citation`与`Abstract`最多 16000 个字符。
 
 ![A](https://cdn.neonexus.top/docs/20261008160932254.jpg_view)
 

@@ -1,5 +1,6 @@
 import type { File } from '@/features/datasets/types/dataset'
 import type { FileMetadataPatch } from '@/features/datasets/api/datasetApi'
+import { findDisallowedChars } from '@/shared/utils/normalizeOtherInput'
 
 /**
  * 文件元数据编辑草稿 ⇄ PATCH 载荷转换（纯函数）。
@@ -185,7 +186,7 @@ export function findFileMetadataNumberAdjustments(
   return adjustments
 }
 
-export type FileMetadataDraftErrorKind = 'tooLong' | 'invalidNumber'
+export type FileMetadataDraftErrorKind = 'tooLong' | 'invalidChars' | 'invalidNumber'
 
 export interface FileMetadataDraftError {
   key: FileMetadataKey
@@ -205,6 +206,8 @@ export function validateFileMetadataDraft(
       }
     } else if (!isValidFileMetadataString(draft[key])) {
       errors.push({ key, kind: 'tooLong' })
+    } else if (findDisallowedChars(draft[key]).length) {
+      errors.push({ key, kind: 'invalidChars' })
     }
   }
   return errors

@@ -104,6 +104,7 @@ import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from 'vu
 import { t } from '@/i18n'
 import SvgIcon from '@/shared/components/SvgIcon.vue'
 import { useAnchoredPosition } from '@/shared/composables/useAnchoredPosition'
+import { englishOnlyError, normalizeOtherInput } from '@/shared/utils/normalizeOtherInput'
 
 const props = withDefaults(
   defineProps<{
@@ -117,6 +118,8 @@ const props = withDefaults(
      */
     pattern?: RegExp
     patternMessage?: string
+    /** 手输值只收英文，可对应的字符（全角标点等）先替换；词表选项不受约束 */
+    englishOnly?: boolean
     placeholder?: string
     /** 可访问性标签（如字段名 "DOI"） */
     name?: string
@@ -177,23 +180,37 @@ function onInput() {
   error.value = ''
 }
 
+/** 手输值的校验提示，合规返回 ''；词表选项不受约束 */
+function freeTextError(value: string): string {
+  if (vocabulary.value.includes(value)) return ''
+  if (props.englishOnly) {
+    const message = englishOnlyError(value)
+    if (message) return message
+  }
+  const pattern = props.pattern
+  if (pattern) {
+    pattern.lastIndex = 0 // 带 g/y 标志的正则 test 有状态
+    if (!pattern.test(value)) {
+      return props.patternMessage ?? t('common.input.patternMismatch', { value })
+    }
+  }
+  return ''
+}
+
 /** 确认追加手输内容：trim、按逗号拆（支持一次粘贴 "a, b"）、对齐词表、校验、去重；无新增时不 emit */
 function commit() {
-  const parts = input.value
+  // englishOnly 先换掉全角逗号等，再按逗号拆
+  const text = props.englishOnly ? normalizeOtherInput(input.value) : input.value
+  const parts = text
     .split(',')
     .map((s) => canonical(s.trim()))
     .filter(Boolean)
   if (!parts.length) return
 
-  if (props.pattern) {
-    const pattern = props.pattern
-    const invalid = parts.find((p) => {
-      if (vocabulary.value.includes(p)) return false
-      pattern.lastIndex = 0 // 带 g/y 标志的正则 test 有状态
-      return !pattern.test(p)
-    })
-    if (invalid) {
-      error.value = props.patternMessage ?? t('common.input.patternMismatch', { value: invalid })
+  for (const p of parts) {
+    const message = freeTextError(p)
+    if (message) {
+      error.value = message
       return
     }
   }
