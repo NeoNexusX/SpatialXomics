@@ -36,6 +36,7 @@ export interface File {
 
   // Experiment / instrument
   instrumentTypes?: string[]
+  instrumentModel?: string
   polarity?: string
   ionSource?: string
   analyzer?: string
@@ -88,6 +89,8 @@ export interface FilePublicResponse {
   status?: string | null
   is_public?: boolean
   experiment_type?: string | null
+  instrument_model?: string | null
+  analyzer?: string | null
   organism?: string | null
   [key: string]: unknown
 }

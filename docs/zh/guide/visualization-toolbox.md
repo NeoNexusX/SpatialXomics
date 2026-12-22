@@ -10,7 +10,7 @@ Toolbox 位于数据集可视化页面右侧。默认收起为窄条，点击顶
 
 ## 数据集信息 Info
 
-显示数据集元数据：Polarity（极性）、Analyzer（质量分析器）、Ionisation Source（离子源）、Pixel Size（像素尺寸）、Resolving Power（分辨率）、Matrix（基质）、Matrix Application（基质涂布方式）、Solvent（溶剂）、Spectrum Mode（谱图模式）、Storage Mode（imzml 存储模式）。
+显示数据集元数据：Polarity（极性）、Instrument Model（仪器型号）、Analyzer（质量分析器）、Ionisation Source（离子源）、Pixel Size（像素尺寸）、Resolving Power（分辨率）、Matrix（基质）、Matrix Application（基质涂布方式）、Solvent（溶剂）、Spectrum Mode（谱图模式）、Storage Mode（imzml 存储模式）。
 
 下方的 **Biological & Sample Info（生物与样本信息）** 显示上传时填写的样本信息：物种、组织部位、实验条件、培养条件、稳定化处理、组织前处理。
 

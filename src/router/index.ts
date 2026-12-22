@@ -22,6 +22,14 @@ function view<T>(loader: () => Promise<T>, ...namespaces: FeatureNs[]): () => Pr
   }
 }
 
+// 切换列表时重建页面，避免沿用上一页的卡片、筛选和弹窗。仅修改 query 时保留状态。
+function datasetPage(source: 'my' | 'public') {
+  return {
+    component: view(() => import('../views/DatasetsView.vue'), 'datasets', 'upload'),
+    props: { source, key: source },
+  }
+}
+
 const routes = [
   {
     // 首页内容（团队/时间线/Hero 文案）来自 public/content.json，只有这个路由用得到。
@@ -40,13 +48,12 @@ const routes = [
   {
     path: '/datasets',
     name: 'PublicDatasets',
-    // 列表页内嵌上传入口与元数据对话框，故一并带上 upload
-    component: view(() => import('../views/PublicDatasets.vue'), 'datasets', 'upload'),
+    ...datasetPage('public'),
   },
   {
     path: '/mydatasets',
     name: 'MyDatasets',
-    component: view(() => import('../views/MyDatasets.vue'), 'datasets', 'upload'),
+    ...datasetPage('my'),
     meta: { requiresAuth: true },
   },
   {
@@ -110,6 +117,11 @@ const routes = [
     path: '/news/:id',
     name: 'NewsDetail',
     component: view(() => import('../views/NewsDetailView.vue'), 'news'),
+  },
+  {
+    path: '/license',
+    name: 'License',
+    component: () => import('../views/LicenseView.vue'),
   },
   {
     path: '/login',

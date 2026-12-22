@@ -19,6 +19,7 @@ export function renderDataset(d: DatasetOverview): string {
     lines.push(`pixelSize: ${d.pixelSizeHorizontal} x ${d.pixelSizeVertical ?? '?'} um`)
   if (d.mzMin != null)
     lines.push(`mzRange: ${fmt(d.mzMin)} - ${fmt(d.mzMax)} (${d.mzCount} axis points)`)
+  if (d.instrumentModel) lines.push(`instrumentModel: ${d.instrumentModel}`)
   if (d.analyzer) lines.push(`analyzer: ${d.analyzer}`)
   if (d.ionisationSource) lines.push(`ionSource: ${d.ionisationSource}`)
   if (d.polarity) lines.push(`polarity: ${d.polarity}`)

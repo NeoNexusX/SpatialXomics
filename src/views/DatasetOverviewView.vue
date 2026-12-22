@@ -273,6 +273,7 @@ const statusBadge = computed(() => {
             <InfoField :label="$t('common.meta.ionisationSource')">{{
               vocabLabel(dataset?.ionSource) || '—'
             }}</InfoField>
+            <InfoField :label="$t('common.meta.instrumentModel')">{{ dataset?.instrumentModel || '—' }}</InfoField>
             <InfoField :label="$t('common.meta.analyzer')">{{
               vocabLabel(dataset?.analyzer) || '—'
             }}</InfoField>

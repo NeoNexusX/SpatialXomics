@@ -63,7 +63,9 @@
             <!-- 带词表的字段手输只收英文，与文件元信息一致 -->
             <TagInput
               v-else
-              v-model="d[field.key]"
+              :model-value="d[field.key]"
+              @update:model-value="updateList(field.key, $event)"
+              :group-of="field.groupOf"
               :name="field.label()"
               :options="field.options"
               :label-of="collectionVocabLabel"
@@ -105,6 +107,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { instrumentOf } from '@/features/datasets/constants/instruments'
 import TagInput from '@/shared/components/TagInput.vue'
 import { collectionVocabLabel } from '../constants/collectionVocab'
 import {
@@ -142,6 +145,21 @@ const emit = defineEmits<{
 // 字段定义的联合键在模板中按控件分支使用；此处只在边界统一索引类型，
 // 对外 API 仍由 CollectionMetadataDraft 约束。
 const d = computed(() => props.draft as Record<string, any>)
+
+// 集合可含多种配置，只为新增型号追加建议值，移除型号时保留手工汇总结果。
+function updateList(key: string, values: string[]) {
+  const draft = props.draft
+  if (key === 'instrument_model') {
+    for (const model of values) {
+      if (draft.instrument_model.includes(model)) continue
+      const item = instrumentOf(model)
+      if (!item) continue
+      if (!draft.analyzer.includes(item.analyzer)) draft.analyzer.push(item.analyzer)
+      if (!draft.ionisation_source.includes(item.ionSource)) draft.ionisation_source.push(item.ionSource)
+    }
+  }
+  d.value[key] = values
+}
 
 function fieldsOf(group: MetadataGroupId) {
   return METADATA_FIELDS.filter(

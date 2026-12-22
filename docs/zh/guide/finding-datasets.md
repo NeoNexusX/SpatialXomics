@@ -8,7 +8,7 @@
 
 ## 编辑文件元信息
 
-在“我的数据集”中点击卡片的“编辑”，可以修改样本属性，以及极性、电离源、质量分析器、横纵像素尺寸、分辨力和 m/z。只会提交发生变化的字段，保存成功后卡片立即更新。
+在“我的数据集”中点击卡片的“编辑”，可以修改样本属性，以及极性、仪器型号、电离源、质量分析器、横纵像素尺寸、分辨力和 m/z。只会提交发生变化的字段，保存成功后卡片立即更新。管理员还可以在公开数据集列表中点击卡片的“编辑”，修改任何公开数据集的元信息。
 
 - 文本最多 128 个字符。选择“其他”可填写自定义内容，只能用英文（可含希腊字母、µ、°），大小写和符号按输入保留，全角标点会自动换成半角；选择“未填写”可清空。
 - 数值支持非负小数，留空或填 0 表示未填写。
@@ -67,7 +67,8 @@
 | **Solvent**              | 溶剂                   | 多选     | Water、ACN、MeOH、Ethanol、TFA…                              |
 | **Polarity**             | 离子极性               | 多选     | Positive、Negative                                           |
 | **Ionisation Source**    | 离子源                 | 多选     | MALDI、DESI、SIMS、AP-MALDI、LDI…                            |
-| **Analyzer**             | 质量分析器             | 多选     | Orbitrap Exploris 480、Q Exactive HF、timsTOF fleX、TOF…     |
+| **Instrument Model** | 仪器型号 | 多选 | timsTOF fleX、Orbitrap Exploris 480、iMScope QT、SYNAPT XS 等 |
+| **Analyzer** | 质量分析器 | 多选 | Q-TOF、Orbitrap、TOF/TOF、FTICR 等 |
 
 「多选」字段为标签式输入：既可从词表下拉中勾选，也可自由输入；同一字段的多个取值之间为"或"的关系。
 

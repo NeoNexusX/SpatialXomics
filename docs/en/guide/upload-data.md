@@ -36,16 +36,19 @@ If a value isn't listed, choose **Other** and type it in English (Greek letters,
 
 #### Acquisition Parameters
 
+Selecting a model suggests an analyzer and ionisation source. For example, choosing **timsTOF fleX** fills in **Q-TOF** and **MALDI**. Check both against the actual configuration and edit as needed. When importing imzML, explicit acquisition parameters take precedence over suggestions. Leave the model blank if unknown.
+
 | Field | Required | Description | Values |
 |---|---|---|---|
 | **Polarity** | Yes | Ion polarity | Positive / Negative |
-| **Ionisation Source** | Yes | Ionization method | MALDI, DESI, SIMS, AP-MALDI, AP-SMALDI, nano-DESI, AFADESI, LDI, SALDI, MALDI-2, LAESI, IR-MALDESI, Other |
-| **Analyzer** | Yes | Mass analyzer | Orbitrap Exploris 480/240/120, Q Exactive HF, Q Exactive, LTQ Orbitrap XL, timsTOF fleX, timsTOF fleX MALDI-2, neofleX, scimaX, timsMRMS, Xevo MRT, Xevo MRT P10, SELECT SERIES MRT, Cyclic IMS P20, SYNAPT XS, SYNAPT G2-Si, Orbitrap, FTICR, TOF, FTMS, Q-TOF, Other |
+| **Ionisation Source** | Yes | Ionization method | MALDI, DESI, ESI, SIMS, AP-MALDI, AP-SMALDI, nano-DESI, AFADESI, LDI, SALDI, MALDI-2, LAESI, IR-MALDESI, Other |
+| **Instrument Model** | No | Model, grouped by manufacturer | timsTOF fleX, Orbitrap Exploris 480, iMScope QT, SYNAPT XS, Other |
+| **Analyzer** | Yes | Mass analyzer type | Orbitrap, FTICR, TOF, TOF/TOF, Q-TOF, Q-MRT, IT-TOF, Ion Trap, Quadrupole, FTMS, Other |
 | **Pixel Size X (μm)** | Yes | Horizontal pixel size | Integer, 1–200 |
 | **Pixel Size Y (μm)** | Yes | Vertical pixel size | Integer, 1–200 |
 | **Spectrum Mode** | Yes | Spectrum type | profile (continuous) / centroid (peak-picked) |
 | **Storage Mode** | Yes | imzML storage mode | continuous / processed |
-| **Solvent** | Depends | Solvent composition | Pre-filled "100% Water"; each entry is "amount + unit + component". Units: `%` (composition, ≤100), `mM`, `μM`, `nM`, `M`, `mg/mL`, `μg/mL` (mass concentration requires a volume); choose `Other` to type a custom unit. Components include Water, ACN, Acetic acid, Ammonium fluoride, etc. |
+| **Solvent** | Depends | Solvent composition | Shown as **Matrix Solvent** for MALDI sources: the solvent used to prepare the matrix solution; leave empty if none was used, e.g. for sublimation. Each entry is "amount + unit + component". Units: `%` (composition, ≤100), `mM`, `μM`, `nM`, `M`, `mg/mL`, `μg/mL` (mass concentration requires a volume); choose `Other` to type a custom unit. Components include Water, ACN, Acetic acid, Ammonium fluoride, etc. |
 | **MALDI Matrix** | Depends | Matrix compound | CHCA, DHB, Super-DHB, NEDC, Sinapinic acid, 9-AA, Norharmane, DAN, DAN-HCl, 2,6-DHAP, 2,5-DHAP, FMP-10, DCTB, MBT, Ionic liquid matrices, Gold / Silver nanoparticle |
 | **Matrix Application** | Depends | How matrix was applied | Spraying, Airbrush, Automated sprayer, Vibrational vaporization, Sublimation, Spotting, Droplet deposition, Inkjet printing |
 | **m/z** | No | Reference m/z for resolving power | Number |
@@ -57,9 +60,9 @@ Whether Solvent, MALDI Matrix, and Matrix Application are required depends on th
 
 | Ion Source Family | Solvent | Matrix | Matrix Application |
 |---|---|---|---|
-| MALDI / MALDI-2 / AP-MALDI / AP-SMALDI | Required | Required | Required |
-| DESI / nano-DESI / AFADESI / IR-MALDESI | Required | Optional | Optional |
-| SIMS / LDI / SALDI / LAESI / Other / (none) | Optional | Optional | Optional |
+| MALDI / MALDI-2 / AP-MALDI / AP-SMALDI | Optional | Required | Required |
+| ESI / DESI / nano-DESI / AFADESI / IR-MALDESI / LAESI | Required | Optional | Optional |
+| SIMS / LDI / SALDI / Other / (none) | Optional | Optional | Optional |
 
 #### Sample Information
 

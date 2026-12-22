@@ -1,6 +1,6 @@
 {
   "appName": "SpatialXomics",
-  "version": "0.7.7",
+  "version": "0.8.1",
   "zarr": {
     "maxConcurrency": 64,
     "backgroundConcurrency": 32,

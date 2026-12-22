@@ -6,13 +6,13 @@
  * 通过 Molecule 关联。
  */
 
+import type { SourceFamily } from '@/features/datasets/utils/ionSourceRules'
 import type { AdductDef, AdductId } from '@/shared/chem/adducts'
 
 export type { AdductId }
 
 // ---- 采集条件 -------------------------------------------------------------
 
-export type SourceFamily = 'maldi' | 'ldi' | 'esi' | 'sims' | 'other'
 export type AnalyzerFamily = 'orbitrap' | 'fticr' | 'qtof' | 'tof' | 'other'
 export type MatrixKey =
   | 'dhb'

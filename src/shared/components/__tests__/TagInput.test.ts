@@ -119,6 +119,22 @@ describe('TagInput with options', () => {
     wrapper.unmount()
   })
 
+  it('filters by group name and keeps headings out of keyboard selection', async () => {
+    const wrapper = mountWithOptions([], {
+      options: ['neofleX', 'scimaX', 'SYNAPT XS'],
+      groupOf: (v: string) => (v === 'SYNAPT XS' ? 'Waters' : 'Bruker'),
+    })
+    const input = wrapper.find('input')
+    await input.trigger('focus')
+    expect(document.querySelectorAll('[role="presentation"]')).toHaveLength(2)
+    await type(wrapper, 'waters')
+    expect(optionEls().map((el) => el.textContent?.trim())).toEqual(['SYNAPT XS'])
+    await input.trigger('keydown.down')
+    await input.trigger('keydown.enter')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[['SYNAPT XS']]])
+    wrapper.unmount()
+  })
+
   it('clicking an option toggles it (select, then deselect)', async () => {
     const wrapper = mountWithOptions(['Negative'])
     await wrapper.find('input').trigger('focus')

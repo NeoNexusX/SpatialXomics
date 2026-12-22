@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import SelectWithOther from '@/shared/components/SelectWithOther.vue'
+import UploadMetadataSelect from './UploadMetadataSelect.vue'
 import IconSelect from '@/shared/components/IconSelect.vue'
 import ConfirmDialog from '@/shared/components/ConfirmDialog.vue'
 import SolventPicker from '@/features/upload/components/SolventPicker.vue'
@@ -8,105 +8,56 @@ import {
   isValidPixelSize,
   type UploadMetadataFormState,
 } from '@/features/upload/composables/useUploadMetadataForm'
-import {
-  ANALYZERS,
-  CONDITIONS,
-  ION_SOURCES,
-  MALDI_MATRICES,
-  MALDI_MATRIX_APPLICATIONS,
-  ORGANISMS,
-  ORGANISM_PARTS,
-  POLARITIES,
-  SAMPLE_GROWTH_CONDITIONS,
-  SAMPLE_STABILIZATIONS,
-  SOLVENTS,
-  SPECTRUM_MODES,
-  STORAGE_MODES,
-  TISSUE_MODIFICATIONS,
-} from '@/features/datasets/constants/datasetMetadata'
-import { getIonSourceFieldRules } from '@/features/upload/utils/ionSourceRules'
-import { vocabLabel, vocabOptionMap } from '@/features/datasets/constants/vocabLabels'
+import { fillInstrumentDefaults } from '@/features/datasets/constants/instruments'
+import { POLARITIES, SOLVENTS } from '@/features/datasets/constants/datasetMetadata'
+import { getUploadFields } from '@/features/upload/utils/metadataFields'
+import { vocabOptionMap } from '@/features/datasets/constants/vocabLabels'
 import { t } from '@/i18n'
 
 const props = defineProps<{
-  form: UploadMetadataFormState
   parsingMetadata: boolean
   detectedSpectrumMode?: string
   detectedStorageMode?: string
 }>()
 
-const pixelSizeXError = ref('')
-const pixelSizeYError = ref('')
+const form = defineModel<UploadMetadataFormState>('form', { required: true })
+const fields = computed(() => getUploadFields(form.value.ionisation_source))
+type PixelKey = (typeof fields.value.pixels)[number]['key']
+type Mode = (typeof fields.value.modes)[number]
+const pixelErrors = ref<Partial<Record<PixelKey, boolean>>>({})
 
-function validatePixelSize(value: string, field: 'horizontal' | 'vertical') {
-  const errorRef = field === 'horizontal' ? pixelSizeXError : pixelSizeYError
-  if (!isValidPixelSize(value)) {
-    errorRef.value = t('upload.form.pixelSizeError')
-    return false
+// 手动选择与文件识别结果不一致的模式时，先确认再写入表单。
+const pendingMode = ref<{ field: Mode; value: string; detected: string } | null>(null)
+
+function handleModeChange(field: Mode, value: string) {
+  const detected =
+    field.key === 'spectrum_mode' ? props.detectedSpectrumMode : props.detectedStorageMode
+  if (detected && value && value !== detected) {
+    pendingMode.value = { field, value, detected }
+  } else {
+    form.value[field.key] = value
   }
-  errorRef.value = ''
-  return true
 }
 
-const ionRules = computed(() =>
-  getIonSourceFieldRules(props.form.ionisation_source),
-)
+function confirmModeChange() {
+  if (!pendingMode.value) return
+  const { field, value } = pendingMode.value
+  form.value[field.key] = value
+  pendingMode.value = null
+}
 
-// ---- Spectrum / Storage Mode 二次确认 ----
-const modeConfirmOpen = ref(false)
-const modeConfirmTitle = ref('')
-const modeConfirmMessage = ref('')
-let pendingModeField: 'spectrum_mode' | 'storage_mode' | null = null
-let pendingModeValue = ''
-
-/**
- * 当用户手动修改与自动识别值不同的 spectrum/storage mode 时,
- * 弹出二次确认对话框,防止误操作。
- */
-const handleModeChange = (
-  field: 'spectrum_mode' | 'storage_mode',
-  value: string,
-) => {
-  const detected =
-    field === 'spectrum_mode'
-      ? props.detectedSpectrumMode
-      : props.detectedStorageMode
-  const label = field === 'spectrum_mode' ? t('common.meta.spectrumMode') : t('common.meta.storageMode')
-  const labelLower =
-    field === 'spectrum_mode' ? t('upload.form.spectrumModeLower') : t('upload.form.storageModeLower')
-
-  // 没有识别值或选择与识别值相同,直接应用
-  if (!detected || !value || value === detected) {
-    props.form[field] = value
-    return
-  }
-
-  // 用户选择了与识别值不同的选项,弹窗确认
-  pendingModeField = field
-  pendingModeValue = value
-  modeConfirmTitle.value = t('upload.form.modeChangeTitle', { field: label })
-  modeConfirmMessage.value = t('upload.form.modeChangeMessage', {
-    field: labelLower,
+const modeMessage = computed(() => {
+  if (!pendingMode.value) return ''
+  const { field, value, detected } = pendingMode.value
+  return t('upload.form.modeChangeMessage', {
+    field:
+      field.key === 'spectrum_mode'
+        ? t('upload.form.spectrumModeLower')
+        : t('upload.form.storageModeLower'),
     detected,
     value,
   })
-  modeConfirmOpen.value = true
-}
-
-const confirmModeChange = () => {
-  if (pendingModeField) {
-    props.form[pendingModeField] = pendingModeValue
-  }
-  modeConfirmOpen.value = false
-  pendingModeField = null
-  pendingModeValue = ''
-}
-
-const cancelModeChange = () => {
-  modeConfirmOpen.value = false
-  pendingModeField = null
-  pendingModeValue = ''
-}
+})
 </script>
 
 <template>
@@ -122,7 +73,9 @@ const cancelModeChange = () => {
         <label for="is_public" class="kawaru-text-112">{{ $t('upload.form.makePublic') }}</label>
       </div>
 
-      <div class="divider kawaru-text-112 text-base-content/50">{{ $t('upload.form.acquisitionInfo') }}</div>
+      <div class="divider kawaru-text-112 text-base-content/50">
+        {{ $t('upload.form.acquisitionInfo') }}
+      </div>
 
       <div
         v-if="parsingMetadata"
@@ -135,7 +88,7 @@ const cancelModeChange = () => {
       <div class="flex flex-col">
         <label class="label"
           ><span class="label-text font-medium text-base-content kawaru-text-125"
-            >{{ $t('common.meta.polarity') }} <span class="text-error">*</span></span
+            >{{ fields.polarity.label }} <span class="text-error">*</span></span
           ></label
         >
         <IconSelect
@@ -146,159 +99,80 @@ const cancelModeChange = () => {
         />
       </div>
 
-      <div class="flex flex-col">
-        <label class="label"
-          ><span class="label-text font-medium text-base-content kawaru-text-125"
-            >{{ $t('common.meta.ionisationSource') }} <span class="text-error">*</span></span
-          ></label
-        >
-        <SelectWithOther
-          v-model="form.ionisation_source"
-          :options="ION_SOURCES"
-          :label-of="vocabLabel"
-          :placeholder="$t('common.input.selectShort')"
-          :other-placeholder="$t('common.input.specifyOther')"
-        />
-      </div>
-
-      <div class="flex flex-col">
-        <label class="label"
-          ><span class="label-text font-medium text-base-content kawaru-text-125"
-            >{{ $t('common.meta.analyzer') }} <span class="text-error">*</span></span
-          ></label
-        >
-        <SelectWithOther
-          v-model="form.analyzer"
-          :options="ANALYZERS"
-          :label-of="vocabLabel"
-          :placeholder="$t('common.input.selectShort')"
-          :other-placeholder="$t('common.input.specifyOther')"
-        />
-      </div>
+      <p class="kawaru-text-81 text-base-content/60">{{ $t('common.meta.instrumentHint') }}</p>
+      <UploadMetadataSelect
+        v-for="field in fields.instruments"
+        @change="field.key === 'instrument_model' && fillInstrumentDefaults(form, $event)"
+        :key="field.key"
+        v-model="form[field.key]"
+        :field="field"
+      />
 
       <div class="grid grid-cols-2 gap-3">
-        <div class="flex flex-col">
-          <label class="label"
-            ><span class="label-text font-medium text-base-content kawaru-text-125"
-              >{{ $t('upload.form.pixelSizeX') }} <span class="text-error">*</span></span
-            ></label
-          >
+        <div v-for="field in fields.pixels" :key="field.key" class="flex flex-col">
+          <label class="label font-medium text-base-content kawaru-text-125">
+            {{ field.label }} <span class="text-error">*</span>
+          </label>
           <input
-            v-model="form.pixel_size_horizontal"
+            v-model="form[field.key]"
             type="text"
             inputmode="numeric"
             class="input input-bordered w-full kawaru-text-100"
-            :class="{ 'input-error': pixelSizeXError }"
+            :class="{ 'input-error': pixelErrors[field.key] }"
+            :aria-label="field.label"
             :placeholder="$t('common.input.example', { value: 50 })"
-            @blur="validatePixelSize(form.pixel_size_horizontal, 'horizontal')"
+            @blur="pixelErrors[field.key] = !isValidPixelSize(form[field.key])"
           />
-          <span v-if="pixelSizeXError" class="kawaru-text-75 text-error mt-0.5">{{ pixelSizeXError }}</span>
-        </div>
-        <div class="flex flex-col">
-          <label class="label"
-            ><span class="label-text font-medium text-base-content kawaru-text-125"
-              >{{ $t('upload.form.pixelSizeY') }} <span class="text-error">*</span></span
-            ></label
-          >
-          <input
-            v-model="form.pixel_size_vertical"
-            type="text"
-            inputmode="numeric"
-            class="input input-bordered w-full kawaru-text-100"
-            :class="{ 'input-error': pixelSizeYError }"
-            :placeholder="$t('common.input.example', { value: 50 })"
-            @blur="validatePixelSize(form.pixel_size_vertical, 'vertical')"
-          />
-          <span v-if="pixelSizeYError" class="kawaru-text-75 text-error mt-0.5">{{ pixelSizeYError }}</span>
+          <span v-if="pixelErrors[field.key]" class="kawaru-text-75 text-error mt-0.5">
+            {{ $t('upload.form.pixelSizeError') }}
+          </span>
         </div>
       </div>
 
       <div class="grid grid-cols-2 gap-3">
-        <div class="flex flex-col">
-          <label class="label"
-            ><span class="label-text font-medium text-base-content kawaru-text-125"
-              >{{ $t('common.meta.spectrumMode') }} <span class="text-error">*</span></span
-            ></label
-          >
+        <div v-for="field in fields.modes" :key="field.key" class="flex flex-col">
+          <label class="label font-medium text-base-content kawaru-text-125">
+            {{ field.label }} <span class="text-error">*</span>
+          </label>
           <IconSelect
-            :model-value="form.spectrum_mode"
-            :options="SPECTRUM_MODES"
+            :model-value="
+              pendingMode?.field.key === field.key ? pendingMode.value : form[field.key]
+            "
+            :label="field.label"
+            :options="field.options"
             :placeholder="$t('common.input.selectShort')"
             hide-label
-            @change="(v: string) => handleModeChange('spectrum_mode', v)"
-          />
-        </div>
-        <div class="flex flex-col">
-          <label class="label"
-            ><span class="label-text font-medium text-base-content kawaru-text-125"
-              >{{ $t('common.meta.storageMode') }} <span class="text-error">*</span></span
-            ></label
-          >
-          <IconSelect
-            :model-value="form.storage_mode"
-            :options="STORAGE_MODES"
-            :placeholder="$t('common.input.selectShort')"
-            hide-label
-            @change="(v: string) => handleModeChange('storage_mode', v)"
+            @change="handleModeChange(field, $event)"
           />
         </div>
       </div>
 
-      <!-- Solvent: always visible, required state depends on ion source -->
       <div class="flex flex-col">
-        <label class="label"
-          ><span class="label-text font-medium text-base-content kawaru-text-125"
-            >{{ $t('common.meta.solvent') }}
-            <span v-if="ionRules.solvent.required" class="text-error">*</span>
-          </span></label
-        >
-        <SolventPicker
-          v-model="form.solvent"
-          :solvent-options="SOLVENTS"
-        />
+        <label class="label font-medium text-base-content kawaru-text-125">
+          {{ fields.solvent.label }}
+          <span v-if="fields.solvent.required" class="text-error">*</span>
+        </label>
+        <SolventPicker v-model="form.solvent" :solvent-options="SOLVENTS" />
       </div>
 
-      <div class="flex flex-col">
-        <label class="label"
-          ><span class="label-text font-medium text-base-content kawaru-text-125"
-            >{{ $t('common.meta.maldiMatrix') }}
-            <span v-if="ionRules.maldiMatrix.required" class="text-error">*</span>
-          </span></label
-        >
-        <SelectWithOther
-          v-model="form.maldi_matrix"
-          :options="MALDI_MATRICES"
-          :label-of="vocabLabel"
-          :placeholder="$t('common.input.selectShort')"
-          :other-placeholder="$t('common.input.specifyOther')"
-        />
-      </div>
-
-      <div class="flex flex-col">
-        <label class="label"
-          ><span class="label-text font-medium text-base-content kawaru-text-125"
-            >{{ $t('upload.form.maldiMatrixApplication') }}
-            <span v-if="ionRules.maldiMatrixApplication.required" class="text-error">*</span>
-          </span></label
-        >
-        <SelectWithOther
-          v-model="form.maldi_matrix_application"
-          :options="MALDI_MATRIX_APPLICATIONS"
-          :label-of="vocabLabel"
-          :placeholder="$t('common.input.selectShort')"
-          :other-placeholder="$t('common.input.specifyOther')"
-        />
-      </div>
+      <UploadMetadataSelect
+        v-for="field in fields.matrices"
+        :key="field.key"
+        v-model="form[field.key]"
+        :field="field"
+      />
 
       <label class="label"
-        ><span class="label-text font-medium text-base-content kawaru-text-125"
-          >{{ $t('upload.form.detectorResolvingPower') }}</span
-        ></label
+        ><span class="label-text font-medium text-base-content kawaru-text-125">{{
+          $t('upload.form.detectorResolvingPower')
+        }}</span></label
       >
       <div class="grid grid-cols-2 gap-3">
         <div class="flex flex-col">
           <label class="label"
-            ><span class="label-text font-medium text-base-content kawaru-text-125"><i>m/z</i></span></label
+            ><span class="label-text font-medium text-base-content kawaru-text-125"
+              ><i>m/z</i></span
+            ></label
           >
           <input
             v-model="form.mz"
@@ -310,9 +184,9 @@ const cancelModeChange = () => {
         </div>
         <div class="flex flex-col">
           <label class="label"
-            ><span class="label-text font-medium text-base-content kawaru-text-125"
-              >{{ $t('common.meta.resolvingPower') }}</span
-            ></label
+            ><span class="label-text font-medium text-base-content kawaru-text-125">{{
+              $t('common.meta.resolvingPower')
+            }}</span></label
           >
           <input
             v-model="form.resolving_power"
@@ -324,108 +198,27 @@ const cancelModeChange = () => {
         </div>
       </div>
 
-      <div class="divider kawaru-text-112 text-base-content/50">{{ $t('upload.form.sampleMetadata') }}</div>
-
-      <div class="flex flex-col">
-        <label class="label"
-          ><span class="label-text font-medium text-base-content kawaru-text-125"
-            >{{ $t('common.meta.organism') }} <span class="text-error">*</span></span
-          ></label
-        >
-        <SelectWithOther
-          v-model="form.organism"
-          :options="ORGANISMS"
-          :label-of="vocabLabel"
-          :placeholder="$t('common.input.selectShort')"
-          :other-placeholder="$t('common.input.specifyOther')"
-        />
+      <div class="divider kawaru-text-112 text-base-content/50">
+        {{ $t('upload.form.sampleMetadata') }}
       </div>
 
-      <div class="flex flex-col">
-        <label class="label"
-          ><span class="label-text font-medium text-base-content kawaru-text-125"
-            >{{ $t('common.meta.organismPart') }} <span class="text-error">*</span></span
-          ></label
-        >
-        <SelectWithOther
-          v-model="form.organism_part"
-          :options="ORGANISM_PARTS"
-          :label-of="vocabLabel"
-          :placeholder="$t('common.input.selectShort')"
-          :other-placeholder="$t('common.input.specifyOther')"
-        />
-      </div>
-
-      <div class="flex flex-col">
-        <label class="label"
-          ><span class="label-text font-medium text-base-content kawaru-text-125"
-            >{{ $t('common.meta.condition') }} <span class="text-error">*</span></span
-          ></label
-        >
-        <SelectWithOther
-          v-model="form.condition"
-          :options="CONDITIONS"
-          :label-of="vocabLabel"
-          :placeholder="$t('common.input.selectShort')"
-          :other-placeholder="$t('common.input.specifyOther')"
-        />
-      </div>
-
-      <div class="flex flex-col">
-        <label class="label"
-          ><span class="label-text font-medium text-base-content kawaru-text-125"
-            >{{ $t('common.meta.sampleStabilization') }} <span class="text-error">*</span></span
-          ></label
-        >
-        <SelectWithOther
-          v-model="form.sample_stabilization"
-          :options="SAMPLE_STABILIZATIONS"
-          :label-of="vocabLabel"
-          :placeholder="$t('common.input.selectShort')"
-          :other-placeholder="$t('common.input.specifyOther')"
-        />
-      </div>
-
-      <div class="flex flex-col">
-        <label class="label"
-          ><span class="label-text font-medium text-base-content kawaru-text-125"
-            >{{ $t('upload.form.sampleGrowthConditions') }}</span
-          ></label
-        >
-        <SelectWithOther
-          v-model="form.sample_growth_conditions"
-          :options="SAMPLE_GROWTH_CONDITIONS"
-          :label-of="vocabLabel"
-          :placeholder="$t('common.input.selectShort')"
-          :other-placeholder="$t('common.input.specifyOther')"
-        />
-      </div>
-
-      <div class="flex flex-col">
-        <label class="label"
-          ><span class="label-text font-medium text-base-content kawaru-text-125"
-            >{{ $t('common.meta.tissueModification') }}</span
-          ></label
-        >
-        <SelectWithOther
-          v-model="form.tissue_modification"
-          :options="TISSUE_MODIFICATIONS"
-          :label-of="vocabLabel"
-          :placeholder="$t('common.input.selectShort')"
-          :other-placeholder="$t('common.input.specifyOther')"
-        />
-      </div>
-
+      <UploadMetadataSelect
+        v-for="field in fields.samples"
+        :key="field.key"
+        v-model="form[field.key]"
+        :field="field"
+      />
     </div>
 
     <ConfirmDialog
-      :open="modeConfirmOpen"
-      :title="modeConfirmTitle"
-      :message="modeConfirmMessage"
-:confirm-label="$t('upload.form.modeChangeConfirm')"
+      v-if="pendingMode"
+      open
+      :title="$t('upload.form.modeChangeTitle', { field: pendingMode.field.label })"
+      :message="modeMessage"
+      :confirm-label="$t('upload.form.modeChangeConfirm')"
       danger
       @confirm="confirmModeChange"
-      @cancel="cancelModeChange"
+      @cancel="pendingMode = null"
     />
   </div>
 </template>

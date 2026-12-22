@@ -11,6 +11,7 @@ import { foldTail } from '../utils/foldTail'
 import StatCard from './StatCard.vue'
 import {
   useAnalyzerStats,
+  useInstrumentStats,
   useDatasetCategoryStats,
   useDatasetIonSourceStats,
   useOrganismStats,
@@ -39,6 +40,12 @@ const categories = {
     icon: 'lucide:zap',
     load: useDatasetIonSourceStats,
     palette: 'amber',
+  },
+  instrument: {
+    title: () => t('common.meta.instrumentModel'),
+    icon: 'lucide:microscope',
+    load: useInstrumentStats,
+    palette: 'green',
   },
   analyzer: {
     title: () => t('common.meta.analyzer'),

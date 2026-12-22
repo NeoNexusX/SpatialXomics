@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
-import { nextTick } from 'vue'
 import SelectWithOther from '../SelectWithOther.vue'
 import { i18n, loadCoreMessages } from '@/i18n'
 
@@ -18,7 +17,6 @@ describe('SelectWithOther blur', () => {
     expect(wrapper.emitted('blur')).toHaveLength(1)
   })
 
-  // 元数据编辑弹窗需要与后端 128 字符上限对齐；默认仍是上传/注册表单的 50
   it('honors a custom maxLength for the free-text input', () => {
     const wrapper = mount(SelectWithOther, {
       props: { modelValue: 'Custom value', options: ['a', 'b'], maxLength: 128 },
@@ -34,9 +32,7 @@ describe('SelectWithOther blur', () => {
 
 describe('SelectWithOther custom text', () => {
   /** 父级用 v-model 回写，和真实表单一样 */
-  async function mountControlled(
-    extra: { modelValue?: string; customInputMode?: 'normalized' | 'verbatim' } = {},
-  ) {
+  async function mountControlled(extra: { modelValue?: string; allowEmpty?: boolean } = {}) {
     const wrapper = mount(SelectWithOther, {
       props: { modelValue: 'Other', options: ['Liver', 'Other'], ...extra },
       global: { plugins: [i18n], stubs: { SvgIcon: true } },
@@ -73,34 +69,34 @@ describe('SelectWithOther custom text', () => {
     expect(wrapper.props('modelValue')).toBe('Lymph')
   })
 
-  it('replaces full-width punctuation in place and keeps the caret', async () => {
+  it('emits converted text right away and shows it once the input loses focus', async () => {
     const wrapper = await mountControlled()
-    const el = inputOf(wrapper)
+    const input = wrapper.get('input')
 
-    el.value = 'a\u200Bb（c'
-    el.setSelectionRange(4, 4)
-    el.dispatchEvent(new Event('input'))
-    await nextTick()
-
-    expect(el.value).toBe('ab(c')
-    expect(el.selectionStart).toBe(3)
-    expect(wrapper.props('modelValue')).toBe('ab(c')
+    await input.setValue('a（b')
+    expect(inputOf(wrapper).value).toBe('a（b')
+    expect(wrapper.props('modelValue')).toBe('a(b')
+    await input.trigger('blur')
+    expect(inputOf(wrapper).value).toBe('a(b')
   })
 
-  it('waits for the IME to finish before converting and emitting', async () => {
+  it('waits for IME composition to finish before emitting', async () => {
     const wrapper = await mountControlled()
-    const el = inputOf(wrapper)
-
-    el.value = 'Lymph （'
-    el.dispatchEvent(new InputEvent('input', { isComposing: true }))
-    await nextTick()
-    expect(el.value).toBe('Lymph （')
+    const input = wrapper.get('input')
+    await input.trigger('compositionstart')
+    inputOf(wrapper).value = 'Ａ（'
+    await input.trigger('input')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    await input.trigger('compositionend')
+    expect(wrapper.emitted('update:modelValue')).toEqual([['A(']])
+  })
 
-    el.dispatchEvent(new CompositionEvent('compositionend'))
-    await nextTick()
-    expect(el.value).toBe('Lymph (')
-    expect(wrapper.props('modelValue')).toBe('Lymph (')
+  it('allows an optional Other to stay empty without storing the placeholder', async () => {
+    const wrapper = await mountControlled({ modelValue: 'Liver', allowEmpty: true })
+    await wrapper.get('select').setValue('Other')
+    await wrapper.get('input').trigger('blur')
+    expect(wrapper.props('modelValue')).toBe('')
+    expect(wrapper.text()).not.toContain('Please specify the value.')
   })
 
   it('clearing the text keeps the input open and empties the value', async () => {
@@ -114,12 +110,12 @@ describe('SelectWithOther custom text', () => {
     expect(wrapper.text()).toContain('Please specify the value.')
   })
 
-  it('in verbatim mode emits the text as typed and defers to the parent error', async () => {
-    const wrapper = await mountControlled({ modelValue: 'Custom', customInputMode: 'verbatim' })
+  it('defers to the parent error when editing an optional field', async () => {
+    const wrapper = await mountControlled({ modelValue: 'Custom', allowEmpty: true })
     const input = wrapper.get('input')
 
     await input.setValue('  小鼠  ')
-    expect(wrapper.props('modelValue')).toBe('  小鼠  ')
+    expect(wrapper.props('modelValue')).toBe('小鼠')
     expect(wrapper.text()).toContain('Not supported: 小, 鼠')
 
     await wrapper.setProps({ error: 'Parent error' })

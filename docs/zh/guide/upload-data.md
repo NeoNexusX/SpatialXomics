@@ -46,16 +46,19 @@
 
 ##### 1.3.1 质谱成像分析参数
 
+选择仪器型号会预填质量分析器和电离源。例如，选择 `timsTOF fleX` 会填入 `Q-TOF` 和 `MALDI`。同一型号可搭配不同电离源，请按实际配置修改。导入 imzML 时会优先读取文件中明确标注的采集参数。型号未知时可留空。
+
 | 字段                         | 类型       | 说明                     | 可选值/规则                                                  |
 | ---------------------------- | ---------- | ------------------------ | ------------------------------------------------------------ |
 | **Polarity**                 | 必填       | 离子极性                 | `Positive` / `Negative`                                      |
 | **Ionisation Source**        | 必填       | 离子源                   | **MALDI**类、**DESI**类以及其余类别，不同类别后续所需填写的字段不同，详细见动态条件字段 |
-| **Analyzer**                 | 必填       | 质量分析器               | `Orbitrap Exploris 480/240/120`, `Q Exactive HF`, `timsTOF fleX`, `timsTOF fleX MALDI-2`, `neofleX`, `scimaX`, `Xevo MRT`, `SYNAPT XS`, `Orbitrap`等 |
+| **Instrument Model** | 选填 | 仪器型号，按厂商分组 | `timsTOF fleX`、`Orbitrap Exploris 480`、`iMScope QT`、`SYNAPT XS` 等 |
+| **Analyzer** | 必填 | 质量分析器类型 | `Orbitrap`、`FTICR`、`TOF`、`TOF/TOF`、`Q-TOF`、`Q-MRT`、`IT-TOF`、`Ion Trap`、`Quadrupole`、`FTMS`、`Other` |
 | **Pixel Size X (μm)**        | 必填       | 像素横向尺寸             | 整数，**1–200** μm                                           |
 | **Pixel Size Y (μm)**        | 必填       | 像素纵向尺寸             | 整数，**1–200** μm                                           |
 | **Spectrum Mode**            | 必填       | 谱图模式                 | `profile`（连续谱） / `centroid`（质心谱）                   |
 | **Storage Mode**             | 必填       | imzML 存储模式           | `continuous` / `processed`                                   |
-| **Solvent**                  | 根据离子源 | 溶剂组成                 | 预填 `100% Water`；每条为「用量 + 单位 + 组分」，单位可选 `%`（组成比例，≤100）、`mM`、`μM`、`nM`、`M`、`mg/mL`、`μg/mL`（质量浓度须带体积），列表里没有时选 `Other` 自填；组分可选 `Water`, `ACN`, `Acetic acid`, `Ammonium fluoride` 等 |
+| **Solvent**                  | 根据离子源 | 溶剂组成                 | MALDI 类显示为 `Matrix Solvent`，填配制基质溶液所用的溶剂，升华法等不用溶剂时留空。每条为「用量 + 单位 + 组分」，单位可选 `%`（组成比例，≤100）、`mM`、`μM`、`nM`、`M`、`mg/mL`、`μg/mL`（质量浓度须带体积），列表里没有时选 `Other` 自填；组分可选 `Water`, `ACN`, `Acetic acid`, `Ammonium fluoride` 等 |
 | **MALDI Matrix**             | 根据离子源 | MALDI 基质               | `CHCA`, `DHB`, `Super-DHB`, `NEDC`, `Sinapinic acid`, `9-AA`, `Norharmane`, `DAN`, `DAN-HCl`, `2,5-DHAP`, `FMP-10` 等 |
 | **MALDI Matrix Application** | 根据离子源 | 基质涂布方式             | `Spraying`, `Airbrush`, `Automated sprayer`, `Vibrational vaporization`, `Sublimation`, `Spotting`等 |
 | **m/z**                      | 选填       | 检测器分辨率对应的质荷比 | 数字                                                         |
@@ -65,9 +68,9 @@
 
 | 离子源家族                                                   | Solvent | MALDI Matrix | MALDI Matrix Application |
 | ------------------------------------------------------------ | ------- | ------------ | ------------------------ |
-| **MALDI** / **MALDI-2** / **AP-MALDI** / **AP-SMALDI**       | ✅ 必填  | ✅ 必填       | ✅ 必填                   |
-| **DESI** / **nano-DESI** / **AFADESI** / **IR-MALDESI**      | ✅ 必填  | ❌ 选填       | ❌ 选填                   |
-| **SIMS** / **LDI** / **SALDI** / **LAESI** / **Other** / 未选择 | ❌ 选填  | ❌ 选填       | ❌ 选填                   |
+| **MALDI** / **MALDI-2** / **AP-MALDI** / **AP-SMALDI**       | ❌ 选填  | ✅ 必填       | ✅ 必填                   |
+| **ESI** / **DESI** / **nano-DESI** / **AFADESI** / **IR-MALDESI** / **LAESI** | ✅ 必填  | ❌ 选填       | ❌ 选填                   |
+| **SIMS** / **LDI** / **SALDI** / **Other** / 未选择          | ❌ 选填  | ❌ 选填       | ❌ 选填                   |
 
 
 

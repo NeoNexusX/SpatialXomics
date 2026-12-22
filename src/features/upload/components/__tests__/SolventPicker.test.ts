@@ -122,6 +122,7 @@ describe('SolventPicker', () => {
 
     await wrapper.find('input[type="text"]').setValue('50')
     await solvent.setValue('Other')
+    expect(addButton().attributes('disabled')).toBeDefined() // 没填名称时不能加出 "50% Other"
     await wrapper.findAll('input')[1]!.setValue('甲醇')
     expect(wrapper.text()).toContain('Not supported: 甲, 醇')
     expect(addButton().attributes('disabled')).toBeDefined()
@@ -152,6 +153,15 @@ describe('SolventPicker', () => {
 
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     expect(wrapper.text()).toContain('Percentage must be greater than 0 and at most 100')
+  })
+
+  it.each(['50abc', 'Infinity'])('does not accept %s as an amount on Enter', async (value) => {
+    const wrapper = mountPicker()
+    await selectsOf(wrapper).solvent.setValue('Water')
+    const amount = wrapper.get('input[type="text"]')
+    await amount.setValue(value)
+    await amount.trigger('keyup', { key: 'Enter' })
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
   it('rejects non-positive concentrations', async () => {

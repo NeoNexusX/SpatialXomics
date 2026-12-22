@@ -5,6 +5,7 @@ import {
   getDatasetIonSourceStats,
   getOrganismStats,
   getAnalyzerStats,
+  getInstrumentStats,
   getPlatformOverview,
   getVisitsStats,
 } from '../api/statsApi'
@@ -42,6 +43,10 @@ export function useDatasetIonSourceStats() {
   return useCategoryDistribution(getDatasetIonSourceStats, () =>
     t('home.stats.loadFailed.ionSource'),
   )
+}
+
+export function useInstrumentStats() {
+  return useCategoryDistribution(getInstrumentStats, () => t('home.stats.loadFailed.instrumentModel'))
 }
 
 // 分析器类型分布

@@ -64,6 +64,7 @@
       "detectorResolvingPower": "检测器分辨率",
       "sampleMetadata": "样本信息",
       "sampleGrowthConditions": "样本培养条件",
+      "matrixSolvent": "基质溶剂",
       "maldiMatrixApplication": "MALDI 基质涂布方式",
       "pixelSizeError": "像素尺寸须为 1 到 200 之间的整数",
       "modeChangeTitle": "修改{field}？",
@@ -86,7 +87,7 @@
       "required": "请填写{field}。",
       "specifyCustom": "请为{field}填写具体内容。",
       "pixelRange": "{field}须为 1 到 200 之间的整数。",
-      "englishOnly": "{field}只能填英文，不支持：{chars}"
+      "fieldError": "{field}：{error}"
     },
     "toast": {
       "parseFailed": "imzML 元信息解析失败",
@@ -104,7 +105,6 @@
       "noSession": "没有可继续的上传会话",
       "mismatchedSource": "所选文件与待续传的上传不一致。请选择同一对 .imzML 与 .ibd 文件，或放弃这次待续传的上传。",
       "notReproducible": "无法逐字节还原压缩包（可能是浏览器或其压缩实现发生了变化），已放弃之前的部分上传。请重新上传。",
-      "invalidImzml": "该文件不是有效的 imzML",
       "partFailed": "分片 {part} 在重试 {attempts} 次后仍失败：{detail}"
     }
   }

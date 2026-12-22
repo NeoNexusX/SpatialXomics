@@ -11,6 +11,7 @@ const NO_METADATA = {
   tissueModification: null,
   polarity: null,
   ionSource: null,
+  instrumentModel: null,
   analyzer: null,
 }
 
@@ -61,6 +62,20 @@ const detailRaw = {
 }
 
 describe('mapCollectionDetail', () => {
+  it('splits legacy models in both the collection and its members', () => {
+    const detail = mapCollectionDetail({
+      ...flatRaw,
+      analyzer: ['Q Exactive HF', 'Orbitrap', 'custom'],
+      members: [{ public_id: 'qW3rT5yU7iO9pA1s', analyzer: 'Q Exactive HF' }],
+    })
+    expect(detail.metadata.instrument_model).toEqual(['Q Exactive HF'])
+    expect(detail.metadata.analyzer).toEqual(['Orbitrap', 'custom'])
+    expect(deriveCollectionMetadata(detail.members)).toMatchObject({
+      instrument_model: ['Q Exactive HF'], analyzer: ['Orbitrap'], ionisation_source: [],
+    })
+  })
+
+
   it('maps top-level snake_case into camelCase', () => {
     const d = mapCollectionDetail(detailRaw)
 

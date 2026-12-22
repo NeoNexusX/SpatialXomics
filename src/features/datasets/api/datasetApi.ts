@@ -71,6 +71,7 @@ export interface FileMetadataPatch {
   solvent?: string // "N% Name, ..." 复合串，与上传表单同构
   polarity?: string // e.g. Positive / Negative
   ionisation_source?: string // e.g. MALDI / ESI / DESI
+  instrument_model?: string
   analyzer?: string // e.g. TOF / Orbitrap / FTICR
   pixel_size_horizontal?: number // μm，>= 0
   pixel_size_vertical?: number // μm，>= 0

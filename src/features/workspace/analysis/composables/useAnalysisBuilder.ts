@@ -89,6 +89,10 @@ export function useAnalysisBuilder(
         value: vocabLabel(analysisForm.polarity === 'positive' ? 'Positive' : 'Negative'),
       })
     }
+    const dataset = selectedDataset.value
+    if (dataset?.instrumentModel) {
+      list.push({ key: 'model', label: t('common.meta.instrumentModel'), value: dataset.instrumentModel })
+    }
     if (analysisForm.ionSource) {
       list.push({ key: 'source', label: t('common.meta.ionisationSource'), value: analysisForm.ionSource })
     }
@@ -102,7 +106,6 @@ export function useAnalysisBuilder(
     else if (px) list.push({ key: 'pixel', label: t('common.meta.pixelSize'), value: `${px} μm` })
     else if (py) list.push({ key: 'pixel', label: t('common.meta.pixelSize'), value: `${py} μm` })
 
-    const dataset = selectedDataset.value
     if (dataset?.organism)
       list.push({
         key: 'organism',
@@ -260,23 +263,13 @@ export function useAnalysisBuilder(
       autoFilled.polarity = true
     }
 
-    const source = (dataset.ionSource || '').toString().toLowerCase()
-    if (source) {
-      if (source.includes('maldi')) analysisForm.ionSource = 'MALDI'
-      else if (source.includes('desi')) analysisForm.ionSource = 'DESI'
-      else if (source.includes('sims')) analysisForm.ionSource = 'SIMS'
-      else analysisForm.ionSource = dataset.ionSource
+    if (dataset.ionSource) {
+      analysisForm.ionSource = dataset.ionSource
       autoFilled.ionSource = true
     }
 
-    const analyzer = (dataset.analyzer || '').toString().toLowerCase()
-    if (analyzer) {
-      if (analyzer.includes('orbit')) analysisForm.analyzer = 'Orbitrap'
-      else if (analyzer.includes('ft'))
-        analysisForm.analyzer = 'FTICR'
-      else if (analyzer.includes('q') && analyzer.includes('tof')) analysisForm.analyzer = 'Q-TOF'
-      else if (analyzer.includes('tof')) analysisForm.analyzer = 'TOF'
-      else analysisForm.analyzer = dataset.analyzer
+    if (dataset.analyzer) {
+      analysisForm.analyzer = dataset.analyzer
       autoFilled.analyzer = true
     }
 

@@ -148,6 +148,7 @@
     },
     "metadata": {
       "title": "Edit Metadata",
+      "adminNotice": "As an administrator, you are editing a dataset uploaded by {user}.",
       "notOwner": "You do not own this dataset, so you cannot modify it.",
       "tooLong": "Must be at most {max} characters.",
       "invalidNumber": "Must be a number greater than or equal to 0.",

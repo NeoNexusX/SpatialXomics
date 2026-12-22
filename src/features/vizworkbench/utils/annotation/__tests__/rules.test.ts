@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { sourceFamilyOf } from '@/features/datasets/utils/ionSourceRules'
 import { SOLVENTS } from '@/features/datasets/constants/datasetMetadata'
 import {
   additivesOf,
@@ -6,7 +7,6 @@ import {
   buildAcquisitionContext,
   matrixKeyOf,
   normalizePolarity,
-  sourceFamilyOf,
 } from '../acquisitionContext'
 import { resolveAdducts } from '../adductRules'
 import { resolveTolerance } from '../tolerance'

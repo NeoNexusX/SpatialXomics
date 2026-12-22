@@ -20,6 +20,7 @@ export const POLARITIES = ['Positive', 'Negative'] as const
 export const ION_SOURCES = [
   'MALDI',
   'DESI',
+  'ESI',
   'SIMS',
   'AP-MALDI',
   'AP-SMALDI',
@@ -33,30 +34,18 @@ export const ION_SOURCES = [
   'Other',
 ] as const
 
-/** 质量分析器型号；型号名取自 PSI-MS 受控词表，SYNAPT XS、Xevo MRT 按厂商官方写法 */
+/** 仅存分析器类型。保留 FTICR、FTMS 的历史拼写。 */
 export const ANALYZERS = [
-  'Orbitrap Exploris 480',
-  'Orbitrap Exploris 240',
-  'Orbitrap Exploris 120',
-  'Q Exactive HF',
-  'Q Exactive',
-  'LTQ Orbitrap XL',
-  'timsTOF fleX',
-  'timsTOF fleX MALDI-2',
-  'neofleX',
-  'scimaX',
-  'timsMRMS',
-  'Xevo MRT',
-  'Xevo MRT P10',
-  'SELECT SERIES MRT',
-  'Cyclic IMS P20',
-  'SYNAPT XS',
-  'SYNAPT G2-Si',
   'Orbitrap',
   'FTICR',
   'TOF',
-  'FTMS',
+  'TOF/TOF',
   'Q-TOF',
+  'Q-MRT',
+  'IT-TOF',
+  'Ion Trap',
+  'Quadrupole',
+  'FTMS',
   'Other',
 ] as const
 
@@ -272,6 +261,7 @@ export function createDefaultDatasetFilters() {
     solvent: '',
     polarity: '',
     ionisation_source: '',
+    instrument_model: '',
     analyzer: '',
     first_uploaded_by: '',
   }

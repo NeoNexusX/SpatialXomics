@@ -48,6 +48,7 @@ src/
 │   ├── databases/               # Reference database browser (HMDB 4.0 / SI_DB)
 │   ├── datasets/                # Lists, details, sharing, and downloads
 │   ├── home/                    # Home scenes, stats, and commit heatmap
+│   ├── license/                 # Data license (Markdown content)
 │   ├── news/                    # Announcements and version updates (Markdown content)
 │   ├── upload/                  # imzML parsing, compression, duplicate checks, resume
 │   ├── users/                   # Administrator user management
@@ -191,6 +192,7 @@ Skills are prompt-level workflows, not separate processes; the model reads a ski
 - **`public/config.json`**: loaded before Vue mounts. It controls the app name and version, navigation mode, pagination, verification, carousel, Zarr read tuning, and OSS preview hosts; a missing or invalid file produces a startup error page.
 - **`public/content.json`**: home page content (hero copy, feature showcase, timeline, team, contact details, commit heatmap), fetched only when the home route is entered; if it cannot be loaded the home page omits those sections.
 - **News content**: `src/features/news/content/<locale>/*.md`; file names start with the date and version updates end with `-v<version>`. These are compiled at build time, so new or edited items require a rebuild.
+- **Data license**: `src/features/license/content/<locale>.md`, shown at `/license`. Clauses are written as `## <number>. <title>` and must match across languages. Also compiled at build time.
 - Both `public/*.json` files can be edited on a deployed server and take effect on reload. Form dropdown vocabularies and ion-source requirement rules are compiled into the bundle (`src/features/datasets/constants/datasetMetadata.ts`, `src/features/upload/utils/ionSourceRules.ts`) and require a rebuild.
 - Production-only differences live solely in `env/config.prod.overrides.json`; run `node scripts/apply-prod-config.mjs` before a production build to deep-merge it into `public/config.json` (objects merge recursively, arrays and scalars replace). Restore `public/config.json` if you run it locally.
 

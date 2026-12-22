@@ -39,7 +39,7 @@
 ### 数据集信息与容差
 
 - **数据集**：极性、离子源、基质、分析器和溶剂，取自数据集元数据。缺少极性时需要在这里手动选择。
-- **容差**：不填时按分析器给默认值（Orbitrap 5 ppm、FTICR 3 ppm、timsTOF/Q-TOF 10 ppm、TOF 20 ppm，分析器未知时 10 ppm）；也可以自己填写，支持 ppm 和 Da。
+- **容差**可手动输入，支持 ppm 和 Da。留空时，Orbitrap 默认 5 ppm，FTICR 默认 3 ppm，Q-TOF 和 Q-MRT 默认 10 ppm，TOF、TOF/TOF 和 IT-TOF 默认 20 ppm。分析器未知时使用 10 ppm。
 
 ### 评分权重
 

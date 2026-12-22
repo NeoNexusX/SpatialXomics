@@ -82,7 +82,7 @@ describe('datasetApi file paths (public_id)', () => {
   })
 
   it('patches numeric and text metadata and returns the updated file body', async () => {
-    const patch = { mz: 300.5, pixel_size_horizontal: 0, organism: '', analyzer: 'timsTOF fleX' }
+    const patch = { mz: 300.5, pixel_size_horizontal: 0, organism: '', instrument_model: 'timsTOF fleX', analyzer: 'Q-TOF' }
     const updated = { public_id: PID, filename: 'brain.imzML', ...patch }
     authPatch.mockResolvedValue({ data: updated })
 

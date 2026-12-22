@@ -1,3 +1,4 @@
+import { INSTRUMENT_MODELS, manufacturerOf } from './instruments'
 import {
   ANALYZERS,
   CONDITIONS,
@@ -45,16 +46,35 @@ export const getMetadataTextFields = (): {
   },
 ]
 
+/** 上传、编辑、集合汇总和多选筛选共用同一份字段定义。 */
+export const INSTRUMENT_FIELDS = [
+  {
+    key: 'instrument_model',
+    label: () => t('common.meta.instrumentModel'),
+    options: INSTRUMENT_MODELS,
+    required: false,
+    groupOf: manufacturerOf,
+  },
+  { key: 'analyzer', label: () => t('common.meta.analyzer'), options: ANALYZERS, required: true },
+  {
+    key: 'ionisation_source',
+    label: () => t('common.meta.ionisationSource'),
+    options: ION_SOURCES,
+    required: true,
+  },
+] as const
+
+export const getInstrumentFields = () =>
+  INSTRUMENT_FIELDS.map((field) => ({ ...field, label: field.label() }))
+
+export const getInstrumentFilters = () =>
+  getInstrumentFields().map((field) => ({ ...field, type: 'multi' as const }))
+
 export const getMetadataInstrumentFields = () =>
   [
-    { key: 'polarity', label: t('common.meta.polarity'), suggestions: [...POLARITIES, 'Other'] },
-    {
-      key: 'ionisation_source',
-      label: t('common.meta.ionisationSource'),
-      suggestions: ION_SOURCES,
-    },
-    { key: 'analyzer', label: t('common.meta.analyzer'), suggestions: ANALYZERS },
-  ] satisfies { key: FileMetadataTextKey; label: string; suggestions: readonly string[] }[]
+    { key: 'polarity', label: t('common.meta.polarity'), options: [...POLARITIES, 'Other'] },
+    ...getInstrumentFields(),
+  ] as const
 
 export const getMetadataNumberFields = () =>
   [

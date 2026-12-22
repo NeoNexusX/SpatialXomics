@@ -1,33 +1,36 @@
 <script setup lang="ts">
-import type { PropType } from 'vue'
+import { defineAsyncComponent, shallowRef } from 'vue'
+import type { PageMeta } from '@/shared/api/response'
 import DatasetCard from '@/features/datasets/components/DatasetCard.vue'
 import PaginationFooter from '@/shared/components/PaginationFooter.vue'
 import type { File } from '@/features/datasets/types/dataset'
 
-defineProps({
-  datasets: { type: Array as PropType<File[]>, required: true },
-  loading: { type: Boolean, required: true },
-  error: { type: String, required: true },
-  meta: { type: Object as PropType<Record<string, any>>, required: true },
-  size: { type: Number, required: true },
-  pagination: { type: Array as PropType<(number | string)[]>, required: true },
-  isMyDataset: { type: Boolean, required: false, default: false },
-  deletingId: { type: String as PropType<string | null>, required: false, default: null },
-  packingIds: { type: Object as PropType<Set<string>>, required: false, default: () => new Set() },
-})
+const FileMetadataDialog = defineAsyncComponent(() => import('./FileMetadataDialog.vue'))
 
-const emit = defineEmits<{
+defineProps<{
+  datasets: File[]
+  loading: boolean
+  error: string
+  meta: PageMeta
+  size: number
+  pagination: (number | string)[]
+  isMyDataset: boolean
+  canEdit: boolean
+  deletingId?: string | null
+  packingIds?: Set<string>
+}>()
+
+defineEmits<{
   (e: 'view-overview', publicId: string): void
   (e: 'download', publicId: string): void
   (e: 'delete', publicId: string): void
   (e: 'explore', publicId: string): void
-  (e: 'edit', publicId: string): void
+  (e: 'metadata-saved', file: File): void
   (e: 'change-size', size: number): void
   (e: 'go-to-page', page: number): void
 }>()
 
-const onChangeSize = (v: number) => emit('change-size', v)
-const onGoToPage = (p: number) => emit('go-to-page', p)
+const editingDataset = shallowRef<File | null>(null)
 </script>
 
 <template>
@@ -65,15 +68,25 @@ const onGoToPage = (p: number) => emit('go-to-page', p)
         <DatasetCard
           :dataset="dataset"
           :is-my-dataset="isMyDataset"
-          :packing="packingIds.has(dataset.publicId)"
+          :can-edit="canEdit"
+          :packing="packingIds?.has(dataset.publicId)"
           @view-overview="$emit('view-overview', $event)"
           @download="$emit('download', $event)"
           @delete="$emit('delete', $event)"
           @explore="$emit('explore', $event)"
-          @edit="$emit('edit', $event)"
+          @edit="editingDataset = dataset"
         />
       </div>
     </div>
+
+    <FileMetadataDialog
+      v-if="canEdit && editingDataset"
+      open
+      :dataset="editingDataset"
+      :as-admin="!isMyDataset"
+      @close="editingDataset = null"
+      @saved="$emit('metadata-saved', $event)"
+    />
 
     <!-- Pagination -->
     <PaginationFooter
@@ -83,12 +96,8 @@ const onGoToPage = (p: number) => emit('go-to-page', p)
       :total-items="meta.total_records"
       :size="size"
       :page-range="pagination"
-      @go-to-page="onGoToPage"
-      @change-size="onChangeSize"
+      @go-to-page="$emit('go-to-page', $event)"
+      @change-size="$emit('change-size', $event)"
     />
   </div>
 </template>
-
-<style scoped>
-/* Styles handled by Tailwind/daisyUI */
-</style>

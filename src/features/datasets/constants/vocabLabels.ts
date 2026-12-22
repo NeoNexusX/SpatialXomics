@@ -1,5 +1,4 @@
 import { t, te } from '@/i18n'
-import * as DATASET_VOCABS from './datasetMetadata'
 
 /**
  * 数据集词表（datasetMetadata.ts）的显示文字。
@@ -123,27 +122,13 @@ export function vocabLabel(value: string | null | undefined): string {
   // datasets 语言包随路由懒加载；在没加载它的页面里调用时原样显示，而不是显示裸 key。
   // 探针必须是 datasets 自己的 key——common 启动即加载，拿它判断会恒为真。
   if (!te('datasets.vocab.positive', 'en')) return value
-  return VOCAB_LABELS[value]?.() ?? value
+  if (!Object.prototype.hasOwnProperty.call(VOCAB_LABELS, value)) return value
+  return VOCAB_LABELS[value]!()
 }
 
-/** 所有词表取值的集合（含原样显示英文、不在上表里的那些） */
-const ALL_VOCAB_VALUES = new Set<string>(
-  Object.values(DATASET_VOCABS).flatMap((v) => (Array.isArray(v) ? (v as readonly string[]) : [])),
-)
-
-/** 是否为词表内的取值。词表值是规范写法（大小写、化学式），展示时不应再做大小写变换 */
-function isVocabValue(value: string): boolean {
-  return ALL_VOCAB_VALUES.has(value)
-}
-
-/**
- * 元数据展示归一：空值 → 「—」；词表值原样/按译文显示；自填值沿用首字母大写。
- * 词表值是规范写法（如 CHCA (α-Cyano-4-hydroxycinnamic acid)），不能再做大小写变换。
- */
-export function formatVocabOrText(val?: string): string {
-  if (!val) return '—'
-  if (isVocabValue(val)) return vocabLabel(val)
-  return val.charAt(0).toUpperCase() + val.slice(1).toLowerCase()
+/** 元数据展示：空值显示「—」，其余同 vocabLabel */
+export function formatVocabOrText(value?: string): string {
+  return vocabLabel(value) || '—'
 }
 
 /** 供 IconSelect 使用的 { 显示文字: 原值 } 映射 */

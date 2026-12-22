@@ -9,6 +9,7 @@
  * （useAnnotation）通过 registerContextProviders / unregisterContextProviders 注入。
  */
 
+import { readInstrument } from '@/features/datasets/constants/instruments'
 import type { PixelSpectrum } from '@/services/zarr/types/zarr'
 import {
   getSharedZarrContext,
@@ -188,7 +189,7 @@ export function buildDatasetOverview(): DatasetOverview | undefined {
     pixelCount: attrs?.spectrum_count_num,
     pixelSizeHorizontal: attrs?.pixel_size_horizontal,
     pixelSizeVertical: attrs?.pixel_size_vertical,
-    analyzer: attrs?.analyzer,
+    ...readInstrument(attrs?.instrument_model, attrs?.analyzer),
     ionisationSource: attrs?.ionisation_source,
     polarity: normalizePolarityValue(rawPolarity) ?? rawPolarity,
   }

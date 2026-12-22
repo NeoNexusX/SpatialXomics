@@ -10,7 +10,7 @@ Back to [Data Visualization](./data-visualization).
 
 ## Info
 
-Shows dataset metadata: Polarity, Analyzer, Ionisation Source, Pixel Size, Resolving Power, Matrix, Matrix Application, Solvent, Spectrum Mode, Storage Mode.
+Shows dataset metadata: Polarity, Instrument Model, Analyzer, Ionisation Source, Pixel Size, Resolving Power, Matrix, Matrix Application, Solvent, Spectrum Mode, Storage Mode.
 
 Below it, **Biological & Sample Info** shows the sample details entered at upload: organism, organism part, condition, growth conditions, stabilization, and tissue modification.
 

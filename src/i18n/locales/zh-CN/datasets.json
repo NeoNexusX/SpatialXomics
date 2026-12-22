@@ -148,6 +148,7 @@
     },
     "metadata": {
       "title": "编辑元信息",
+      "adminNotice": "你正以管理员身份修改 {user} 上传的数据集。",
       "notOwner": "你不是该数据集的所有者，无法修改。",
       "tooLong": "最多 {max} 个字符。",
       "invalidNumber": "必须是大于等于 0 的数字。",

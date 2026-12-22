@@ -72,28 +72,35 @@
         class="z-[1000] overflow-y-auto py-1 bg-base-100 border border-base-300 rounded-box shadow-lg"
         @mousedown.prevent
       >
-        <li
-          v-for="(option, i) in filtered"
-          :id="optionId(i)"
-          :key="option"
-          role="option"
-          :aria-selected="isSelected(option)"
-          class="flex items-center gap-2 px-3 py-1.5 cursor-pointer kawaru-text-87 text-base-content"
-          :class="
-            i === activeIndex
-              ? 'bg-base-200 dark:bg-slate-700'
-              : 'hover:bg-base-200/60 dark:hover:bg-slate-700/60'
-          "
-          @mousemove="activeIndex = i"
-          @click="toggle(option)"
-        >
-          <SvgIcon
-            type="check"
-            class="w-[1em] h-[1em] shrink-0 text-primary"
-            :class="isSelected(option) ? '' : 'invisible'"
-          />
-          <span class="truncate">{{ display(option) }}</span>
-        </li>
+        <template v-for="(option, i) in filtered" :key="option">
+          <li
+            v-if="groupOf && (!i || groupOf(option) !== groupOf(filtered[i - 1]!))"
+            role="presentation"
+            class="px-3 pt-2 pb-1 font-semibold text-base-content/70 kawaru-text-81"
+          >
+            {{ groupOf(option) }}
+          </li>
+          <li
+            :id="optionId(i)"
+            role="option"
+            :aria-selected="isSelected(option)"
+            class="flex items-center gap-2 px-3 py-1.5 cursor-pointer kawaru-text-87 text-base-content"
+            :class="
+              i === activeIndex
+                ? 'bg-base-200 dark:bg-slate-700'
+                : 'hover:bg-base-200/60 dark:hover:bg-slate-700/60'
+            "
+            @mousemove="activeIndex = i"
+            @click="toggle(option)"
+          >
+            <SvgIcon
+              type="check"
+              class="w-[1em] h-[1em] shrink-0 text-primary"
+              :class="isSelected(option) ? '' : 'invisible'"
+            />
+            <span class="truncate">{{ display(option) }}</span>
+          </li>
+        </template>
       </ul>
     </Teleport>
   </div>
@@ -111,6 +118,7 @@ const props = withDefaults(
     /** 词表（调用方提供）：有则展开下拉建议，自由输入始终可用 */
     options?: readonly string[]
     /** 选项/chip 的显示文字（如词表译文）；只影响显示，收发的始终是原值 */
+    groupOf?: (value: string) => string | undefined
     labelOf?: (value: string) => string
     /**
      * 自由输入值的格式校验（如 DOI）。只校验手输的值，词表选项不受约束；
@@ -158,7 +166,12 @@ const defaultPlaceholder = computed(() =>
 const filtered = computed(() => {
   const q = lower(input.value.trim())
   if (!q) return vocabulary.value
-  return vocabulary.value.filter((o) => lower(o).includes(q) || lower(display(o)).includes(q))
+  return vocabulary.value.filter(
+    (o) =>
+      lower(o).includes(q) ||
+      lower(display(o)).includes(q) ||
+      lower(props.groupOf?.(o) ?? '').includes(q),
+  )
 })
 
 const menuOpen = computed(() => open.value && filtered.value.length > 0)
@@ -183,18 +196,13 @@ function onInput() {
 /** 手输值的校验提示，合规返回 ''；词表选项不受约束 */
 function freeTextError(value: string): string {
   if (vocabulary.value.includes(value)) return ''
-  if (props.englishOnly) {
-    const message = englishOnlyError(value)
-    if (message) return message
-  }
+  const message = props.englishOnly ? englishOnlyError(value) : ''
   const pattern = props.pattern
-  if (pattern) {
-    pattern.lastIndex = 0 // 带 g/y 标志的正则 test 有状态
-    if (!pattern.test(value)) {
-      return props.patternMessage ?? t('common.input.patternMismatch', { value })
-    }
-  }
-  return ''
+  if (message || !pattern) return message
+  pattern.lastIndex = 0 // 带 g/y 标志的正则 test 有状态
+  return pattern.test(value)
+    ? ''
+    : (props.patternMessage ?? t('common.input.patternMismatch', { value }))
 }
 
 /** 确认追加手输内容：trim、按逗号拆（支持一次粘贴 "a, b"）、对齐词表、校验、去重；无新增时不 emit */
@@ -207,20 +215,17 @@ function commit() {
     .filter(Boolean)
   if (!parts.length) return
 
-  for (const p of parts) {
-    const message = freeTextError(p)
-    if (message) {
-      error.value = message
-      return
-    }
-  }
-
   const next = [...model.value]
-  for (const p of parts) {
-    if (!next.some((v) => lower(v) === lower(p))) next.push(p)
+  const seen = new Set(next.map(lower))
+  for (const part of parts) {
+    error.value = freeTextError(part)
+    if (error.value) return
+    const key = lower(part)
+    if (seen.has(key)) continue
+    seen.add(key)
+    next.push(part)
   }
   input.value = ''
-  error.value = ''
   if (next.length !== model.value.length) model.value = next
 }
 

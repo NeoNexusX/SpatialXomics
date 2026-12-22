@@ -1,7 +1,8 @@
 <template>
   <IconSelect
-    :model-value="isOther ? 'Other' : modelValue"
+    :model-value="draft !== null ? 'Other' : modelValue"
     :options="selectOptions"
+    :group-of="groupOf"
     :placeholder="placeholder"
     :placeholder-selectable="placeholderSelectable"
     :icon-type="iconType"
@@ -15,21 +16,21 @@
     @focus="$emit('focus')"
     @blur="$emit('blur')"
   >
-    <div v-if="isOther" class="mt-1">
+    <div v-if="draft !== null" class="mt-1">
       <input
-        :value="otherText"
-        @input="onOtherInput"
-        @compositionend="onOtherInput"
+        v-model="otherText"
         @blur="onOtherBlur"
         class="input input-bordered input-md w-full kawaru-text-87"
         :class="{ 'input-error': error || otherError }"
         :placeholder="otherPlaceholder"
-        :maxlength="customInputMode === 'verbatim' ? undefined : maxLength"
+        :maxlength="maxLength ?? undefined"
         :aria-label="label || undefined"
         :aria-invalid="!!(error || otherError)"
       />
       <!-- 父级传了 error 时以父级为准，同一个问题不提示两遍 -->
-      <span v-if="otherError && !error" class="kawaru-text-87 text-error mt-1 block">{{ otherError }}</span>
+      <span v-if="otherError && !error" class="kawaru-text-87 text-error mt-1 block">{{
+        otherError
+      }}</span>
     </div>
   </IconSelect>
 </template>
@@ -38,35 +39,34 @@
 import { computed, ref, watch } from 'vue'
 import { t } from '@/i18n'
 import IconSelect from '@/shared/components/IconSelect.vue'
-import {
-  englishOnlyError,
-  normalizeOtherInput,
-  toAsciiEquivalents,
-  validateOtherInput,
-} from '@/shared/utils/normalizeOtherInput'
+import { englishOnlyError, normalizeOtherInput } from '@/shared/utils/normalizeOtherInput'
 
-const props = defineProps<{
-  modelValue: string
-  options: readonly string[]
-  /**
-   * 选项的显示文字（如词表译文）。只影响显示：v-model 收发的始终是 options 里的原值，
-   * 提交给后端的仍是英文。缺省时原样显示选项值。
-   */
-  labelOf?: (value: string) => string
-  placeholder?: string
-  placeholderSelectable?: boolean
-  otherPlaceholder?: string
-  iconType?: string
-  label?: string
-  hideLabel?: boolean
-  error?: string
-  validator?: boolean
-  required?: boolean
-  /** 自由输入的最大长度；默认沿用注册/上传表单的 50，编辑弹窗传 128 以对齐后端 */
-  maxLength?: number
-  /** verbatim：元信息编辑保留空格原样、清空时发 ''，长度交由父表单校验。两种模式都只收英文。 */
-  customInputMode?: 'normalized' | 'verbatim'
-}>()
+const props = withDefaults(
+  defineProps<{
+    modelValue: string
+    options: readonly string[]
+    /**
+     * 选项的显示文字（如词表译文）。只影响显示：v-model 收发的始终是 options 里的原值，
+     * 提交给后端的仍是英文。缺省时原样显示选项值。
+     */
+    groupOf?: (value: string) => string | undefined
+    labelOf?: (value: string) => string
+    placeholder?: string
+    placeholderSelectable?: boolean
+    otherPlaceholder?: string
+    iconType?: string
+    label?: string
+    hideLabel?: boolean
+    error?: string
+    validator?: boolean
+    required?: boolean
+    /** null 表示交给父表单校验长度，避免浏览器截断输入。 */
+    maxLength?: number | null
+    /** 允许自填框留空，选择 Other 时直接向父表单发送空串。 */
+    allowEmpty?: boolean
+  }>(),
+  { maxLength: 50 },
+)
 
 const emit = defineEmits<{
   (e: 'update:modelValue', v: string): void
@@ -81,84 +81,43 @@ const selectOptions = computed(() =>
     : props.options,
 )
 
-const maxLength = computed(() => props.maxLength ?? 50)
-
-const isOther = ref(false)
-/** 与输入框内容保持一致；提交值由它派生，重绘时才不会吞掉用户刚敲的空格 */
-const otherText = ref('')
+// null 表示选了词表项，空串表示已打开自填框但尚未输入。
+const draft = ref<string | null>(null)
 const otherError = ref('')
-
-function valueOf(text: string): string {
-  return props.customInputMode === 'verbatim' ? text : normalizeOtherInput(text)
-}
 
 watch(
   () => props.modelValue,
-  (val) => {
-    // 跳过本控件刚发出的值（含清空时的 ''），输入框保持原样
-    if (isOther.value && val === valueOf(otherText.value)) return
-    if (val === 'Other') {
-      isOther.value = true
-      otherText.value = ''
-      otherError.value = ''
-    } else if (val === '' || props.options.includes(val)) {
-      isOther.value = false
-      otherText.value = ''
-      otherError.value = ''
-    } else {
-      // User-typed value (not "Other" but also not in options)
-      isOther.value = true
-      otherText.value = val
-    }
+  (value) => {
+    // 父组件回写规范化后的值时，保留正在输入的原文和光标。
+    if (draft.value !== null && value === normalizeOtherInput(draft.value)) return
+    otherError.value = ''
+    if (value === 'Other') draft.value = ''
+    else if (!value || props.options.includes(value)) draft.value = null
+    else draft.value = value
   },
   { immediate: true },
 )
 
 function onSelectChange(value: string) {
-  otherText.value = ''
+  draft.value = value === 'Other' ? '' : null
   otherError.value = ''
-  isOther.value = value === 'Other'
-  emit('update:modelValue', props.customInputMode === 'verbatim' && isOther.value ? '' : value)
+  emit('update:modelValue', props.allowEmpty && value === 'Other' ? '' : value)
 }
 
-/** 把能对应的字符就地换成 ASCII，光标留在原处 */
-function replaceInPlace(input: HTMLInputElement): string {
-  const raw = input.value
-  const text = toAsciiEquivalents(raw)
-  if (text !== raw) {
-    const caret = toAsciiEquivalents(raw.slice(0, input.selectionStart ?? raw.length)).length
-    input.value = text
-    input.setSelectionRange(caret, caret)
-  }
-  return text
-}
-
-function onOtherInput(e: Event) {
-  const input = e.target as HTMLInputElement
-  // 输入法组字时改写输入框会打断输入法：只同步原文，选字上屏（compositionend）后再处理
-  if ((e as InputEvent).isComposing) {
-    otherText.value = input.value
-    return
-  }
-  const text = replaceInPlace(input)
-  otherText.value = text
-  otherError.value = englishOnlyError(text)
-  emit('update:modelValue', valueOf(text))
-}
+// v-model 在输入法选字结束后才写入。
+const otherText = computed({
+  get: () => draft.value ?? '',
+  set(raw: string) {
+    draft.value = raw
+    const value = normalizeOtherInput(raw)
+    otherError.value = englishOnlyError(value)
+    emit('update:modelValue', value)
+  },
+})
 
 function onOtherBlur() {
-  if (props.customInputMode === 'verbatim') {
-    emit('blur')
-    return
-  }
-  if (!otherText.value.trim()) {
-    otherError.value = t('common.input.otherRequired')
-    return
-  }
-
-  const value = normalizeOtherInput(otherText.value)
-  otherText.value = value
-  otherError.value = validateOtherInput(value, maxLength.value)
-  emit('update:modelValue', value)
+  draft.value = normalizeOtherInput(otherText.value)
+  if (!props.allowEmpty && !draft.value) otherError.value = t('common.input.otherRequired')
+  emit('blur')
 }
 </script>

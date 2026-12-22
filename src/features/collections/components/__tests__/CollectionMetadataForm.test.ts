@@ -78,3 +78,18 @@ describe('CollectionMetadataForm', () => {
     })
   })
 })
+
+it('appends suggestions only for newly selected models without replacing manual lists', () => {
+  const form = draft()
+  form.ionisation_source = ['ESI']
+  const wrapper = mountForm({ draft: form })
+  const models = wrapper
+    .findAllComponents(TagInput)
+    .find((input) => input.props('name') === 'Instrument Model')!
+  models.vm.$emit('update:modelValue', ['Q Exactive HF', 'Q Exactive'])
+  expect(form.analyzer).toEqual(['Orbitrap'])
+  expect(form.ionisation_source).toEqual(['ESI', 'AP-MALDI'])
+  form.analyzer = ['custom']
+  models.vm.$emit('update:modelValue', ['Q Exactive HF', 'neofleX'])
+  expect(form.analyzer).toEqual(['custom', 'TOF/TOF'])
+})

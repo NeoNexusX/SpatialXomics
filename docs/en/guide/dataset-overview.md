@@ -39,6 +39,7 @@ The detail page is organized into three sections.
 |---|---|---|
 | **Polarity** | Positive | Ion polarity mode |
 | **Ionisation Source** | MALDI | Ionization method (Matrix-Assisted Laser Desorption/Ionization) |
+| **Instrument Model** | LTQ Orbitrap XL | Instrument model |
 | **Analyzer** | Orbitrap | Mass analyzer type |
 | **Pixel Size** | 30 × 30 μm | Spatial resolution |
 | **Resolving Power** | at m/z 300.2, 30000 | Resolving power reported at a reference m/z. Shows `at m/z 0, 0` when neither value was provided — the fields default to 0, this is normal. |

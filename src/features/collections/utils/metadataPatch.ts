@@ -15,7 +15,7 @@ export function normalizeMetadataList(value: unknown): string[] {
 /**
  * 集合元数据的编辑草稿 ⇄ PATCH 载荷转换（纯函数，便于单测）。
  *
- * 草稿形态：18 个字段统一为 string（text/long）或 string[]（list），
+ * 草稿形态：各字段统一为 string（text/long）或 string[]（list），
  * 空值归一为 '' / []，让表单控件绑定简单且类型安全。
  * 载荷形态：只包含与当前值不同的字段（exclude_unset 语义），
  * 键为后端 snake_case（与 CollectionMetadata 同键）。
