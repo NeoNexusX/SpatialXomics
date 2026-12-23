@@ -30,6 +30,8 @@ const emit = defineEmits<{
   (e: 'searchMz', value: string): void
   /** 点击图像中的某个像素（加载该像素的谱） */
   (e: 'select-pixel', col: number, row: number): void
+  /** 开/关 TIC 图层（互斥逻辑在页面层处理，见 VizWorkbench） */
+  (e: 'toggle-tic'): void
 }>()
 
 /** The toolbar's Reset: default tolerance, then every display control. */
@@ -150,6 +152,8 @@ onBeforeUnmount(() => {
           :normalization-loading="zarr.normalizationLoading"
           :normalization-error="zarr.normalizationError"
           :has-tic="zarr.hasTic"
+          :tic-visible="zarr.ticOverlayVisible"
+          :tic-loading="zarr.ticOverlayLoading"
           :image-title="imageTitle"
           :channels-mode="multiIon.overlayActive"
           :channels="multiIon.hoverChannels"
@@ -160,6 +164,7 @@ onBeforeUnmount(() => {
           @update:intensity-scale="display.setIntensityScale($event)"
           @search-mz="emit('searchMz', $event)"
           @reset="resetControls"
+          @toggle-tic="emit('toggle-tic')"
           @select-pixel="(col, row) => emit('select-pixel', col, row)"
         >
           <template #drawing="{ imageRect }">

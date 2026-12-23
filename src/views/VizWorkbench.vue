@@ -113,6 +113,27 @@ const roiCollect = useRoiCollect(roi.editor, {
 
 const clustering = useOverlayData(runId, toRef(zarr, 'ionRows'), toRef(zarr, 'ionCols'))
 
+// ---- TIC 图层与 UMAP/KMeans 共用一个叠加槽位，互斥 ----
+
+/** TIC 图层在场时优先生效；它与聚类覆盖层都是全幅热图层，同时显示只会互相糊掉。 */
+const activeOverlay = computed(() => display.ticOverlayData ?? clustering.overlayData)
+
+// 聚类覆盖层打开时收起 TIC 图层（反向互斥在 toggleTicOverlay 里处理）。
+watch(
+  [() => clustering.umapVisible, () => clustering.kmeansVisible],
+  ([umap, kmeans]) => {
+    if ((umap || kmeans) && zarr.ticOverlayVisible) zarr.ticOverlayVisible = false
+  },
+)
+
+function toggleTicOverlay() {
+  if (!zarr.ticOverlayVisible) {
+    if (clustering.umapVisible) clustering.toggleOverlay('umap')
+    if (clustering.kmeansVisible) clustering.toggleOverlay('kmeans')
+  }
+  void zarr.toggleTicOverlay()
+}
+
 /** Saved ROIs and KMeans clusters: what the editor, the export and the comparison work on. */
 const regions = computed<Region[]>(() => [...clustering.kmeansRegions, ...roi.confirmedROIs])
 
@@ -256,10 +277,11 @@ async function onSelectPixel(col: number, row: number) {
         :display="display"
         :roi="roi"
         :multi-ion="multiIon"
-        :overlay-data="clustering.overlayData"
+        :overlay-data="activeOverlay"
         :selected-pixel-coord="selectedPixelCoord"
         @search-mz="onSearchMz"
         @select-pixel="onSelectPixel"
+        @toggle-tic="toggleTicOverlay"
       />
 
       <SpectrumSection

@@ -10,6 +10,8 @@
       :normalization-loading="normalizationLoading"
       :normalization-error="normalizationError"
       :has-tic="hasTic"
+      :tic-visible="ticVisible"
+      :tic-loading="ticLoading"
       :title="imageTitle"
       :channels-mode="channelsMode"
       @update:mz-tolerance="$emit('update:mzTolerance', $event)"
@@ -17,6 +19,7 @@
       @update:intensity-scale="$emit('update:intensityScale', $event)"
       @search-mz="$emit('searchMz', $event)"
       @reset="$emit('reset')"
+      @toggle-tic="$emit('toggleTic')"
       @download="exportImage"
     />
     <div
@@ -165,6 +168,10 @@ const props = defineProps({
   normalizationError: { type: String as PropType<string | null>, default: null },
   /** zarr 是否预存 stats/tic（TIC 归一化可用） */
   hasTic: { type: Boolean, default: false },
+  /** TIC 图层是否显示（仅 continuous 模式） */
+  ticVisible: { type: Boolean, default: false },
+  /** TIC 图层加载中 */
+  ticLoading: { type: Boolean, default: false },
   /** 图片区域标题 */
   imageTitle: { type: String, default: '' },
   /** 多离子叠加模式：为 true 时矩阵走通道合成渲染，colormap 等不适用 */
@@ -183,6 +190,8 @@ const emit = defineEmits<{
   (e: 'update:intensityScale', v: string): void
   (e: 'searchMz', v: string): void
   (e: 'reset'): void
+  /** 开/关 TIC 图层 */
+  (e: 'toggleTic'): void
   /** 点击像素（两种模式都加载该像素的谱） */
   (e: 'select-pixel', col: number, row: number): void
 }>()
