@@ -1,3 +1,4 @@
+import { readInstrument } from '@/features/datasets/constants/instruments'
 import type { MetadataAttrs } from '@/services/zarr/types/zarr'
 import type { File } from '@/features/datasets/types/dataset'
 import type { Acquisition } from '@/features/vizworkbench/types/acquisition'
@@ -21,10 +22,12 @@ export function deriveAcquisition(
   else if (attrs?.processed) storageMode = 'processed'
   if (methods.includes('Peak Alignment')) storageMode = 'continuous'
 
+  const instrument = readInstrument(attrs?.instrument_model, attrs?.analyzer)
   return {
     polarity: attrs?.polarity || file?.polarity || '',
     ionSource: attrs?.ionisation_source || file?.ionSource || '',
-    analyzer: attrs?.analyzer || file?.analyzer || '',
+    instrumentModel: instrument.instrumentModel || file?.instrumentModel || '',
+    analyzer: instrument.analyzer || file?.analyzer || '',
     resolvingPower: file?.resolvingPower != null ? String(file.resolvingPower) : '',
     resolvingPowerMz: file?.mz != null ? String(file.mz) : '',
     maldiMatrix: file?.maldiMatrix || '',

@@ -1,56 +1,16 @@
 import { ref } from 'vue'
 import { ANALYZERS, ION_SOURCES } from '@/features/datasets/constants/datasetMetadata'
-import { getIonSourceFieldRules } from '@/features/upload/utils/ionSourceRules'
+import { getUploadFields } from '@/features/upload/utils/metadataFields'
+import type { ImzMLMSSettings } from '@/features/upload/utils/imzmlParser'
+import { englishOnlyError } from '@/shared/utils/normalizeOtherInput'
 import { t } from '@/i18n'
 
-export interface UploadMetadataFormState {
-  experiment_type: string
-  polarity: string
-  ionisation_source: string
-  analyzer: string
-  pixel_size_horizontal: string
-  pixel_size_vertical: string
-  resolving_power: string
-  organism: string
-  organism_part: string
-  condition: string
-  sample_growth_conditions: string
-  sample_stabilization: string
-  tissue_modification: string
-  maldi_matrix: string
-  maldi_matrix_application: string
-  solvent: string
-  spectrum_mode: string
-  storage_mode: string
-  mz: string
-  is_public: boolean
-}
-
-interface RequiredField {
-  key: keyof UploadMetadataFormState
-  /** 字段显示名，校验出错时按当前界面语言取 */
-  label: () => string
-}
-
-const REQUIRED_FIELDS: RequiredField[] = [
-  { key: 'polarity', label: () => t('common.meta.polarity') },
-  { key: 'ionisation_source', label: () => t('common.meta.ionisationSource') },
-  { key: 'analyzer', label: () => t('common.meta.analyzer') },
-  { key: 'pixel_size_horizontal', label: () => t('upload.form.pixelSizeX') },
-  { key: 'pixel_size_vertical', label: () => t('upload.form.pixelSizeY') },
-  { key: 'organism', label: () => t('common.meta.organism') },
-  { key: 'organism_part', label: () => t('common.meta.organismPart') },
-  { key: 'condition', label: () => t('common.meta.condition') },
-  { key: 'sample_stabilization', label: () => t('common.meta.sampleStabilization') },
-  { key: 'spectrum_mode', label: () => t('common.meta.spectrumMode') },
-  { key: 'storage_mode', label: () => t('common.meta.storageMode') },
-]
-
-function createForm(): UploadMetadataFormState {
+function createForm() {
   return {
     experiment_type: 'imzML',
     polarity: '',
     ionisation_source: '',
+    instrument_model: '',
     analyzer: '',
     pixel_size_horizontal: '',
     pixel_size_vertical: '',
@@ -63,14 +23,15 @@ function createForm(): UploadMetadataFormState {
     tissue_modification: '',
     maldi_matrix: '',
     maldi_matrix_application: '',
-    // 预填最常用溶剂;SolventPicker 按 "数值 单位 组分名" 逗号分隔解析,可整条删除
-    solvent: '100% Water',
+    solvent: '',
     spectrum_mode: '',
     storage_mode: '',
     mz: '',
     is_public: true,
   }
 }
+
+export type UploadMetadataFormState = ReturnType<typeof createForm>
 
 /**
  * Pixel-size rule shared by the blur check in UploadMetadataForm.vue and the
@@ -80,7 +41,7 @@ function createForm(): UploadMetadataFormState {
 export function isValidPixelSize(value: string): boolean {
   if (!value) return true
   const num = Number(value)
-  return !(isNaN(num) || !Number.isInteger(num) || num < 1 || num > 200)
+  return Number.isInteger(num) && num >= 1 && num <= 200
 }
 
 export function useUploadMetadataForm() {
@@ -92,7 +53,7 @@ export function useUploadMetadataForm() {
 
   // Methods
   const resetForm = () => {
-    Object.assign(form.value, createForm())
+    form.value = createForm()
     detectedSpectrumMode.value = ''
     detectedStorageMode.value = ''
   }
@@ -100,6 +61,7 @@ export function useUploadMetadataForm() {
   const resetParsedFields = () => {
     form.value.polarity = ''
     form.value.ionisation_source = ''
+    form.value.instrument_model = ''
     form.value.analyzer = ''
     form.value.pixel_size_horizontal = ''
     form.value.pixel_size_vertical = ''
@@ -112,15 +74,25 @@ export function useUploadMetadataForm() {
     detectedStorageMode.value = ''
   }
 
-  const applyParsedSettings = (settings: any) => {
+  const applyParsedSettings = (settings: ImzMLMSSettings) => {
     if (settings.polarity) {
       form.value.polarity = settings.polarity === 'negative' ? 'Negative' : 'Positive'
     }
-    // imzML 解析出的值是任意字符串，用 readonly string[] 断言绕开字面量联合的 includes 约束
-    if (settings.ionSource && (ION_SOURCES as readonly string[]).includes(settings.ionSource)) {
+    // 用户可能在解析完成前已选择型号或手工修改采集参数。
+    if (!form.value.instrument_model && settings.instrumentModel)
+      form.value.instrument_model = settings.instrumentModel
+    if (
+      !form.value.ionisation_source &&
+      settings.ionSource &&
+      (ION_SOURCES as readonly string[]).includes(settings.ionSource)
+    ) {
       form.value.ionisation_source = settings.ionSource
     }
-    if (settings.analyzer && (ANALYZERS as readonly string[]).includes(settings.analyzer)) {
+    if (
+      !form.value.analyzer &&
+      settings.analyzer &&
+      (ANALYZERS as readonly string[]).includes(settings.analyzer)
+    ) {
       form.value.analyzer = settings.analyzer
     }
     if (settings.pixelSizeX != null) {
@@ -140,73 +112,47 @@ export function useUploadMetadataForm() {
   }
 
   const validateMetadata = () => {
-    for (const field of REQUIRED_FIELDS) {
-      const value = form.value[field.key]
-      if (!value || (typeof value === 'string' && !value.trim())) {
-        return t('upload.validation.required', { field: field.label() })
-      }
-      if (value === 'Other') {
-        return t('upload.validation.specifyCustom', { field: field.label() })
-      }
-    }
-
-    // Dynamic ion-source-dependent validation
-    const rules = getIonSourceFieldRules(form.value.ionisation_source)
-
-    // Solvent only checks presence; the MALDI fields additionally reject 'Other'.
-    // 显示名不用 rule.label（规则表是纯数据、只有英文），按字段取译文
-    const dynamicFields = [
-      { rule: rules.solvent, label: t('common.meta.solvent'), value: form.value.solvent, rejectOther: false },
-      { rule: rules.maldiMatrix, label: t('common.meta.maldiMatrix'), value: form.value.maldi_matrix, rejectOther: true },
-      {
-        rule: rules.maldiMatrixApplication,
-        label: t('upload.form.maldiMatrixApplication'),
-        value: form.value.maldi_matrix_application,
-        rejectOther: true,
-      },
+    const data = form.value
+    const fields = getUploadFields(data.ionisation_source)
+    const inputs = [
+      fields.polarity,
+      ...fields.instruments,
+      ...fields.pixels,
+      ...fields.samples,
+      ...fields.modes,
+      fields.solvent,
+      ...fields.matrices,
     ]
-    for (const { rule, label, value, rejectOther } of dynamicFields) {
-      if (!rule.required) continue
-      if (!value || (typeof value === 'string' && !value.trim())) {
-        return t('upload.validation.required', { field: label })
-      }
-      if (rejectOther && value === 'Other') {
-        return t('upload.validation.specifyCustom', { field: label })
-      }
+
+    for (const { key, label, required } of inputs) {
+      const value = data[key].trim()
+      if (required && !value) return t('upload.validation.required', { field: label })
+      if (value === 'Other') return t('upload.validation.specifyCustom', { field: label })
     }
 
-    // Validate pixel size ranges
-    for (const key of ['pixel_size_horizontal', 'pixel_size_vertical'] as const) {
-      const val = form.value[key]
-      if (val && !isValidPixelSize(val)) {
-        const label =
-          key === 'pixel_size_horizontal' ? t('upload.form.pixelSizeX') : t('upload.form.pixelSizeY')
-        return t('upload.validation.pixelRange', { field: label })
-      }
+    for (const { key, label } of inputs) {
+      const error = englishOnlyError(data[key])
+      if (error) return t('upload.validation.fieldError', { field: label, error })
+    }
+
+    for (const { key, label } of fields.pixels) {
+      if (!isValidPixelSize(data[key])) return t('upload.validation.pixelRange', { field: label })
     }
     return ''
   }
 
   const buildMetadataPayload = () => {
-    const payload: Record<string, any> = {}
-    Object.keys(form.value).forEach((key) => {
-      const formKey = key as keyof UploadMetadataFormState
-      const value = form.value[formKey]
-      payload[formKey] = value
-    })
-
-    payload.pixel_size_horizontal = Number(payload.pixel_size_horizontal)
-    payload.pixel_size_vertical = Number(payload.pixel_size_vertical)
-
-    for (const key of ['resolving_power', 'mz'] as const) {
-      const v = payload[key]
-      if (v !== '' && v !== undefined && isFinite(Number(v))) {
-        payload[key] = Number(v)
-      } else {
-        delete payload[key]
-      }
+    const { pixel_size_horizontal, pixel_size_vertical, resolving_power, mz, ...fields } =
+      form.value
+    const payload: Record<string, string | number | boolean> = {
+      ...fields,
+      pixel_size_horizontal: Number(pixel_size_horizontal),
+      pixel_size_vertical: Number(pixel_size_vertical),
     }
-
+    if (resolving_power && Number.isFinite(Number(resolving_power))) {
+      payload.resolving_power = Number(resolving_power)
+    }
+    if (mz && Number.isFinite(Number(mz))) payload.mz = Number(mz)
     return payload
   }
 

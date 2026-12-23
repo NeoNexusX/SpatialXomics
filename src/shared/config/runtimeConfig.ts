@@ -16,7 +16,7 @@ import { zarrSettings, type ZarrConfig } from './zarr'
  * - 首页展示内容（团队、时间线、Hero 文案……）→ `public/content.json`，
  *   见 features/home/config/contentConfig.ts，由 `/` 路由按需加载；
  * - 表单词表与离子源规则 → 编译进包，见 features/datasets/constants/datasetMetadata.ts
- *   与 features/upload/utils/ionSourceRules.ts。
+ *   与 features/datasets/utils/ionSourceRules.ts。
  */
 
 import type { LocalizedText } from './localizedText'

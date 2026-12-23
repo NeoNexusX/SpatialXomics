@@ -180,4 +180,4 @@ Tool domains cover backend APIs, page context, ion images, chemistry, biology, l
 
 To add a tool, register a `defineTool()` definition in its domain plugin and add any new plugin to the bundle. A new protocol implements `LlmAdapter`, registers with `ctx.llm`, and extends endpoint types and profiles. Prompt contributions use deterministic `ctx.systemPrompt.section()` keys and ordering to preserve stable bytes for endpoint caching.
 
-ESLint enforces plugin public entry points, prohibits plugin-to-UI imports, isolates SDK imports to the adapter, and keeps the bridge runtime-free. Refactors should also run `behaviorLock.test.ts`, which compares events, model requests, UI state, and prompt bytes. Browser coverage is described in [Testing and E2E](./testing).
+ESLint enforces plugin public entry points, prohibits plugin-to-UI imports, isolates SDK imports to the adapter, and keeps the bridge runtime-free. Browser coverage is described in [Testing and E2E](./testing).

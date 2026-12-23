@@ -14,7 +14,12 @@
           v-if="members.length"
           class="badge badge-sm font-medium border border-base-300 bg-base-200 text-base-content/70 kawaru-text-75"
         >
-          {{ $t('collections.members.countBadge', { count: members.length, limit }) }}
+          {{
+            $t('collections.members.countBadge', {
+              count: members.length,
+              limit: COLLECTION_MEMBER_LIMIT,
+            })
+          }}
         </span>
       </h2>
 
@@ -169,9 +174,6 @@ const props = defineProps({
   adding: { type: Boolean, default: false },
   removing: { type: Boolean, default: false },
   reordering: { type: Boolean, default: false },
-  /** 后端成员上限（超出 409 collection member limit exceeded），与 constants/collectionLimits
-   *  同源。这里是显示用的徽标；拦截在「添加成员」弹窗里按剩余名额做。 */
-  limit: { type: Number, default: COLLECTION_MEMBER_LIMIT },
 })
 
 const emit = defineEmits<{

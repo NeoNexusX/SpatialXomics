@@ -115,7 +115,7 @@ export function useUploadFlow(options: UseUploadFlowOptions) {
   }
 
   /**
-   * 清空所有进度读数。`resetAll` 和每轮上传开始时都要调。
+   * 清空所有进度读数。`closeModal` 和每轮上传开始时都要调。
    *
    * 漏掉任何一项都会把上一轮的数字带进下一轮 —— `imzmlMilestone` 尤其明显：
    * 它是刻意常驻的（handleProgress 只在拿到非空值时才覆盖），而上传失败后
@@ -136,30 +136,31 @@ export function useUploadFlow(options: UseUploadFlowOptions) {
     retryInfo.value = null
   }
 
-  const resetAll = () => {
-    clearProgress()
+  const clearPair = () => {
+    // 忽略关闭弹窗或选错文件前启动的异步解析。
+    parseRequest++
+    parsingMetadata.value = false
     selectedPair.value = null
-    uploading.value = false
-    pickerError.value = ''
-    uploadError.value = ''
-    aborting.value = false
-    stage.value = 'select'
-    abortController = null
-    metadataForm.resetForm()
     pickerResetKey.value += 1
   }
 
   const closeModal = () => {
     if (uploading.value) return
     options.close()
-    setTimeout(resetAll, 300)
+    clearPair()
+    clearProgress()
+    showPublicConfirm.value = false
+    pickerError.value = ''
+    uploadError.value = ''
+    aborting.value = false
+    stage.value = 'select'
+    metadataForm.resetForm()
   }
 
   const handlePairError = (message: string) => {
     showToast(message, 'error')
     pickerError.value = message
-    selectedPair.value = null
-    pickerResetKey.value += 1
+    clearPair()
   }
 
   const handlePairSelected = async (pair: ImzmlFilePair) => {
@@ -181,8 +182,10 @@ export function useUploadFlow(options: UseUploadFlowOptions) {
     try {
       const settings = await parseImzmlUploadMetadata(pair.imzml)
       if (request === parseRequest) metadataForm.applyParsedSettings(settings)
-    } catch (err: any) {
-      if (request === parseRequest) showToast(err?.message || t('upload.toast.parseFailed'), 'error')
+    } catch (err) {
+      if (request === parseRequest) {
+        showToast(err instanceof Error ? err.message : t('upload.toast.parseFailed'), 'error')
+      }
     } finally {
       if (request === parseRequest) parsingMetadata.value = false
     }
@@ -208,13 +211,14 @@ export function useUploadFlow(options: UseUploadFlowOptions) {
     closeModal()
   }
 
-  const handleUploadError = (err: any, fallbackMessage: string) => {
+  const handleUploadError = (err: unknown, fallbackMessage: string) => {
     console.error(fallbackMessage, err)
     if (isAbortLike(err)) {
       showToast(t('upload.toast.aborted'), 'info')
       uploadError.value = t('upload.toast.abortedDetail')
     } else {
-      uploadError.value = err.message || fallbackMessage
+      const message = (err as { message?: unknown } | null)?.message
+      uploadError.value = typeof message === 'string' && message ? message : fallbackMessage
       showToast(uploadError.value, 'error')
     }
     retryInfo.value = null
@@ -238,7 +242,7 @@ export function useUploadFlow(options: UseUploadFlowOptions) {
         onProgress: handleProgress,
       })
       finishSuccessfully(result?.datasetName || resumeState.pendingDatasetName.value)
-    } catch (err: any) {
+    } catch (err) {
       handleUploadError(err, t('upload.toast.resumeFailed'))
     } finally {
       uploading.value = false
@@ -304,12 +308,12 @@ export function useUploadFlow(options: UseUploadFlowOptions) {
       const result = await uploadImzmlDataset({
         files: pair,
         datasetName: pair.baseName,
-        metadata: { ...payload, file_type: 'zip', is_public: metadataForm.form.value.is_public },
+        metadata: { ...payload, file_type: 'zip' },
         signal: abortController!.signal,
         onProgress: handleProgress,
       })
       finishSuccessfully(result?.datasetName || pair.baseName, !!result?.reused)
-    } catch (err: any) {
+    } catch (err) {
       handleUploadError(err, t('upload.toast.uploadFailed'))
     } finally {
       uploading.value = false

@@ -1,52 +1,6 @@
-import { getDownloadMetadata, getDownloadRaw } from '@/features/datasets/api/datasetApi'
+import { getDownloadRaw } from '@/features/datasets/api/datasetApi'
 import type { DownloadRawEntry } from '@/features/datasets/types/dataset'
-import { downloadUrl } from '@/shared/utils/download'
 import { t } from '@/i18n'
-
-async function pollDownloadUrl(
-  publicId: string,
-  options?: {
-    interval?: number
-    maxRetries?: number
-  },
-): Promise<{ ossUrl: string; rawFilename?: string }> {
-  const interval = options?.interval ?? 2000
-  const maxRetries = options?.maxRetries ?? 30
-
-  for (let i = 0; i <= maxRetries; i++) {
-    // getDownloadMetadata 已返回解包后的响应体；轮询期 oss_download_url 可能是 '<PACKING>'
-    const meta = await getDownloadMetadata(publicId)
-    const ossUrl = meta.oss_download_url
-
-    if (ossUrl && ossUrl !== '<PACKING>') {
-      return { ossUrl, rawFilename: meta.filename ?? undefined }
-    }
-
-    if (i < maxRetries) {
-      await new Promise((resolve) => setTimeout(resolve, interval))
-    }
-  }
-
-  throw new Error(t('datasets.download.timeout'))
-}
-
-/**
- * OSS download: poll for oss_download_url → trigger browser download.
- */
-export async function ossDownloadAndSave(
-  publicId: string,
-  options?: { getFallbackFilename?: () => string | undefined },
-) {
-  const { ossUrl, rawFilename } = await pollDownloadUrl(publicId)
-
-  const filename: string = rawFilename
-    ? rawFilename.toLowerCase().endsWith('.zip')
-      ? rawFilename
-      : `${rawFilename}.zip`
-    : options?.getFallbackFilename?.() || `${publicId}.zip`
-
-  downloadUrl(ossUrl, filename)
-}
 
 /**
  * Trigger a browser download inside its own browsing context via a hidden iframe.

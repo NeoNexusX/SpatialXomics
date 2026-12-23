@@ -2,7 +2,7 @@
   <!-- 标签 95 档、控件文字 87 档、图标 kawaru-field-icon，外层不设基准字号。
        内层 .input 必须显式挂档位——daisyUI 给它写死了 .875rem。 -->
   <div class="form-control">
-    <template v-if="!hideLabel && label">
+    <template v-if="label">
       <label class="label">
         <span class="label-text kawaru-text-95 font-semibold" :class="{ 'opacity-50': readonly }">
           {{ label }}
@@ -26,19 +26,15 @@
         :required="required"
         :placeholder="placeholder"
         :pattern="pattern"
-        :minlength="minLength"
-        :maxlength="maxLength"
-        :title="readonly ? String(modelValue) : title"
+        maxlength="100"
+        :title="readonly ? String(modelValue) : undefined"
         :autocomplete="autocomplete"
-        @input="onInput"
         @focus="onFocus"
         @blur="onBlur"
-        @keydown="onKeydown"
       />
     </label>
 
     <span v-if="error" class="label kawaru-text-87 text-error whitespace-pre-line pt-1 block">{{ error }}</span>
-    <slot />
   </div>
 </template>
 
@@ -48,9 +44,7 @@ import { computed } from 'vue'
 const emit = defineEmits<{
   (e: 'update:modelValue', value: string | number): void
   (e: 'blur', ev: Event): void
-  (e: 'input', ev: Event): void
   (e: 'focus', ev: Event): void
-  (e: 'keydown', ev: KeyboardEvent): void
 }>()
 
 const props = defineProps({
@@ -59,13 +53,9 @@ const props = defineProps({
   type: { type: String, default: 'text' },
   iconType: { type: String, default: '' },
   readonly: { type: Boolean, default: false },
-  hideLabel: { type: Boolean, default: false },
   required: { type: Boolean, default: false },
   placeholder: { type: String, default: '' },
   pattern: { type: String, default: '.*' },
-  minLength: { type: Number, default: 0 },
-  maxLength: { type: Number, default: 100 },
-  title: { type: String, default: '' },
   error: { type: String, default: '' },
   validator: { type: Boolean, default: false },
   autocomplete: { type: String, default: undefined },
@@ -76,19 +66,11 @@ const value = computed({
   set: (val) => emit('update:modelValue', val),
 })
 
-const onInput = (e: Event) => {
-  emit('input', e)
-}
-
 const onFocus = (e: Event) => {
   emit('focus', e)
 }
 
 const onBlur = (e: Event) => {
   emit('blur', e)
-}
-
-const onKeydown = (e: KeyboardEvent) => {
-  emit('keydown', e)
 }
 </script>

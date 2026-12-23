@@ -119,6 +119,22 @@ describe('TagInput with options', () => {
     wrapper.unmount()
   })
 
+  it('filters by group name and keeps headings out of keyboard selection', async () => {
+    const wrapper = mountWithOptions([], {
+      options: ['neofleX', 'scimaX', 'SYNAPT XS'],
+      groupOf: (v: string) => (v === 'SYNAPT XS' ? 'Waters' : 'Bruker'),
+    })
+    const input = wrapper.find('input')
+    await input.trigger('focus')
+    expect(document.querySelectorAll('[role="presentation"]')).toHaveLength(2)
+    await type(wrapper, 'waters')
+    expect(optionEls().map((el) => el.textContent?.trim())).toEqual(['SYNAPT XS'])
+    await input.trigger('keydown.down')
+    await input.trigger('keydown.enter')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[['SYNAPT XS']]])
+    wrapper.unmount()
+  })
+
   it('clicking an option toggles it (select, then deselect)', async () => {
     const wrapper = mountWithOptions(['Negative'])
     await wrapper.find('input').trigger('focus')
@@ -179,6 +195,28 @@ describe('TagInput with options', () => {
       [['10.1000/xyz']],
       [['10.1000/xyz', 'Positive']],
     ])
+    wrapper.unmount()
+  })
+
+  it('englishOnly rejects non-English free text but still maps translated labels', async () => {
+    const wrapper = mountWithOptions([], { englishOnly: true })
+    await type(wrapper, '正离子, 小鼠')
+    await wrapper.find('input').trigger('keydown.enter')
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.text()).toContain('English characters only. Not supported: 小, 鼠')
+
+    // 全角逗号也能分隔，全角括号换成半角
+    await type(wrapper, '正离子，Custom（a）')
+    await wrapper.find('input').trigger('keydown.enter')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[['Positive', 'Custom(a)']]])
+    wrapper.unmount()
+  })
+
+  it('keeps free text as typed without englishOnly, as the filters need', async () => {
+    const wrapper = mountWithOptions()
+    await type(wrapper, '小鼠')
+    await wrapper.find('input').trigger('keydown.enter')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[['小鼠']]])
     wrapper.unmount()
   })
 })

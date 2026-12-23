@@ -116,10 +116,6 @@ i:lang(zh-CN) {
   --kawaru-fs: var(--kawaru-fs-base);
 }
 
-@utility kawaru-text-50 {
-  font-size: calc(var(--kawaru-fs) * 0.5);
-  line-height: 1.4;
-}
 @utility kawaru-text-56 {
   font-size: calc(var(--kawaru-fs) * 0.5625);
   line-height: 1.4;

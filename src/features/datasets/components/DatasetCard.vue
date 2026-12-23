@@ -47,7 +47,7 @@
         <p
           v-for="field in metaFields"
           :key="field.label"
-          class="truncate kawaru-text-95"
+          class="truncate kawaru-text-81"
           :title="field.value ?? ''"
         >
           <span>{{ field.label }}</span>
@@ -110,6 +110,7 @@ import { t } from '@/i18n'
 const props = defineProps<{
   dataset: File
   isMyDataset?: boolean
+  canEdit?: boolean
   packing?: boolean
 }>()
 
@@ -122,7 +123,7 @@ const emit = defineEmits<{
   (e: 'download', publicId: string): void
   (e: 'delete', publicId: string): void
   (e: 'explore', publicId: string): void
-  (e: 'edit', publicId: string): void
+  (e: 'edit'): void
 }>()
 
 const submitDate = computed(() => formatDate(props.dataset.submitTime))
@@ -148,6 +149,7 @@ const metaFields = computed(() => [
     label: labelColon(t('common.meta.organismPart')),
     value: vocabLabel(props.dataset.organismPart),
   },
+  { label: labelColon(t('common.meta.instrumentModel')), value: props.dataset.instrumentModel },
   {
     label: labelColon(t('common.meta.ionisationSource')),
     value: vocabLabel(props.dataset.ionSource),
@@ -194,41 +196,23 @@ const actionItems = computed<ActionItem[]>(() => {
       colorClass: 'text-error',
     })
 
-  // 元信息编辑（原本在 Dataset Overview 页，现收到卡片右侧；可见性标志已挪到文件名旁）
-  if (props.isMyDataset)
+  if (props.canEdit)
     items.push({
       id: 'edit',
       icon: 'pencil',
       label: t('common.action.edit'),
       colorClass: 'text-base-content/80 hover:text-base-content transition-colors',
-      onClick: () => emit('edit', props.dataset.publicId),
+      onClick: () => emit('edit'),
     })
-
-  // Action buttons
-  // Explore / View — 根据是否已有可视化任务决定
-  const hasRun = props.dataset.defaultRunId != null
-
-  if (hasRun) {
-    // 已有可视化任务 → 直接查看
-    items.push({
-      id: 'explore',
-      icon: 'search',
-      label: t('datasets.card.visualize'),
-      colorClass: 'text-primary hover:text-primary-focus transition-colors',
-      onClick: () => emit('explore', props.dataset.publicId),
-    })
-  } else {
-    // 未关联可视化任务 → Explore
-    items.push({
-      id: 'explore',
-      icon: 'search',
-      label: t('datasets.card.explore'),
-      colorClass: 'text-primary hover:text-primary-focus transition-colors',
-      onClick: () => emit('explore', props.dataset.publicId),
-    })
-  }
 
   items.push(
+    {
+      id: 'explore',
+      icon: 'search',
+      label: props.dataset.defaultRunId != null ? t('datasets.card.visualize') : t('datasets.card.explore'),
+      colorClass: 'text-primary hover:text-primary-focus transition-colors',
+      onClick: () => emit('explore', props.dataset.publicId),
+    },
     {
       id: 'overview',
       icon: 'document-text',

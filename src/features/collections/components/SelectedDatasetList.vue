@@ -12,7 +12,8 @@
           v-if="selected.length"
           class="badge badge-sm font-medium border border-base-300 bg-base-200 text-base-content/70 kawaru-text-75"
         >
-          {{ selected.length }}/{{ limit }} {{ $t('collections.unit.dataset', selected.length) }}
+          {{ selected.length }}/{{ COLLECTION_MEMBER_LIMIT }}
+          {{ $t('collections.unit.dataset', selected.length) }}
         </span>
       </h2>
       <button
@@ -124,8 +125,6 @@ import { COLLECTION_MEMBER_LIMIT } from '../constants/collectionLimits'
 
 defineProps({
   selected: { type: Array as PropType<File[]>, required: true },
-  /** 成员上限（后端写入校验），徽标显示为 N/上限；创建页的拦截在 useCreateCollection 里 */
-  limit: { type: Number, default: COLLECTION_MEMBER_LIMIT },
 })
 
 const emit = defineEmits<{

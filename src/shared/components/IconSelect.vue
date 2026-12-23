@@ -12,16 +12,7 @@
 
     <label
       class="select w-full flex items-center gap-2 kawaru-text-87"
-      :class="[
-        { validator: validator, 'select-error': !!error },
-        size === 'xs'
-          ? 'select-xs'
-          : size === 'sm'
-            ? 'select-sm'
-            : size === 'lg'
-              ? 'select-lg'
-              : '',
-      ]"
+      :class="{ validator: validator, 'select-error': !!error }"
     >
       <SvgIcon
         v-if="iconType"
@@ -56,7 +47,10 @@
         >
           {{ placeholderText }}
         </option>
-        <option v-for="(value, label) in normalizedOptions" :key="label" :value="value">
+        <optgroup v-for="(entries, group) in groupedOptions.groups" :key="group" :label="group">
+          <option v-for="(value, label) in entries" :key="label" :value="value">{{ label }}</option>
+        </optgroup>
+        <option v-for="(value, label) in groupedOptions.ungrouped" :key="label" :value="value">
           {{ label }}
         </option>
       </select>
@@ -84,6 +78,7 @@ const props = defineProps({
     type: [String, Array, Object] as PropType<string | readonly string[] | Record<string, string>>,
     required: true,
   },
+  groupOf: Function as PropType<(value: string) => string | undefined>,
   label: {
     type: String,
     default: '',
@@ -116,10 +111,6 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
-  size: {
-    type: String as PropType<'xs' | 'sm' | 'md' | 'lg'>,
-    default: 'md',
-  },
   required: {
     type: Boolean,
     default: false,
@@ -149,6 +140,18 @@ const normalizedOptions = computed(() => {
     }, {})
   }
   return props.options
+})
+
+const groupedOptions = computed(() => {
+  const groups: Record<string, Record<string, string>> = Object.create(null)
+  if (!props.groupOf) return { groups, ungrouped: normalizedOptions.value }
+  const ungrouped: Record<string, string> = {}
+  for (const [label, value] of Object.entries(normalizedOptions.value)) {
+    const group = props.groupOf(value)
+    const options = group ? (groups[group] ??= {}) : ungrouped
+    options[label] = value
+  }
+  return { groups, ungrouped }
 })
 
 // 闭合态显示的文本，对齐原生 select 的语义：空值显示 placeholder；

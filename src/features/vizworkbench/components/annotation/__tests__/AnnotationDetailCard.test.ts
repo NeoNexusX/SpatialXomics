@@ -52,7 +52,6 @@ function mountCard(correlation: number | null | undefined) {
     neutralMass: 182.079038,
     candidates: [{ id: 'TEST0001', name: 'L-Iditol', inchi: '' }],
     ionIds: [ion.id, sibling.id],
-    missing: [],
   }
   const pairR = ref(correlation)
   const context: Pick<

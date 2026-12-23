@@ -24,7 +24,7 @@ const emit = defineEmits<{
   >
     <span class="block mb-2">{{ $t('datasets.explore.body') }}</span>
     <a
-      href="/docs/guide/view-data"
+      href="/docs/guide/data-visualization"
       target="_blank"
       rel="noopener noreferrer"
       class="link link-primary kawaru-text-87"

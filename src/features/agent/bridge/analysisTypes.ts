@@ -22,6 +22,7 @@ export interface DatasetOverview {
   mzMin?: number
   mzMax?: number
   mzCount?: number
+  instrumentModel?: string
   analyzer?: string
   ionisationSource?: string
   polarity?: string

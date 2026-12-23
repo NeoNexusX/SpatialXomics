@@ -70,16 +70,15 @@ E2E_WEBKIT=1 npm run test:e2e
 
 正在运行其他开发或测试服务时，可用 `E2E_PORT=5193 npm run test:e2e:offline` 同时修改测试 URL 和自动启动服务的端口，避免复用别的进程。
 
-## Agent 行为锁与浏览器测试的分工
+## Agent 单元测试与浏览器测试的分工
 
-`src/features/agent/__tests__/behaviorLock.test.ts` 在 Vitest 中用固定依赖跑生产插件组合，逐字节比较持久事件、请求、UI 状态和系统提示词。它覆盖数据绑定、工具错误、自动重试、上下文压缩、图片、存储失败和恢复等大量分支，但不启动浏览器，不能替代 E2E 对 OPFS、锁、文件选择和组件接线的验证。
+助手的单元测试放在 `src/features/agent` 各模块的 `__tests__/` 里，不启动浏览器，不能替代 E2E 对 OPFS、锁、文件选择和组件接线的验证。
 
 ```bash
-npx vitest run src/features/agent/__tests__/behaviorLock.test.ts
 npx vitest run src/features/agent
 ```
 
-只有有意修改行为并审查快照差异后，才用 `-u` 更新行为锁。重构时不应为让测试变绿而直接接受新快照。完整设计见 [Agent 架构](./agent-architecture)。
+完整设计见 [Agent 架构](./agent-architecture)。
 
 ## 新增用例和 CI
 

@@ -73,11 +73,6 @@ export function setZarrConcurrency(
   }
 }
 
-/** 队列现状：正在请求的个数、排队的个数 */
-export function zarrQueueState(): { running: number; waiting: number } {
-  return { running: queue.pending, waiting: queue.size + background.size }
-}
-
 /** 300 ms × 2^attempt，再乘 0.5～1.5 的随机系数，避免同时失败的请求同时重试 */
 function backoffMs(attempt: number): number {
   return RETRY_BASE_MS * 2 ** attempt * (0.5 + Math.random())

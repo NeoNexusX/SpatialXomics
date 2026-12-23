@@ -29,6 +29,7 @@ export interface MetadataAttrs {
   max_count_of_pixels_y?: number
   pixel_size_horizontal?: number
   pixel_size_vertical?: number
+  instrument_model?: string
   analyzer?: string
   ionisation_source?: string
   polarity?: string

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { sourceFamilyOf } from '@/features/datasets/utils/ionSourceRules'
 import { SOLVENTS } from '@/features/datasets/constants/datasetMetadata'
 import {
   additivesOf,
@@ -6,7 +7,6 @@ import {
   buildAcquisitionContext,
   matrixKeyOf,
   normalizePolarity,
-  sourceFamilyOf,
 } from '../acquisitionContext'
 import { resolveAdducts } from '../adductRules'
 import { resolveTolerance } from '../tolerance'
@@ -44,12 +44,30 @@ describe('acquisition context', () => {
     expect(analyzerFamilyOf('Other')).toBe('other')
   })
 
+  it('groups the newer imaging instruments by analyzer type', () => {
+    expect(sourceFamilyOf('AFADESI')).toBe('esi')
+    expect(analyzerFamilyOf('timsTOF fleX MALDI-2')).toBe('qtof')
+    expect(analyzerFamilyOf('scimaX')).toBe('fticr')
+    expect(analyzerFamilyOf('timsMRMS')).toBe('fticr')
+    expect(analyzerFamilyOf('neofleX')).toBe('tof')
+    expect(analyzerFamilyOf('Xevo MRT P10')).toBe('qtof')
+    expect(analyzerFamilyOf('LTQ Orbitrap XL')).toBe('orbitrap')
+    // 自填的型号变体按关键词归类
+    expect(analyzerFamilyOf('scimaX 7T')).toBe('fticr')
+    expect(analyzerFamilyOf('Xevo MRT with DESI XS')).toBe('qtof')
+    expect(analyzerFamilyOf('neofleX Imaging Profiler')).toBe('tof')
+  })
+
   it('maps matrix vocabulary and free text', () => {
     expect(matrixKeyOf('DHB (2,5-Dihydroxybenzoic acid)')).toBe('dhb')
     expect(matrixKeyOf('DHAP (2,6-Dihydroxyacetophenone)')).toBe('dhap')
     expect(matrixKeyOf('NEDC(N-(1-naphthyl)ethylenediamine dihydrochloride)')).toBe('nedc')
     expect(matrixKeyOf('Silver nanoparticle')).toBe('agnp')
     expect(matrixKeyOf('home-made CHCA mix')).toBe('chca')
+    expect(matrixKeyOf('Super-DHB')).toBe('dhb')
+    expect(matrixKeyOf('DAN-HCl (1,5-Diaminonaphthalene hydrochloride)')).toBe('dan')
+    expect(matrixKeyOf('2,5-DHAP (2,5-Dihydroxyacetophenone)')).toBe('dhap')
+    expect(matrixKeyOf('MBT (2-Mercaptobenzothiazole)')).toBe('other')
     expect(matrixKeyOf('')).toBeNull()
   })
 

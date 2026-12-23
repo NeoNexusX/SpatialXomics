@@ -1,5 +1,4 @@
 import { t, te } from '@/i18n'
-import * as DATASET_VOCABS from './datasetMetadata'
 
 /**
  * 数据集词表（datasetMetadata.ts）的显示文字。
@@ -23,9 +22,17 @@ const VOCAB_LABELS: Record<string, () => string> = {
   'Human (Homo sapiens)': () => t('datasets.vocab.human'),
   'Mouse (Mus musculus)': () => t('datasets.vocab.mouse'),
   'Rat (Rattus norvegicus)': () => t('datasets.vocab.rat'),
+  'Pig (Sus scrofa)': () => t('datasets.vocab.pig'),
+  'Chicken (Gallus gallus)': () => t('datasets.vocab.chicken'),
   'Zebrafish (Danio rerio)': () => t('datasets.vocab.zebrafish'),
   'Fruit fly (Drosophila melanogaster)': () => t('datasets.vocab.fruitFly'),
   'Arabidopsis (Arabidopsis thaliana)': () => t('datasets.vocab.arabidopsis'),
+  'Maize (Zea mays)': () => t('datasets.vocab.maize'),
+  'Wheat (Triticum aestivum)': () => t('datasets.vocab.wheat'),
+  'Barley (Hordeum vulgare)': () => t('datasets.vocab.barley'),
+  'Tomato (Solanum lycopersicum)': () => t('datasets.vocab.tomato'),
+  'Rapeseed (Brassica napus)': () => t('datasets.vocab.rapeseed'),
+  'Grapevine (Vitis vinifera)': () => t('datasets.vocab.grapevine'),
   'E. coli (Escherichia coli)': () => t('datasets.vocab.ecoli'),
   'Yeast (Saccharomyces cerevisiae)': () => t('datasets.vocab.yeast'),
   Brain: () => t('datasets.vocab.brain'),
@@ -36,7 +43,17 @@ const VOCAB_LABELS: Record<string, () => string> = {
   Spleen: () => t('datasets.vocab.spleen'),
   Pancreas: () => t('datasets.vocab.pancreas'),
   Intestine: () => t('datasets.vocab.intestine'),
+  Colon: () => t('datasets.vocab.colon'),
   Stomach: () => t('datasets.vocab.stomach'),
+  'Urinary bladder': () => t('datasets.vocab.urinaryBladder'),
+  Breast: () => t('datasets.vocab.breast'),
+  Ovary: () => t('datasets.vocab.ovary'),
+  Uterus: () => t('datasets.vocab.uterus'),
+  Testis: () => t('datasets.vocab.testis'),
+  Prostate: () => t('datasets.vocab.prostate'),
+  'Lymph node': () => t('datasets.vocab.lymphNode'),
+  'Blood vessel': () => t('datasets.vocab.bloodVessel'),
+  Nerve: () => t('datasets.vocab.nerve'),
   Skin: () => t('datasets.vocab.skin'),
   Blood: () => t('datasets.vocab.blood'),
   Tumor: () => t('datasets.vocab.tumor'),
@@ -45,25 +62,46 @@ const VOCAB_LABELS: Record<string, () => string> = {
   Eye: () => t('datasets.vocab.eye'),
   Embryo: () => t('datasets.vocab.embryo'),
   Fetus: () => t('datasets.vocab.fetus'),
+  Cells: () => t('datasets.vocab.cells'),
+  Root: () => t('datasets.vocab.root'),
+  Stem: () => t('datasets.vocab.stem'),
+  Leaf: () => t('datasets.vocab.leaf'),
+  Seed: () => t('datasets.vocab.seed'),
+  Fruit: () => t('datasets.vocab.fruit'),
+  'Microbial colony': () => t('datasets.vocab.microbialColony'),
   'Whole organism': () => t('datasets.vocab.wholeOrganism'),
   Control: () => t('datasets.vocab.control'),
+  'Wild type': () => t('datasets.vocab.wildType'),
+  Healthy: () => t('datasets.vocab.healthy'),
   Disease: () => t('datasets.vocab.disease'),
   Cancer: () => t('datasets.vocab.cancer'),
   Infection: () => t('datasets.vocab.infection'),
+  Injury: () => t('datasets.vocab.injury'),
   'Drug-treated': () => t('datasets.vocab.drugTreated'),
+  Exposure: () => t('datasets.vocab.exposure'),
   'Genetic modification': () => t('datasets.vocab.geneticModification'),
   'Time-course': () => t('datasets.vocab.timeCourse'),
   'In vivo': () => t('datasets.vocab.inVivo'),
   'Ex vivo': () => t('datasets.vocab.exVivo'),
+  'Surgical specimen': () => t('datasets.vocab.surgicalSpecimen'),
   'In vitro': () => t('datasets.vocab.inVitro'),
   'Cell culture': () => t('datasets.vocab.cellCulture'),
   '2D culture': () => t('datasets.vocab.culture2d'),
   '3D culture': () => t('datasets.vocab.culture3d'),
   Organoid: () => t('datasets.vocab.organoid'),
+  'Agar culture': () => t('datasets.vocab.agarCulture'),
+  'Growth chamber': () => t('datasets.vocab.growthChamber'),
+  'Field-collected': () => t('datasets.vocab.fieldCollected'),
   None: () => t('datasets.vocab.none'),
+  'CMC embedding': () => t('datasets.vocab.cmcEmbedding'),
+  'Gelatin embedding': () => t('datasets.vocab.gelatinEmbedding'),
+  'HPMC/PVP embedding': () => t('datasets.vocab.hpmcPvpEmbedding'),
+  'OCT embedding': () => t('datasets.vocab.octEmbedding'),
+  'Sucrose cryoprotection': () => t('datasets.vocab.sucroseCryoprotection'),
   Sectioned: () => t('datasets.vocab.sectioned'),
   Cryosectioned: () => t('datasets.vocab.cryosectioned'),
   Microdissected: () => t('datasets.vocab.microdissected'),
+  Homogenized: () => t('datasets.vocab.homogenized'),
   Washed: () => t('datasets.vocab.washed'),
   Digested: () => t('datasets.vocab.digested'),
   Stained: () => t('datasets.vocab.stained'),
@@ -72,6 +110,7 @@ const VOCAB_LABELS: Record<string, () => string> = {
   Spraying: () => t('datasets.vocab.spraying'),
   Airbrush: () => t('datasets.vocab.airbrush'),
   'Automated sprayer': () => t('datasets.vocab.automatedSprayer'),
+  'Vibrational vaporization': () => t('datasets.vocab.vibrationalVaporization'),
   Sublimation: () => t('datasets.vocab.sublimation'),
   Spotting: () => t('datasets.vocab.spotting'),
   'Droplet deposition': () => t('datasets.vocab.dropletDeposition'),
@@ -83,27 +122,13 @@ export function vocabLabel(value: string | null | undefined): string {
   // datasets 语言包随路由懒加载；在没加载它的页面里调用时原样显示，而不是显示裸 key。
   // 探针必须是 datasets 自己的 key——common 启动即加载，拿它判断会恒为真。
   if (!te('datasets.vocab.positive', 'en')) return value
-  return VOCAB_LABELS[value]?.() ?? value
+  if (!Object.prototype.hasOwnProperty.call(VOCAB_LABELS, value)) return value
+  return VOCAB_LABELS[value]!()
 }
 
-/** 所有词表取值的集合（含原样显示英文、不在上表里的那些） */
-const ALL_VOCAB_VALUES = new Set<string>(
-  Object.values(DATASET_VOCABS).flatMap((v) => (Array.isArray(v) ? (v as readonly string[]) : [])),
-)
-
-/** 是否为词表内的取值。词表值是规范写法（大小写、化学式），展示时不应再做大小写变换 */
-function isVocabValue(value: string): boolean {
-  return ALL_VOCAB_VALUES.has(value)
-}
-
-/**
- * 元数据展示归一：空值 → 「—」；词表值原样/按译文显示；自填值沿用首字母大写。
- * 词表值是规范写法（如 CHCA (α-Cyano-4-hydroxycinnamic acid)），不能再做大小写变换。
- */
-export function formatVocabOrText(val?: string): string {
-  if (!val) return '—'
-  if (isVocabValue(val)) return vocabLabel(val)
-  return val.charAt(0).toUpperCase() + val.slice(1).toLowerCase()
+/** 元数据展示：空值显示「—」，其余同 vocabLabel */
+export function formatVocabOrText(value?: string): string {
+  return vocabLabel(value) || '—'
 }
 
 /** 供 IconSelect 使用的 { 显示文字: 原值 } 映射 */

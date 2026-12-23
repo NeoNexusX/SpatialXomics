@@ -57,6 +57,7 @@
 | ---------------------- | ------------------------------- | -------------------------------------------- |
 | **Polarity**           | Positive                        | 离子极性：**正离子模式**                     |
 | **Ionisation Source**  | MALDI                           | 离子源：**基质辅助激光解吸电离**             |
+| **Instrument Model** | LTQ Orbitrap XL | 仪器型号 |
 | **Analyzer**           | Orbitrap                        | 质量分析器：**轨道阱（Orbitrap）**           |
 | **Pixel Size**         | 30 × 30 μm                      | 空间分辨率：**30 × 30 微米**                 |
 | **Resolving Power**    | at m/z 300.2, 30000             | 在参考 m/z 处给出的分辨率；两项都未填写时显示 `at m/z 0, 0`，属正常 |

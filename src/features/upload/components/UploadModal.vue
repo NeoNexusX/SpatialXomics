@@ -119,7 +119,8 @@ const {
           />
 
           <UploadMetadataForm
-            :form="form"
+            v-if="isOpen"
+            v-model:form="form"
             :parsing-metadata="parsingMetadata"
             :detected-spectrum-mode="detectedSpectrumMode"
             :detected-storage-mode="detectedStorageMode"
@@ -132,7 +133,7 @@ const {
           <button
             class="btn bg-blue-600 text-white hover:bg-blue-700 border-none kawaru-text-87"
             @click="confirmAndUpload"
-            :disabled="!selectedPair || uploading || pendingResume"
+            :disabled="!selectedPair || parsingMetadata || uploading || pendingResume"
           >
             {{ $t('upload.modal.confirmUpload') }}
           </button>
@@ -165,7 +166,7 @@ const {
 
   <ConfirmDialog
     :open="showPublicConfirm"
-:title="$t('upload.publicConfirm.title')"
+    :title="$t('upload.publicConfirm.title')"
     :confirm-label="$t('upload.publicConfirm.confirm')"
     danger
     @confirm="proceedPublicUpload"

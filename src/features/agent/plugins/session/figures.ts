@@ -73,7 +73,7 @@ export function figureMarkdown(ref: Pick<ImageAttachment, 'label'>, index: numbe
 const UUID_PREFIX = /^(?=(?:[^0-9a-f]*[0-9a-f]){8})[0-9a-f-]+$/i
 
 /**
- * 把模型写的句柄解析回图片 id。接受三种写法：
+ * 把模型写的句柄解析成图片在列表里的下标。接受三种写法：
  * - `fig-N`：清单里给出的句柄，正常情况
  * - 完整 UUID：旧写法，仍然认
  * - UUID 前缀（至少 8 位）：模型抄长 id 时截断了。前缀在本会话内唯一才认，
@@ -96,14 +96,6 @@ export function resolveFigureIndex(handle: string, figures: ImageAttachment[]): 
     return matches.length === 1 ? matches[0] : undefined
   }
   return undefined
-}
-
-export function resolveFigureHandle(
-  handle: string,
-  figures: ImageAttachment[],
-): string | undefined {
-  const index = resolveFigureIndex(handle, figures)
-  return index === undefined ? undefined : figures[index]?.id
 }
 
 type SavedView = {

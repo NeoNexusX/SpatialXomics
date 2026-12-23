@@ -99,6 +99,11 @@ server {
         return 301 /docs/;
     }
 
+    # 中文成为默认语言之前的地址：/docs/zh/xxx 永久跳转到 /docs/xxx
+    location ~ ^/docs/zh(?:/(.*))?$ {
+        return 301 /docs/$1$is_args$args;
+    }
+
     # VitePress 文档站：独立 fallback，落 VitePress 自己的 404.html，
     # 不被前端 SPA 的 index.html 接管。$uri.html 兼容 cleanUrls 开/关。
     # root 继承自 server 块：/docs/ 映射到 /usr/share/nginx/html/docs/

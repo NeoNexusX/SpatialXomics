@@ -3,8 +3,8 @@
  * Collapsible titled section for the right-hand side panel.
  *
  * Collapsed, only the header row (chevron + title) remains. Open state is
- * uncontrolled: it starts at `defaultOpen` and is owned by this component, so
- * callers don't need to thread v-model through every section.
+ * uncontrolled: it starts closed and is owned by this component, so callers
+ * don't need to thread v-model through every section.
  *
  * Content uses v-show rather than v-if: a section may hold canvases with
  * ResizeObservers (e.g. the Statistic histogram), and unmounting those on
@@ -13,16 +13,9 @@
 import { ref, useId } from 'vue'
 import SvgIcon from '@/shared/components/SvgIcon.vue'
 
-const props = withDefaults(
-  defineProps<{
-    title: string
-    /** Initial open state; ignored after mount. */
-    defaultOpen?: boolean
-  }>(),
-  { defaultOpen: false },
-)
+defineProps<{ title: string }>()
 
-const open = ref(props.defaultOpen)
+const open = ref(false)
 const contentId = useId()
 </script>
 

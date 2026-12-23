@@ -1,10 +1,11 @@
 import type { File } from '@/features/datasets/types/dataset'
 import type { FileMetadataPatch } from '@/features/datasets/api/datasetApi'
+import { hasDisallowedChars } from '@/shared/utils/normalizeOtherInput'
 
 /**
  * 文件元数据编辑草稿 ⇄ PATCH 载荷转换（纯函数）。
  *
- * 草稿键直接用后端 snake_case（16 个可改字段：12 个字符串 + 4 个数值），避免双向映射；
+ * 草稿键直接用后端 snake_case，避免双向映射；
  * 初始化从 camelCase 的 File 显式搬运，差量构建只发真正变化的键。
  *
  * 数值字段在草稿里保持字符串（输入框天然是字符串），构建载荷时才转成 number：
@@ -14,7 +15,7 @@ import type { FileMetadataPatch } from '@/features/datasets/api/datasetApi'
 /** 后端字符串字段上限；按 Unicode 码点计数，避免 emoji 等代理对被算成 2 个字符。 */
 export const FILE_METADATA_MAX_STRING_LENGTH = 128
 
-/** 12 个字符串可改字段：snake_case 键 = PATCH 载荷键 */
+/** 字符串可改字段：snake_case 键 = PATCH 载荷键 */
 export const FILE_METADATA_TEXT_KEYS = [
   'organism',
   'organism_part',
@@ -27,6 +28,7 @@ export const FILE_METADATA_TEXT_KEYS = [
   'solvent',
   'polarity',
   'ionisation_source',
+  'instrument_model',
   'analyzer',
 ] as const
 
@@ -38,7 +40,7 @@ export const FILE_METADATA_NUMBER_KEYS = [
   'mz',
 ] as const
 
-/** 16 个可改字段（spectrum_mode / storage_mode 已不可改，不在其中） */
+/** 可改字段（spectrum_mode / storage_mode 已不可改，不在其中） */
 export const FILE_METADATA_KEYS = [
   ...FILE_METADATA_TEXT_KEYS,
   ...FILE_METADATA_NUMBER_KEYS,
@@ -64,6 +66,7 @@ const FILE_FIELD_NAMES: Record<FileMetadataKey, keyof File> = {
   solvent: 'solvent',
   polarity: 'polarity',
   ionisation_source: 'ionSource',
+  instrument_model: 'instrumentModel',
   analyzer: 'analyzer',
   pixel_size_horizontal: 'pixelSizeHorizontal',
   pixel_size_vertical: 'pixelSizeVertical',
@@ -74,10 +77,6 @@ const FILE_FIELD_NAMES: Record<FileMetadataKey, keyof File> = {
 function toDraftString(value: unknown): string {
   if (value === null || value === undefined) return ''
   return String(value)
-}
-
-export function isFileMetadataTextKey(key: FileMetadataKey): key is FileMetadataTextKey {
-  return (FILE_METADATA_TEXT_KEYS as readonly string[]).includes(key)
 }
 
 export function isFileMetadataNumberKey(key: FileMetadataKey): key is FileMetadataNumberKey {
@@ -185,7 +184,7 @@ export function findFileMetadataNumberAdjustments(
   return adjustments
 }
 
-export type FileMetadataDraftErrorKind = 'tooLong' | 'invalidNumber'
+export type FileMetadataDraftErrorKind = 'tooLong' | 'invalidChars' | 'invalidNumber'
 
 export interface FileMetadataDraftError {
   key: FileMetadataKey
@@ -205,6 +204,8 @@ export function validateFileMetadataDraft(
       }
     } else if (!isValidFileMetadataString(draft[key])) {
       errors.push({ key, kind: 'tooLong' })
+    } else if (hasDisallowedChars(draft[key])) {
+      errors.push({ key, kind: 'invalidChars' })
     }
   }
   return errors

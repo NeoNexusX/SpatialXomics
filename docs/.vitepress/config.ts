@@ -9,8 +9,8 @@ import { defineConfig } from 'vitepress'
 //   - base 必须与 docker/nginx.conf.template 的 location /docs/ 对齐
 //
 //   层级：语言（最高） → 分类（dev / ...） → 文档
-//     docs/en/dev/*.md  → 默认语言 English，URL 去掉 /en 前缀
-//     docs/zh/dev/*.md  → 简体中文，URL 带 /zh 前缀
+//     docs/zh/dev/*.md  → 默认语言 简体中文，URL 去掉 /zh 前缀
+//     docs/en/dev/*.md  → English，URL 带 /en 前缀
 // ============================================================
 
 const REPO = 'https://github.com/NeoNexusX/SpatialXomics'
@@ -19,41 +19,41 @@ const YEAR = new Date().getFullYear()
 
 const en = {
   nav: [
-    { text: 'Guide', link: '/guide/getting-started' },
-    { text: 'Development', link: '/dev/tech-stack' },
+    { text: 'Guide', link: '/en/guide/getting-started' },
+    { text: 'Development', link: '/en/dev/tech-stack' },
   ],
   sidebar: {
-    '/guide/': [
+    '/en/guide/': [
       {
         text: 'Guide',
         items: [
-          { text: 'Getting Started', link: '/guide/getting-started' },
-          { text: 'Account Management', link: '/guide/account-management' },
-          { text: 'Finding Datasets', link: '/guide/finding-datasets' },
-          { text: 'Collections', link: '/guide/collections' },
-          { text: 'Dataset Overview', link: '/guide/dataset-overview' },
-          { text: 'Data Visualization', link: '/guide/data-visualization' },
-          { text: 'Data Annotation', link: '/guide/data-annotation' },
-          { text: 'Visualization Toolbox', link: '/guide/visualization-toolbox' },
-          { text: 'SXO-Harness Agent', link: '/guide/sxo-harness' },
-          { text: 'Database', link: '/guide/database' },
-          { text: 'Upload Data', link: '/guide/upload-data' },
-          { text: 'Dataset Analysis', link: '/guide/dataset-analysis' },
-          { text: 'Workspace', link: '/guide/workspace' },
-          { text: 'Navigation', link: '/guide/navigation' },
+          { text: 'Getting Started', link: '/en/guide/getting-started' },
+          { text: 'Account Management', link: '/en/guide/account-management' },
+          { text: 'Finding Datasets', link: '/en/guide/finding-datasets' },
+          { text: 'Collections', link: '/en/guide/collections' },
+          { text: 'Dataset Overview', link: '/en/guide/dataset-overview' },
+          { text: 'Data Visualization', link: '/en/guide/data-visualization' },
+          { text: 'Data Annotation', link: '/en/guide/data-annotation' },
+          { text: 'Visualization Toolbox', link: '/en/guide/visualization-toolbox' },
+          { text: 'SXO-Harness Agent', link: '/en/guide/sxo-harness' },
+          { text: 'Database', link: '/en/guide/database' },
+          { text: 'Upload Data', link: '/en/guide/upload-data' },
+          { text: 'Dataset Analysis', link: '/en/guide/dataset-analysis' },
+          { text: 'Workspace', link: '/en/guide/workspace' },
+          { text: 'Navigation', link: '/en/guide/navigation' },
         ],
       },
     ],
-    '/dev/': [
+    '/en/dev/': [
       {
         text: 'Development',
         items: [
-          { text: 'Tech Stack', link: '/dev/tech-stack' },
-          { text: 'Frontend Architecture', link: '/dev/frontend-architecture' },
-          { text: 'Agent Architecture', link: '/dev/agent-architecture' },
-          { text: 'Testing and E2E', link: '/dev/testing' },
-          { text: 'Icon Guidelines', link: '/dev/icon-guidelines' },
-          { text: 'Documentation Maintenance', link: '/dev/doc-maintenance' },
+          { text: 'Tech Stack', link: '/en/dev/tech-stack' },
+          { text: 'Frontend Architecture', link: '/en/dev/frontend-architecture' },
+          { text: 'Agent Architecture', link: '/en/dev/agent-architecture' },
+          { text: 'Testing and E2E', link: '/en/dev/testing' },
+          { text: 'Icon Guidelines', link: '/en/dev/icon-guidelines' },
+          { text: 'Documentation Maintenance', link: '/en/dev/doc-maintenance' },
         ],
       },
     ],
@@ -69,41 +69,41 @@ const en = {
 
 const zh = {
   nav: [
-    { text: '指南', link: '/zh/guide/getting-started' },
-    { text: '开发', link: '/zh/dev/tech-stack' },
+    { text: '指南', link: '/guide/getting-started' },
+    { text: '开发', link: '/dev/tech-stack' },
   ],
   sidebar: {
-    '/zh/guide/': [
+    '/guide/': [
       {
         text: '指南',
         items: [
-          { text: '快速开始', link: '/zh/guide/getting-started' },
-          { text: '账户管理', link: '/zh/guide/account-management' },
-          { text: '查找数据集', link: '/zh/guide/finding-datasets' },
-          { text: '数据集合', link: '/zh/guide/collections' },
-          { text: '数据集总览', link: '/zh/guide/dataset-overview' },
-          { text: '数据可视化', link: '/zh/guide/data-visualization' },
-          { text: '数据注释', link: '/zh/guide/data-annotation' },
-          { text: '可视化工具箱', link: '/zh/guide/visualization-toolbox' },
-          { text: 'SXO-Harness 助手', link: '/zh/guide/sxo-harness' },
-          { text: '数据库', link: '/zh/guide/database' },
-          { text: '上传数据集', link: '/zh/guide/upload-data' },
-          { text: '数据集分析', link: '/zh/guide/dataset-analysis' },
-          { text: '工作台', link: '/zh/guide/workspace' },
-          { text: '导航说明', link: '/zh/guide/navigation' },
+          { text: '快速开始', link: '/guide/getting-started' },
+          { text: '账户管理', link: '/guide/account-management' },
+          { text: '查找数据集', link: '/guide/finding-datasets' },
+          { text: '数据集合', link: '/guide/collections' },
+          { text: '数据集总览', link: '/guide/dataset-overview' },
+          { text: '数据可视化', link: '/guide/data-visualization' },
+          { text: '数据注释', link: '/guide/data-annotation' },
+          { text: '可视化工具箱', link: '/guide/visualization-toolbox' },
+          { text: 'SXO-Harness 助手', link: '/guide/sxo-harness' },
+          { text: '数据库', link: '/guide/database' },
+          { text: '上传数据集', link: '/guide/upload-data' },
+          { text: '数据集分析', link: '/guide/dataset-analysis' },
+          { text: '工作台', link: '/guide/workspace' },
+          { text: '导航说明', link: '/guide/navigation' },
         ],
       },
     ],
-    '/zh/dev/': [
+    '/dev/': [
       {
         text: '开发',
         items: [
-          { text: '技术栈', link: '/zh/dev/tech-stack' },
-          { text: '前端架构边界', link: '/zh/dev/frontend-architecture' },
-          { text: 'Agent 架构', link: '/zh/dev/agent-architecture' },
-          { text: '测试与 E2E', link: '/zh/dev/testing' },
-          { text: '图标使用规范', link: '/zh/dev/icon-guidelines' },
-          { text: '文档维护', link: '/zh/dev/doc-maintenance' },
+          { text: '技术栈', link: '/dev/tech-stack' },
+          { text: '前端架构边界', link: '/dev/frontend-architecture' },
+          { text: 'Agent 架构', link: '/dev/agent-architecture' },
+          { text: '测试与 E2E', link: '/dev/testing' },
+          { text: '图标使用规范', link: '/dev/icon-guidelines' },
+          { text: '文档维护', link: '/dev/doc-maintenance' },
         ],
       },
     ],
@@ -114,6 +114,14 @@ const zh = {
   },
   lastUpdated: { text: '最后更新于' },
   docFooter: { prev: '上一页', next: '下一页' },
+  outline: { label: '本页目录' },
+  sidebarMenuLabel: '菜单',
+  returnToTopLabel: '返回顶部',
+  langMenuLabel: '切换语言',
+  darkModeSwitchLabel: '外观',
+  lightModeSwitchTitle: '切换到浅色模式',
+  darkModeSwitchTitle: '切换到深色模式',
+  skipToContentLabel: '跳到正文',
   footer: { copyright: `版权所有 © ${YEAR} @Bionet Team` },
 }
 
@@ -122,8 +130,8 @@ export default defineConfig({
   outDir: '../dist-docs',  // 输出到项目根 dist-docs（供 Dockerfile 拷贝）
   title: 'SpatialXomics',
   description: 'SpatialXomics 项目文档',
-  // English 为默认语言：源文件放 en/，URL 去掉 /en 前缀（服务于 /docs/）
-  rewrites: { 'en/:rest*': ':rest*' },
+  // 简体中文为默认语言：源文件放 zh/，URL 去掉 /zh 前缀（服务于 /docs/）
+  rewrites: { 'zh/:rest*': ':rest*' },
   // ignoreDeadLinks 保持默认 false：死链即构建失败，靠修链接保证文档质量
   // 豁免 SPA 路由路径：/mydatasets 和 /datasets 是前端路由，非文档页面
   ignoreDeadLinks: [/^\/mydatasets/, /^\/datasets/],
@@ -156,17 +164,35 @@ export default defineConfig({
     ],
   },
   markdown: {
-    math: true,            // 数学公式（需依赖 markdown-it-mathjax3）
     // 提示容器(::: tip/warning/danger/details)、代码导入(<<< @/path)、
     // emoji(:tada:)、目录([[toc]]) 均为 VitePress 默认开启，无需额外配置
   },
   // 站点级共享主题配置（各 locale 的 themeConfig 会在此基础上合并）
   themeConfig: {
-    search: { provider: 'local' }, // 站内全文搜索：纯前端，无需后端服务
+    // 站内全文搜索：纯前端，无需后端服务
+    search: {
+      provider: 'local',
+      options: {
+        locales: {
+          root: {
+            translations: {
+              button: { buttonText: '搜索', buttonAriaLabel: '搜索' },
+              modal: {
+                noResultsText: '没有找到结果',
+                resetButtonTitle: '清除',
+                displayDetails: '显示详情',
+                backButtonTitle: '返回',
+                footer: { selectText: '打开', navigateText: '切换', closeText: '关闭' },
+              },
+            },
+          },
+        },
+      },
+    },
     socialLinks: [{ icon: 'github', link: REPO }],
   },
   locales: {
-    root: { label: 'English', lang: 'en', themeConfig: en },
-    zh: { label: '简体中文', lang: 'zh-CN', link: '/zh/', themeConfig: zh },
+    root: { label: '简体中文', lang: 'zh-CN', themeConfig: zh },
+    en: { label: 'English', lang: 'en', link: '/en/', themeConfig: en },
   },
 })

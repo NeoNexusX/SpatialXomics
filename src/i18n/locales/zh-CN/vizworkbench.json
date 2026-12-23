@@ -224,8 +224,7 @@
       "maskBuildFailed": "区域掩膜构建失败，请确认 KMeans / ROI / 导入掩膜数据可用",
       "emptyRegion": "至少有一个区域不包含像素",
       "noBins": "所选区域内没有 m/z 峰",
-      "needsPixelMajor": "区域比较需要 pixel-major 谱数据组（zarr v1.1）",
-      "noMzAxis": "m/z 轴不可用"
+      "needsPixelMajor": "区域比较需要 pixel-major 谱数据组（zarr v1.1）"
     },
     "kmeans": {
       "cluster": "聚类 {id}"

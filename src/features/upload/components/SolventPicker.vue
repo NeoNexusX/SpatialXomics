@@ -42,7 +42,9 @@
           :placeholder="$t('upload.solvent.customUnitPlaceholder')"
           :aria-label="$t('upload.solvent.unit')"
         />
-        <span v-if="customUnitError" class="kawaru-text-75 text-error mt-0.5 w-24">{{ customUnitError }}</span>
+        <span v-if="customUnitError" class="kawaru-text-75 text-error mt-0.5 w-24">{{
+          customUnitError
+        }}</span>
       </div>
 
       <div class="flex-[2] min-w-0">
@@ -52,7 +54,6 @@
           :label-of="vocabLabel"
           :placeholder="$t('common.input.selectShort')"
           :other-placeholder="$t('common.input.specifyOther')"
-          :custom-input-mode="customInputMode"
           :max-length="maxLength"
           hide-label
         />
@@ -68,8 +69,9 @@
       </button>
     </div>
 
-    <!-- Error -->
-    <span v-if="error" class="kawaru-text-87 text-error">{{ error }}</span>
+    <span v-if="triedAdd && missingSolvent" class="kawaru-text-87 text-error">
+      {{ $t('upload.solvent.selectSolvent') }}
+    </span>
 
     <!-- Solvent list -->
     <div v-if="solventEntries.length > 0" class="flex flex-col gap-1">
@@ -108,13 +110,17 @@ import {
   parseSolventEntry,
   type SolventUnit,
 } from '@/features/datasets/utils/solventEntry'
+import {
+  englishOnlyError,
+  hasDisallowedChars,
+  normalizeOtherInput,
+} from '@/shared/utils/normalizeOtherInput'
 import { t } from '@/i18n'
 
 const props = defineProps<{
   modelValue: string
   solventOptions: readonly string[]
-  customInputMode?: 'normalized' | 'verbatim'
-  maxLength?: number
+  maxLength?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -131,45 +137,35 @@ const amountStr = ref('')
 const unitSelection = ref<SolventUnit | typeof CUSTOM_UNIT>('%')
 const customUnit = ref('')
 const selectedSolvent = ref('')
-const error = ref('')
-
-// Parse amount string to number (null if invalid)
-const amount = computed(() => {
-  const val = parseFloat(amountStr.value)
-  if (isNaN(val)) return null
-  return val
-})
-
-// 实际单位：下拉选了 Other 时取自填值
-const effectiveUnit = computed(() => {
-  return unitSelection.value === CUSTOM_UNIT ? customUnit.value.trim() : unitSelection.value
-})
-
-// 百分比是组成比例（0 < x ≤ 100，0.1% TFA 这类小比例也合法）；浓度只要求 > 0
-function amountMessage(): string {
-  return effectiveUnit.value === '%'
-    ? t('upload.solvent.percentageError')
-    : t('upload.solvent.concentrationError')
-}
+const triedAdd = ref(false)
+const amount = computed(() => Number(amountStr.value))
+const effectiveUnit = computed(() =>
+  unitSelection.value === CUSTOM_UNIT ? normalizeOtherInput(customUnit.value) : unitSelection.value,
+)
 
 const customUnitError = computed(() => {
-  if (unitSelection.value !== CUSTOM_UNIT || customUnit.value.trim()) return ''
-  return t('upload.solvent.customUnitRequired')
+  if (unitSelection.value !== CUSTOM_UNIT) return ''
+  if (!effectiveUnit.value) return t('upload.solvent.customUnitRequired')
+  return englishOnlyError(effectiveUnit.value)
 })
 
-const isValidAmount = computed(() => {
-  const val = amount.value
-  if (val === null || val <= 0) return false
-  // 自填单位填成 % 时同样按比例上限校验
-  return effectiveUnit.value === '%' ? val <= 100 : true
-})
-
+// 百分比上限 100，浓度只要求正数。自填的 % 同样按比例校验。
 const amountError = computed(() => {
-  if (!amountStr.value) return ''
-  // 单位还没填时只提示单位错误，避免同时报两条
-  if (customUnitError.value) return ''
-  return isValidAmount.value ? '' : amountMessage()
+  if ((!amountStr.value && !triedAdd.value) || customUnitError.value) return ''
+  const percentage = effectiveUnit.value === '%'
+  const value = amount.value
+  if (Number.isFinite(value) && value > 0 && (!percentage || value <= 100)) return ''
+  return percentage ? t('upload.solvent.percentageError') : t('upload.solvent.concentrationError')
 })
+const missingSolvent = computed(() => !selectedSolvent.value || selectedSolvent.value === 'Other')
+const canAdd = computed(
+  () =>
+    !!amountStr.value &&
+    !customUnitError.value &&
+    !amountError.value &&
+    !missingSolvent.value &&
+    !hasDisallowedChars(selectedSolvent.value),
+)
 
 // Parse existing solvent string into entries
 const solventEntries = computed(() => {
@@ -187,38 +183,16 @@ function entryLabel(entry: string): string {
   return formatSolventEntry(parsed.value, parsed.unit, vocabLabel(parsed.name))
 }
 
-// Can add check
-const canAdd = computed(() => {
-  return isValidAmount.value && effectiveUnit.value !== '' && selectedSolvent.value.trim() !== ''
-})
-
-// Add solvent
 function addSolvent() {
-  error.value = ''
+  // 按回车和点击按钮走同一套校验。
+  triedAdd.value = true
+  if (!canAdd.value) return
 
-  if (customUnitError.value) {
-    error.value = customUnitError.value
-    return
-  }
+  const entry = formatSolventEntry(amount.value, effectiveUnit.value, selectedSolvent.value)
+  emit('update:modelValue', [...solventEntries.value, entry].join(', '))
 
-  if (!isValidAmount.value) {
-    error.value = amountError.value || amountMessage()
-    return
-  }
-
-  if (!selectedSolvent.value.trim()) {
-    error.value = t('upload.solvent.selectSolvent')
-    return
-  }
-
-  const newEntry = formatSolventEntry(amount.value!, effectiveUnit.value, selectedSolvent.value.trim())
-  const currentEntries = solventEntries.value.length > 0
-    ? [...solventEntries.value, newEntry]
-    : [newEntry]
-
-  emit('update:modelValue', currentEntries.join(', '))
-
-  // Reset (单位保留：连续添加同类添加剂时不用重复切换)
+  // 保留单位，方便连续添加同类添加剂。
+  triedAdd.value = false
   amountStr.value = ''
   selectedSolvent.value = ''
 }
@@ -233,6 +207,6 @@ function removeSolvent(index: number) {
 // Clear all
 function clearAll() {
   emit('update:modelValue', '')
-  error.value = ''
+  triedAdd.value = false
 }
 </script>

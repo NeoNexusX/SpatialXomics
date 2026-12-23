@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { fillInstrumentDefaults } from '../constants/instruments'
 import SelectWithOther from '@/shared/components/SelectWithOther.vue'
 import SolventPicker from '@/features/upload/components/SolventPicker.vue'
 import { SOLVENTS } from '@/features/datasets/constants/datasetMetadata'
@@ -14,7 +15,6 @@ import { t } from '@/i18n'
 import { mapItemToDataset } from '@/features/datasets/mappers/datasetMapper'
 import { patchFileMetadata } from '@/features/datasets/api/datasetApi'
 import {
-  FILE_METADATA_MAX_STRING_LENGTH,
   findFileMetadataNumberAdjustments,
   parseFileMetadataValidationIssues,
   type FileMetadataDraft,
@@ -27,6 +27,8 @@ import { useToast } from '@/shared/composables/useToast'
 const props = defineProps<{
   open: boolean
   dataset: File | null
+  /** 管理员在公开列表里改别人的数据：显示提示 */
+  asAdmin?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -144,7 +146,7 @@ async function save() {
       if (session === editSession.value) emit('close')
     }
   } catch (err) {
-    saving.value = false
+    saving.value = false // 先解锁输入框，422 处理才能聚焦出错字段
     if (session === editSession.value) await handleSaveError(err, submitted)
   } finally {
     saving.value = false
@@ -175,6 +177,12 @@ function close() {
         {{ dataset?.filename || dataset?.name }}
       </p>
 
+      <p
+        v-if="asAdmin && dataset"
+        class="alert alert-info alert-soft text-base-content kawaru-text-81 mb-3"
+      >
+        {{ $t('datasets.metadata.adminNotice', { user: dataset.submitter || '—' }) }}
+      </p>
       <p v-if="hasFieldErrors" role="alert" class="text-error kawaru-text-81 mb-3">
         {{ $t('datasets.metadata.invalidFields') }}
       </p>
@@ -193,6 +201,7 @@ function close() {
         >
           {{ $t('upload.form.acquisitionInfo') }}
         </h4>
+        <p class="kawaru-text-75 text-base-content/60 mb-2">{{ $t('common.meta.instrumentHint') }}</p>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
           <div
             v-for="field in instrumentFields"
@@ -203,13 +212,15 @@ function close() {
             <SelectWithOther
               v-model="draft[field.key]"
               :label="field.label"
-              :options="field.suggestions"
+              :options="field.options"
+              :group-of="field.key === 'instrument_model' ? field.groupOf : undefined"
+              @change="field.key === 'instrument_model' && draft && fillInstrumentDefaults(draft, $event)"
               :label-of="vocabLabel"
               :placeholder="$t('datasets.metadata.notSpecified')"
               placeholder-selectable
               :other-placeholder="$t('common.input.specifyOther')"
-              :max-length="FILE_METADATA_MAX_STRING_LENGTH"
-              custom-input-mode="verbatim"
+              :max-length="null"
+              allow-empty
               :error="fieldError(field.key)"
             />
           </div>
@@ -262,8 +273,8 @@ function close() {
               :placeholder="$t('datasets.metadata.notSpecified')"
               placeholder-selectable
               :other-placeholder="$t('common.input.specifyOther')"
-              :max-length="FILE_METADATA_MAX_STRING_LENGTH"
-              custom-input-mode="verbatim"
+              :max-length="null"
+              allow-empty
               :error="fieldError(field.key)"
             />
           </div>
@@ -274,8 +285,7 @@ function close() {
             <SolventPicker
               v-model="draft.solvent"
               :solvent-options="SOLVENTS"
-              :max-length="FILE_METADATA_MAX_STRING_LENGTH"
-              custom-input-mode="verbatim"
+              :max-length="null"
             />
             <span v-if="fieldError('solvent')" class="kawaru-text-75 text-error mt-0.5">
               {{ fieldError('solvent') }}

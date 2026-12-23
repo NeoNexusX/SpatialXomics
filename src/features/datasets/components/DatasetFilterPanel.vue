@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { getInstrumentFilters } from '@/features/datasets/constants/fileMetadataFields'
 import TagInput from '@/shared/components/TagInput.vue'
 import {
-  ANALYZERS,
   CONDITIONS,
   EXPERIMENT_TYPES,
-  ION_SOURCES,
   MALDI_MATRICES,
   MALDI_MATRIX_APPLICATIONS,
   ORGANISMS,
@@ -38,6 +37,7 @@ interface FilterField {
   type: 'text' | 'multi'
   placeholder?: string
   options?: readonly string[]
+  groupOf?: (value: string) => string | undefined
 }
 
 // 字段 key 与选项值是发给后端的筛选参数（英文）；label / placeholder 随界面语言变化
@@ -55,8 +55,7 @@ const fields = computed<FilterField[]>(() => {
     { key: 'maldi_matrix_application', label: t('datasets.field.matrixApplication'), type: 'multi', options: MALDI_MATRIX_APPLICATIONS },
     { key: 'solvent', label: t('common.meta.solvent'), type: 'multi', options: SOLVENTS },
     { key: 'polarity', label: t('common.meta.polarity'), type: 'multi', options: POLARITIES },
-    { key: 'ionisation_source', label: t('common.meta.ionisationSource'), type: 'multi', options: ION_SOURCES },
-    { key: 'analyzer', label: t('common.meta.analyzer'), type: 'multi', options: ANALYZERS },
+    ...getInstrumentFilters(),
     { key: 'first_uploaded_by', label: t('datasets.field.submittedBy'), type: 'text', placeholder: t('datasets.filter.submitterPlaceholder') },
   ]
   return list
@@ -101,6 +100,7 @@ const resetFilters = () => {
         :model-value="filters[field.key] as string[]"
         @update:model-value="filters[field.key] = $event"
         :options="field.options ?? []"
+        :group-of="field.groupOf"
         :label-of="vocabLabel"
         :name="field.label"
         :placeholder="$t('datasets.filter.any')"

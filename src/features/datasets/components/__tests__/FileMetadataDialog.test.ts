@@ -92,9 +92,9 @@ describe('FileMetadataDialog', () => {
   // 预填/脏检查/取消与 E2E datasets.spec 编辑弹窗用例正面重叠，
   // 溶剂组装语义归 SolventPicker.test。保留表单校验与保存竞态。
 
-  it('preserves scientific casing, Unicode, spaces and symbols when custom text loses focus', async () => {
+  it('keeps scientific casing, Greek letters, spaces and symbols when custom text loses focus', async () => {
     const wrapper = await openDialog()
-    const value = '小鼠 α-组织 / pH 7.4; MALDI-2 + timsTOF fleX'
+    const value = 'α-Tissue / pH 7.4; MALDI-2 + timsTOF fleX (37 °C, 5 µm)'
     const input = wrapper.get('[data-field="organism"] input')
     await input.setValue(value)
     await input.trigger('blur')
@@ -103,14 +103,35 @@ describe('FileMetadataDialog', () => {
     expect(patchFileMetadata).toHaveBeenCalledWith(PUBLIC_ID, { organism: value })
   })
 
-  it('accepts 128 Unicode code points after blur without the old 50-character limit', async () => {
+  it('accepts 128 characters after blur without the old 50-character limit', async () => {
     const wrapper = await openDialog()
     const input = wrapper.get('[data-field="organism"] input')
-    await input.setValue('😀'.repeat(128))
+    await input.setValue('α'.repeat(128))
     await input.trigger('blur')
     expect(findSaveButton(wrapper).attributes('disabled')).toBeUndefined()
     await save(wrapper)
-    expect(patchFileMetadata).toHaveBeenCalledWith(PUBLIC_ID, { organism: '😀'.repeat(128) })
+    expect(patchFileMetadata).toHaveBeenCalledWith(PUBLIC_ID, { organism: 'α'.repeat(128) })
+  })
+
+  it('names the unsupported characters once and blocks saving', async () => {
+    const wrapper = await openDialog()
+    await wrapper.get('[data-field="organism"] input').setValue('小鼠 kidney')
+    const field = wrapper.get('[data-field="organism"]').text()
+    expect(field.match(/English characters only\. Not supported: 小, 鼠/g)).toHaveLength(1)
+    expect(findSaveButton(wrapper).attributes('disabled')).toBeDefined()
+    await save(wrapper)
+    expect(patchFileMetadata).not.toHaveBeenCalled()
+  })
+
+  it('replaces full-width punctuation, curly quotes and dashes', async () => {
+    const wrapper = await openDialog()
+    await wrapper.get('[data-field="condition"] select').setValue('Other')
+    const text = wrapper.get('[data-field="condition"] input')
+    await text.setValue('Alzheimer’s（APP/PS1）– 6 months')
+    await save(wrapper)
+    expect(patchFileMetadata).toHaveBeenCalledWith(PUBLIC_ID, {
+      condition: "Alzheimer's(APP/PS1)- 6 months",
+    })
   })
 
   it('clears custom text and selected vocabulary fields without submitting the Other placeholder', async () => {
@@ -119,12 +140,12 @@ describe('FileMetadataDialog', () => {
     expect(wrapper.get('[data-field="organism"] input').element).toHaveProperty('value', '')
     await wrapper.get('[data-field="polarity"] select').setValue('')
     await wrapper.get('[data-field="analyzer"] select').setValue('Other')
-    await wrapper.get('[data-field="analyzer"] input').setValue('custom FTICR + 中文')
+    await wrapper.get('[data-field="analyzer"] input').setValue('custom FTICR + α')
     await save(wrapper)
     expect(patchFileMetadata).toHaveBeenCalledWith(PUBLIC_ID, {
       organism: '',
       polarity: '',
-      analyzer: 'custom FTICR + 中文',
+      analyzer: 'custom FTICR + α',
     })
   })
 

@@ -8,7 +8,7 @@ import { DEFAULT_ENGINE_CONFIG } from '../score'
 import { buildAnnotationCsv } from '../format'
 import { csvLines, splitCsvLine } from '../csv'
 import { decoyElementIndex, decoyElementPool, decoyShift } from '../decoys'
-import { ADDUCT_BY_ID, adductMz } from '@/shared/chem/adducts'
+import { ADDUCT_BY_ID } from '@/shared/chem/adducts'
 import type { AdductId } from '@/shared/chem/adducts'
 import type {
   AnnotationResult,
@@ -120,10 +120,8 @@ describe('AnnotationSession (positive fixture)', () => {
     expect(pc364[0]!.peak).toBe(na.peak)
   })
 
-  it('lists enabled adducts that were not detected', () => {
-    const pc321 = result.molecules.find((m) => m.candidates[0]?.name === 'PC 32:1')!
+  it('gives rows only to the adducts that were detected', () => {
     expect(ionsOf(result, 'PC 32:1').map((i) => i.adduct)).toEqual(['M+K'])
-    expect(pc321.missing.map((m) => m.adduct).sort()).toEqual(['M+H', 'M+Na'])
   })
 
   it('leaves default-off adducts out until they are enabled', () => {
@@ -279,7 +277,7 @@ describe('spatial calculation scope', () => {
     const mass = Float64Array.from({ length: count }, (_, i) => 200 + 1000 * i)
     const observed = new Set<number>()
     for (let mol = 0; mol < count; mol++) {
-      observed.add(adductMz(mass[mol]!, def))
+      observed.add(mass[mol]! + def.shift)
       for (let r = 0; r < replicates; r++) {
         const element = pool[decoyElementIndex(mol, 0, r, seed, pool.length)]!
         // Decoy 的质量分略低于全部目标，验证“全部”模式不会沿用排名阈值或任务上限。

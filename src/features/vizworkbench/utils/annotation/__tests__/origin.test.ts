@@ -20,7 +20,6 @@ function molecule(id: number, ...origins: (CandidateOrigin | undefined)[]): Mole
       ...(origin ? { origin } : {}),
     })),
     ionIds: [id],
-    missing: [],
   }
 }
 

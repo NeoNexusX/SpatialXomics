@@ -5,7 +5,6 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/shared/auth/authStore'
 import { useToast } from '@/shared/composables/useToast'
 import { useConfirmDelete } from '@/shared/composables/useConfirmDelete'
-import { getConfig } from '@/shared/config/runtimeConfig'
 import {
   deleteAdminUser,
   listAdminUsers,
@@ -24,7 +23,6 @@ export function useUserManagement() {
 
   const pager = usePagination(() => fetchUsers())
   const { page: currentPage, size: pageSize } = pager
-  const pageSizeOptions = getConfig().pagination.pageSizeOptions
 
   // State
   const users = ref<AdminUser[]>([])
@@ -185,7 +183,6 @@ export function useUserManagement() {
     stats,
     currentPage,
     pageSize,
-    pageSizeOptions,
     meta: pager.meta,
     pageRange: pager.pageRange,
     fetchUsers,

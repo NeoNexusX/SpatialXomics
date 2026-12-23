@@ -69,6 +69,7 @@ export interface CollectionMember {
   tissueModification: string | null
   polarity: string | null
   ionSource: string | null
+  instrumentModel?: string | null
   analyzer: string | null
 }
 
@@ -96,6 +97,7 @@ export interface CollectionMetadata {
   tissue_modification?: string[]
   polarity?: string[]
   ionisation_source?: string[]
+  instrument_model?: string[]
   analyzer?: string[]
   // 集合级数值型仪器字段（pixel_size_horizontal / pixel_size_vertical /
   // resolving_power / mz）已下线，响应中不再返回；文件级同名字段不受影响
@@ -103,7 +105,7 @@ export interface CollectionMetadata {
 
 /**
  * POST /collections 请求体；file_public_ids 数组顺序 = position 1..n。
- * 元数据字段与 PATCH 一一对应（后端 CollectionCreate 同样接收全部 18 个），
+ * 元数据字段与 PATCH 一一对应（后端 CollectionCreate 同样接收这些字段），
  * 所以创建时就能带上元数据，不必建完再 PATCH 一次；空值不发送。
  */
 export type CollectionCreatePayload = Partial<CollectionMetadata> & {

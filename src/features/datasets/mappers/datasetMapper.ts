@@ -1,3 +1,4 @@
+import { readInstrument } from '../constants/instruments'
 import type { File } from '@/features/datasets/types/dataset'
 import { toFilePublicId } from '../utils/publicId'
 
@@ -56,7 +57,7 @@ export function mapItemToDataset(item: any, index = 0): File {
     // MS Analysis
     polarity: item.polarity || '',
     ionSource: item.ionisation_source || '',
-    analyzer: item.analyzer || '',
+    ...readInstrument(item.instrument_model, item.analyzer),
     pixelSizeHorizontal: item.pixel_size_horizontal,
     pixelSizeVertical: item.pixel_size_vertical,
     resolvingPower: item.resolving_power,

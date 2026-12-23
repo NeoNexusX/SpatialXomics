@@ -4,9 +4,6 @@ import { ENV } from '@/shared/config/env'
 import { defineTool, TOOL_RESULT_CHARS_EVIDENCE } from '../tools'
 import { searchExa } from './exa'
 
-export { searchExa, searchExaResults } from './exa'
-export type { ExaSearchResult } from './exa'
-
 export const name = 'tool-exa-search'
 export const inject = ['tools']
 

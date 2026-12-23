@@ -198,13 +198,7 @@ export async function uploadImzmlZipFileOSS({
           percent: 100,
           message: t('upload.progress.reusedOnServer'),
         })
-        return {
-          public_id: filePublicId,
-          fileHash,
-          oss_path: '',
-          reused: true,
-          datasetName: normalizedFilename,
-        }
+        return { reused: true, datasetName: normalizedFilename }
       }
 
       // -----------------------------------------------------------
@@ -485,14 +479,7 @@ export async function uploadImzmlZipFileOSS({
     onProgress?.({ stage: 'completed', percent: 100, message: t('upload.progress.complete') })
     await cleanupResumable()
 
-    return {
-      public_id: filePublicId,
-      fileHash,
-      oss_path: ossData.oss_path,
-      reused: false,
-      datasetName: normalizedFilename,
-      totalSourceBytes: sourceBytes,
-    }
+    return { reused: false, datasetName: normalizedFilename }
   } catch (err: any) {
     // 会话的处置权由这个 switch 独占。先封住 persist()，
     // 免得还在飞的消费者把已作废的 uploadId 写回去。

@@ -64,6 +64,7 @@
       "detectorResolvingPower": "Detector resolving power",
       "sampleMetadata": "Sample Metadata",
       "sampleGrowthConditions": "Sample Growth Conditions",
+      "matrixSolvent": "Matrix Solvent",
       "maldiMatrixApplication": "MALDI Matrix Application",
       "pixelSizeError": "Pixel size must be an integer between 1 and 200",
       "modeChangeTitle": "Change {field}?",
@@ -85,7 +86,8 @@
     "validation": {
       "required": "{field} is required.",
       "specifyCustom": "Please specify custom value for {field}.",
-      "pixelRange": "{field} must be an integer between 1 and 200."
+      "pixelRange": "{field} must be an integer between 1 and 200.",
+      "fieldError": "{field}: {error}"
     },
     "toast": {
       "parseFailed": "Failed to parse imzML metadata",
@@ -103,7 +105,6 @@
       "noSession": "No pending upload session to resume",
       "mismatchedSource": "The selected files do not match the pending upload. Pick the same .imzML and .ibd pair, or discard the pending upload.",
       "notReproducible": "The archive could not be reproduced byte-for-byte (the browser or its compression implementation likely changed), so the partial upload was discarded. Please upload again.",
-      "invalidImzml": "File does not appear to be a valid imzML",
       "partFailed": "Part {part} failed after {attempts} attempts: {detail}"
     }
   }

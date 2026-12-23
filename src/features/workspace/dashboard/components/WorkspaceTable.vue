@@ -41,8 +41,7 @@
             <tr
               v-for="r in rows"
               :key="r.id"
-              class="hover:bg-base-300 transition-colors kawaru-text-87"
-              :style="{ cursor: rowCursor }"
+              class="cursor-pointer hover:bg-base-300 transition-colors kawaru-text-87"
             >
               <td class="font-medium truncate text-center py-3 px-2" :title="r.name">{{ r.name }}</td>
               <td class="truncate text-center py-3 px-2" :title="r.dataset">{{ r.dataset }}</td>
@@ -84,7 +83,7 @@
               </td>
               <td class="text-center py-3 px-1">
                 <button
-                  v-if="type === 'results' && (['completed', 'failed'].includes(r.status) || isStaleRunning(r))"
+                  v-if="['completed', 'failed'].includes(r.status) || isStaleRunning(r)"
                   @click.stop="$emit('delete', r.id)"
                   class="btn btn-ghost btn-sm btn-circle hover:bg-error/10 hover:text-error kawaru-text-75"
                   :aria-label="$t('common.action.delete')"
@@ -151,7 +150,7 @@
             </button>
             <span v-else class="text-base-content/30 kawaru-text-87 px-2">{{ $t('common.status.processing') }}</span>
             <button
-              v-if="type === 'results' && (['completed', 'failed'].includes(r.status) || isStaleRunning(r))"
+              v-if="['completed', 'failed'].includes(r.status) || isStaleRunning(r)"
               @click.stop="$emit('delete', r.id)"
               class="btn btn-ghost btn-sm text-error/70 hover:text-error hover:bg-error/10 kawaru-text-75"
               :aria-label="$t('common.action.delete')"
@@ -167,17 +166,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
 import { parseUtcDate } from '@/shared/utils/date'
 import { methodLabel } from '@/shared/utils/methodsNormalize'
 import { t } from '@/i18n'
 
-const props = defineProps<{
+defineProps<{
   rows: Array<any>
-  type?: 'running' | 'results'
-  cursor?: string
   loading?: boolean
 }>()
 
@@ -187,9 +183,6 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
-const rows = computed(() => props.rows || [])
-const type = computed(() => props.type || 'results')
-const rowCursor = computed(() => props.cursor || 'pointer')
 
 const normalizeStatus = (r: any) => {
   if (!r?.status) return ''

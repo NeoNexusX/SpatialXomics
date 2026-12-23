@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { getInstrumentFilters } from '@/features/datasets/constants/fileMetadataFields'
 import TagInput from '@/shared/components/TagInput.vue'
 import {
   COLLECTION_TYPES,
@@ -7,8 +8,6 @@ import {
   collectionVocabLabel,
 } from '../constants/collectionVocab'
 import {
-  ANALYZERS,
-  ION_SOURCES,
   ORGANISMS,
   ORGANISM_PARTS,
   POLARITIES,
@@ -46,6 +45,7 @@ interface FilterField {
   type: 'text' | 'multi'
   placeholder?: string
   options?: readonly string[]
+  groupOf?: (value: string) => string | undefined
 }
 
 // 字段 key 是发给后端的筛选参数；label / placeholder 随界面语言变化
@@ -61,8 +61,7 @@ const fields = computed<FilterField[]>(() => {
     { key: 'sample_growth_conditions', label: t('common.meta.growthConditions'), type: 'multi', options: SAMPLE_GROWTH_CONDITIONS },
     { key: 'tissue_modification', label: t('common.meta.tissueModification'), type: 'multi', options: TISSUE_MODIFICATIONS },
     { key: 'polarity', label: t('common.meta.polarity'), type: 'multi', options: POLARITIES },
-    { key: 'ionisation_source', label: t('common.meta.ionisationSource'), type: 'multi', options: ION_SOURCES },
-    { key: 'analyzer', label: t('common.meta.analyzer'), type: 'multi', options: ANALYZERS },
+    ...getInstrumentFilters(),
     { key: 'journal_name', label: t('collections.meta.journal'), type: 'text', placeholder: t('collections.filter.placeholder.journal') },
   ]
   if (props.showOwner)
@@ -122,6 +121,7 @@ const resetFilters = () => {
         :model-value="filters[field.key] as string[]"
         @update:model-value="filters[field.key] = $event"
         :options="field.options ?? []"
+        :group-of="field.groupOf"
         :label-of="collectionVocabLabel"
         :name="field.label"
         :placeholder="$t('collections.filter.any')"

@@ -72,6 +72,15 @@ const poweredBy = computed(() => [
         >
           <Icon :icon="link.icon" class="size-6" />
         </a>
+        <RouterLink
+          to="/license"
+          rel="license"
+          :aria-label="$t('home.footer.license')"
+          :data-tip="$t('home.footer.license')"
+          class="tooltip home-footer__icon"
+        >
+          <Icon icon="heroicons:scale" class="size-6" />
+        </RouterLink>
       </nav>
       <div class="home-footer__support">
         <span>{{ $t('home.footer.poweredBy') }}</span>
@@ -120,6 +129,8 @@ const poweredBy = computed(() => [
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  /* 窄屏下图标收窄，不溢出面板 */
+  min-width: 0;
 }
 .home-footer__support {
   color: color-mix(in oklab, var(--color-base-content) 60%, transparent);

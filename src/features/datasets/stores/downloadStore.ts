@@ -5,8 +5,6 @@ import { DOWNLOAD_LIMIT } from '@/shared/config/defaults'
 export const useDownloadStore = defineStore('download', () => {
   /** Timestamp of the last successful download (ms) — cooldown only after success */
   const lastDownloadTime = ref(0)
-  /** File public id of the last download */
-  const lastDownloadPublicId = ref('')
   /** Whether a download is currently in progress */
   const downloading = ref(false)
 
@@ -24,9 +22,8 @@ export const useDownloadStore = defineStore('download', () => {
   }
 
   /** Record that a download has started */
-  function startDownload(publicId: string) {
+  function startDownload() {
     downloading.value = true
-    lastDownloadPublicId.value = publicId
   }
 
   /** Record that a download has completed successfully — starts the cooldown */
@@ -42,7 +39,6 @@ export const useDownloadStore = defineStore('download', () => {
 
   return {
     lastDownloadTime,
-    lastDownloadPublicId,
     downloading,
     cooldownRemaining,
     canDownload,

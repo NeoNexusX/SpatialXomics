@@ -67,5 +67,5 @@ export function useCollectionDetail() {
   // 同一路由换了参数时组件不会重建（如浏览器前进后退）
   watch(publicId, fetch)
 
-  return { detail, loading, error, notFound, isStale, canEdit, publicId, fetch, applyDetail }
+  return { detail, loading, error, notFound, isStale, canEdit, fetch, applyDetail }
 }

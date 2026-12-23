@@ -8,9 +8,9 @@ Search, filter, and sort public and personal datasets on SpatialXomics.
 
 ## Edit File Metadata
 
-In **My Datasets**, click a card's **Edit** button to update sample attributes, polarity, ionisation source, analyzer, horizontal/vertical pixel size, resolving power, and m/z. Only changed fields are submitted, and the card updates after saving.
+In **My Datasets**, click a card's **Edit** button to update sample attributes, polarity, instrument model, ionisation source, analyzer, horizontal/vertical pixel size, resolving power, and m/z. Only changed fields are submitted, and the card updates after saving. Administrators can also click **Edit** on a card in the public dataset list to update any public dataset.
 
-- Text accepts up to 128 characters. Choose **Other** for custom text, preserving case, Unicode, and symbols, or **Not specified** to clear a field.
+- Text accepts up to 128 characters. Choose **Other** for custom text in English (Greek letters, µ and ° are allowed); case and symbols are kept as typed, and full-width punctuation is converted to half-width. Choose **Not specified** to clear a field.
 - Numbers accept non-negative decimals. Leave blank or enter 0 for an unspecified value.
 - If the server changes numeric precision, the dialog stays open, shows the submitted and saved values, and fills the form with the values actually saved.
 - The dialog shows the number of changed fields. **Reset** restores the values from when the dialog opened; **Cancel** closes without saving.
@@ -66,7 +66,8 @@ Click **Add filter**, choose your criteria, then click **Apply**.
 | **Solvent** | Multi-select | Water, ACN, MeOH, Ethanol, TFA… |
 | **Polarity** | Multi-select | Positive, Negative |
 | **Ionisation Source** | Multi-select | MALDI, DESI, SIMS, AP-MALDI, LDI… |
-| **Analyzer** | Multi-select | Orbitrap Exploris 480, Q Exactive HF, timsTOF fleX, TOF… |
+| **Instrument Model** | Multi-select | timsTOF fleX, Orbitrap Exploris 480, iMScope QT, SYNAPT XS |
+| **Analyzer** | Multi-select | Q-TOF, Orbitrap, TOF/TOF, FTICR |
 
 **Multi-select** filters are tag inputs: pick values from the vocabulary dropdown or type your own; multiple values within one field are OR-ed.
 

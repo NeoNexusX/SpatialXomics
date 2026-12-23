@@ -22,10 +22,6 @@ export interface KmeansResult {
   labels: Int32Array
   /** (H×W×3) rendered RGB; background pixels are (0,0,0). */
   rgb: Uint8Array
-  /** Number of foreground points that were clustered. */
-  pointCount: number
-  /** Lloyd iterations actually run (early-stopped on convergence). */
-  iterations: number
 }
 
 /** Raw UMAP embedding input; mirrors UmapEmbedding in clustering types. */
@@ -87,8 +83,6 @@ function getWorker(): Worker {
       id: number
       labels?: Int32Array
       rgb?: Uint8Array
-      pointCount?: number
-      iterations?: number
       error?: string
     }
     if (!pending || pending.id !== msg.id) return // stale / orphaned
@@ -97,12 +91,7 @@ function getWorker(): Worker {
     if (msg.error) {
       reject(new Error(msg.error))
     } else {
-      resolve({
-        labels: msg.labels!,
-        rgb: msg.rgb!,
-        pointCount: msg.pointCount!,
-        iterations: msg.iterations!,
-      })
+      resolve({ labels: msg.labels!, rgb: msg.rgb! })
     }
   }
   worker.onerror = (e: ErrorEvent) => {
@@ -125,7 +114,7 @@ export function disposeKmeans() {
  * Cluster the tissue pixels into `k` clusters, off the main thread. The
  * worker clusters the raw float32 UMAP vectors and maps labels back via the
  * grid coordinates (0-based, as the analysis group writes them). `k` is
- * clamped to [2, pointCount]; throws when there are fewer than 2 points.
+ * clamped to [2, number of points]; throws when there are fewer than 2 points.
  * Inputs are copied to the worker (the main thread keeps its cached copy for
  * the UMAP overlay / scatter view); results come back via transferable
  * buffers.

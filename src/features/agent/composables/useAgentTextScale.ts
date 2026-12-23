@@ -44,18 +44,6 @@ const scale = computed(() => {
   return STEPS[index.value]! / 100
 })
 
-/** 当前档位，例如 "100%"，用作单按钮的文案 */
-const label = computed(() => {
-  ensureLoaded()
-  return `${STEPS[index.value]!}%`
-})
-
-/** 当前档位数值（百分比整数），菜单用它标出选中项 */
-const value = computed(() => {
-  ensureLoaded()
-  return STEPS[index.value]!
-})
-
 /** 直接选择档位；选回 100% 等同于恢复默认，不留与默认同值的偏好记录 */
 function select(next: number): void {
   const found = STEPS.indexOf(next as (typeof STEPS)[number])
@@ -103,5 +91,5 @@ const canDecrease = computed(() => {
 })
 
 export function useAgentTextScale() {
-  return { scale, label, value, steps: STEPS, select, reset, increase, decrease, canIncrease, canDecrease }
+  return { scale, reset, increase, decrease, canIncrease, canDecrease }
 }

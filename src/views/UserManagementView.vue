@@ -110,5 +110,3 @@ const {
     />
   </div>
 </template>
-
-<style scoped></style>

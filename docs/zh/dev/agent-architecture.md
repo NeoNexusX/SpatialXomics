@@ -182,4 +182,4 @@ step 数没有固定上限。工具默认执行超时为 15 秒；模型流的�
 
 新增工具时，在领域插件注册 `defineTool()`，有新插件则加入组合表；新增协议时实现 `LlmAdapter`、注册到 `ctx.llm`，同时扩展端点类型和 profile。系统提示词用 `ctx.systemPrompt.section()` 按确定的 key/order 组合，相同输入保持相同字节有利于端点缓存。
 
-ESLint 检查插件只能经彼此的 `index.ts` 引用、插件不能引用 UI、SDK 只能在适配器内使用、bridge 不能依赖运行时。行为重构还应运行 `behaviorLock.test.ts`，核对存储事件、模型请求、界面状态和提示词快照；浏览器回归覆盖见 [测试与 E2E](./testing)。
+ESLint 检查插件只能经彼此的 `index.ts` 引用、插件不能引用 UI、SDK 只能在适配器内使用、bridge 不能依赖运行时。浏览器回归覆盖见 [测试与 E2E](./testing)。

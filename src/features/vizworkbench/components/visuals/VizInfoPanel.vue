@@ -198,6 +198,7 @@ const acquisitionRows = computed(() => {
   // zarr 属性里的极性可能是小写（positive），词表按首字母大写的原值查显示文字
   if (a?.polarity)
     items.push({ label: t('common.meta.polarity'), value: vocabLabel(capitalize(a.polarity)) })
+  if (a?.instrumentModel) items.push({ label: t('common.meta.instrumentModel'), value: a.instrumentModel })
   if (a?.analyzer) items.push({ label: t('common.meta.analyzer'), value: a.analyzer })
   if (a?.ionSource) items.push({ label: t('common.meta.ionisationSource'), value: a.ionSource })
   if (info.value.pixelSize)

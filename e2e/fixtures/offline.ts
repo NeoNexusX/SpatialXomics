@@ -54,6 +54,9 @@ export interface FileRecord {
   organism: string
   organism_part: string
   polarity: string
+  instrument_model?: string
+  analyzer?: string
+  ionisation_source?: string
   image_path: string | null
   default_run_id: number | null
   spectrum_mode?: string
@@ -271,10 +274,11 @@ export const test = base.extend<{
         if (backend.deleteStatus === 200) backend.processes = backend.processes.filter((p) => p.id !== id)
         await route.fulfill({ status: backend.deleteStatus, json: { detail: 'E2E delete result' } })
       } else if (path === '/files/list_files' || path === '/files/list_user_files') {
-        const size = Number(url.searchParams.get('size')) || backend.files.length
+        const files = path === '/files/list_files' ? backend.files.filter((file) => file.is_public) : backend.files
+        const size = Number(url.searchParams.get('size')) || files.length
         await route.fulfill({ json: {
-          data: backend.files.slice(0, size),
-          meta: { current_page: 1, total_pages: 1, total_records: backend.files.length },
+          data: files.slice(0, size),
+          meta: { current_page: 1, total_pages: 1, total_records: files.length },
         } })
       } else if (/^\/files\/[\w-]+\/metadata$/.test(path) && request.method() === 'GET') {
         await route.fulfill({ json: {
@@ -284,6 +288,11 @@ export const test = base.extend<{
           ionisation_source: 'MALDI-2', uploaded_at: '2026-10-05T00:29:35', is_public: true,
           default_run_id: 697,
         } })
+      } else if (/^\/files\/\w+$/.test(path) && request.method() === 'PATCH') {
+        const file = backend.files.find((f) => f.public_id === path.split('/')[2])
+        if (!file) return route.fulfill({ status: 404 })
+        Object.assign(file, request.postDataJSON())
+        await route.fulfill({ json: file })
       } else if (path === '/users/quota') {
         await route.fulfill({ json: {} })
       } else if (/^\/files\/\w+\/download_raw$/.test(path) && request.method() === 'GET') {

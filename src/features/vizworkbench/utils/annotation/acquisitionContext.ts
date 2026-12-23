@@ -8,10 +8,11 @@
 
 import type {
   ANALYZERS,
-  ION_SOURCES,
   MALDI_MATRICES,
   SOLVENTS,
 } from '@/features/datasets/constants/datasetMetadata'
+import { instrumentOf } from '@/features/datasets/constants/instruments'
+import { sourceFamilyOf } from '@/features/datasets/utils/ionSourceRules'
 import { parseSolventEntry } from '@/features/datasets/utils/solventEntry'
 import type { Acquisition } from '@/features/vizworkbench/types/acquisition'
 import type {
@@ -19,7 +20,6 @@ import type {
   AdditiveKey,
   AnalyzerFamily,
   MatrixKey,
-  SourceFamily,
 } from '@/features/vizworkbench/types/annotation'
 
 // ---- 极性 -----------------------------------------------------------------
@@ -31,44 +31,14 @@ export function normalizePolarity(p: string | null | undefined): 'positive' | 'n
   return null
 }
 
-// ---- 离子源 ---------------------------------------------------------------
-
-const SOURCE_FAMILY: Record<(typeof ION_SOURCES)[number], SourceFamily> = {
-  MALDI: 'maldi',
-  'AP-MALDI': 'maldi',
-  'AP-SMALDI': 'maldi',
-  'MALDI-2': 'maldi',
-  LDI: 'ldi',
-  SALDI: 'ldi',
-  DESI: 'esi',
-  'nano-DESI': 'esi',
-  'IR-MALDESI': 'esi',
-  LAESI: 'esi',
-  SIMS: 'sims',
-  Other: 'other',
-}
-
-export function sourceFamilyOf(ionSource: string | null | undefined): SourceFamily {
-  const raw = (ionSource ?? '').trim()
-  const exact = (SOURCE_FAMILY as Record<string, SourceFamily>)[raw]
-  if (exact) return exact
-  const s = raw.toLowerCase()
-  if (/desi|laesi|maldesi/.test(s)) return 'esi'
-  if (/maldi/.test(s)) return 'maldi'
-  if (/saldi|\bldi\b/.test(s)) return 'ldi'
-  if (/sims/.test(s)) return 'sims'
-  return 'other'
-}
-
 // ---- 质量分析器 -----------------------------------------------------------
 
 const ANALYZER_FAMILY: Record<(typeof ANALYZERS)[number], AnalyzerFamily> = {
-  'Orbitrap Exploris 480': 'orbitrap',
-  'Orbitrap Exploris 240': 'orbitrap',
-  'Orbitrap Exploris 120': 'orbitrap',
-  'Q Exactive HF': 'orbitrap',
-  'Q Exactive': 'orbitrap',
-  'timsTOF fleX': 'qtof',
+  'Q-MRT': 'qtof',
+  'TOF/TOF': 'tof',
+  'IT-TOF': 'tof',
+  'Ion Trap': 'other',
+  Quadrupole: 'other',
   Orbitrap: 'orbitrap',
   FTICR: 'fticr',
   TOF: 'tof',
@@ -80,13 +50,14 @@ const ANALYZER_FAMILY: Record<(typeof ANALYZERS)[number], AnalyzerFamily> = {
 
 export function analyzerFamilyOf(analyzer: string | null | undefined): AnalyzerFamily {
   const raw = (analyzer ?? '').trim()
-  const exact = (ANALYZER_FAMILY as Record<string, AnalyzerFamily>)[raw]
-  if (exact) return exact
+  const type = instrumentOf(raw)?.analyzer ?? raw
+  if (Object.prototype.hasOwnProperty.call(ANALYZER_FAMILY, type))
+    return ANALYZER_FAMILY[type as keyof typeof ANALYZER_FAMILY]
   const s = raw.toLowerCase()
-  if (/ft-?icr|solarix/.test(s)) return 'fticr'
+  if (/ft-?icr|solarix|scimax|mrms/.test(s)) return 'fticr'
   if (/orbitrap|exactive|exploris|ftms/.test(s)) return 'orbitrap'
-  if (/timstof|q-?tof|synapt|xevo/.test(s)) return 'qtof'
-  if (/\btof\b/.test(s)) return 'tof'
+  if (/timstof|q-?tof|q-?mrt|synapt|xevo|\bmrt\b|cyclic/.test(s)) return 'qtof'
+  if (/\btof\b|neoflex|rapiflex/.test(s)) return 'tof'
   return 'other'
 }
 
@@ -95,12 +66,18 @@ export function analyzerFamilyOf(analyzer: string | null | undefined): AnalyzerF
 const MATRIX_KEY: Record<(typeof MALDI_MATRICES)[number], MatrixKey> = {
   'CHCA (α-Cyano-4-hydroxycinnamic acid)': 'chca',
   'DHB (2,5-Dihydroxybenzoic acid)': 'dhb',
+  'Super-DHB': 'dhb',
   'NEDC(N-(1-naphthyl)ethylenediamine dihydrochloride)': 'nedc',
   'Sinapinic acid': 'sa',
   '9-AA (9-Aminoacridine)': '9aa',
   Norharmane: 'norharmane',
   'DAN (1,5-Diaminonaphthalene)': 'dan',
+  'DAN-HCl (1,5-Diaminonaphthalene hydrochloride)': 'dan',
   'DHAP (2,6-Dihydroxyacetophenone)': 'dhap',
+  '2,5-DHAP (2,5-Dihydroxyacetophenone)': 'dhap',
+  'FMP-10 (4-(Anthracen-9-yl)-2-fluoro-1-methylpyridin-1-ium iodide)': 'other',
+  'DCTB (trans-2-[3-(4-tert-Butylphenyl)-2-methyl-2-propenylidene]malononitrile)': 'other',
+  'MBT (2-Mercaptobenzothiazole)': 'other',
   'Ionic liquid matrices': 'ionic',
   'Gold nanoparticle': 'aunp',
   'Silver nanoparticle': 'agnp',

@@ -94,6 +94,44 @@ describe('SolventPicker', () => {
     expect(wrapper.text()).toContain('Please enter a unit')
   })
 
+  it('rejects a custom unit outside English and converts full-width ones', async () => {
+    const wrapper = mountPicker()
+    const { unit, solvent } = selectsOf(wrapper)
+    const addButton = () => wrapper.find('button[title="Add solvent"]')
+
+    await wrapper.find('input[type="text"]').setValue('5')
+    await unit.setValue('__custom__')
+    await wrapper.findAll('input')[1]!.setValue('毫摩')
+    await solvent.setValue('Water')
+    expect(wrapper.text()).toContain('English characters only. Not supported: 毫, 摩')
+    expect(addButton().attributes('disabled')).toBeDefined()
+
+    await wrapper.findAll('input')[1]!.setValue('ｍｇ／ｋｇ')
+    await addButton().trigger('click')
+    expect(lastEmitted(wrapper)).toEqual(['5 mg/kg Water'])
+  })
+
+  it('blocks a custom component name outside English', async () => {
+    // 真实词表末尾有 Other，选它才会出现自填框
+    const wrapper = mount(SolventPicker, {
+      props: { modelValue: '', solventOptions: [...OPTIONS, 'Other'] },
+      global: { plugins: [i18n], stubs: { SvgIcon: true } },
+    })
+    const { solvent } = selectsOf(wrapper)
+    const addButton = () => wrapper.find('button[title="Add solvent"]')
+
+    await wrapper.find('input[type="text"]').setValue('50')
+    await solvent.setValue('Other')
+    expect(addButton().attributes('disabled')).toBeDefined() // 没填名称时不能加出 "50% Other"
+    await wrapper.findAll('input')[1]!.setValue('甲醇')
+    expect(wrapper.text()).toContain('Not supported: 甲, 醇')
+    expect(addButton().attributes('disabled')).toBeDefined()
+
+    await wrapper.findAll('input')[1]!.setValue('Methanol')
+    await addButton().trigger('click')
+    expect(lastEmitted(wrapper)).toEqual(['50% Methanol'])
+  })
+
   it('allows small percentages such as 0.1% TFA', async () => {
     const wrapper = mountPicker()
     const { solvent } = selectsOf(wrapper)
@@ -115,6 +153,15 @@ describe('SolventPicker', () => {
 
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     expect(wrapper.text()).toContain('Percentage must be greater than 0 and at most 100')
+  })
+
+  it.each(['50abc', 'Infinity'])('does not accept %s as an amount on Enter', async (value) => {
+    const wrapper = mountPicker()
+    await selectsOf(wrapper).solvent.setValue('Water')
+    const amount = wrapper.get('input[type="text"]')
+    await amount.setValue(value)
+    await amount.trigger('keyup', { key: 'Enter' })
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
   it('rejects non-positive concentrations', async () => {

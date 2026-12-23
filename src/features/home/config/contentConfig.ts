@@ -65,8 +65,6 @@ interface ContactInfo {
   website?: string
   /** 主联系邮箱 */
   email?: string
-  /** 备用联系邮箱 */
-  emailAlt?: string
   /** GitHub 组织主页 */
   github?: string
   /** 微信公众号 / 二维码页面链接 */

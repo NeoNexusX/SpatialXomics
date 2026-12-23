@@ -59,7 +59,7 @@ const REQUIRED_FALLBACK: readonly (readonly [field: string, value: string])[] = 
   ['Sample Stabilization', 'Fresh frozen'],
   ['Polarity', 'Positive'],
   ['Ionisation Source', 'MALDI'],
-  ['Analyzer', 'Orbitrap Exploris 480'],
+  ['Analyzer', 'Orbitrap'],
 ]
 
 // ============================================================

@@ -1,3 +1,4 @@
+import { readInstrument } from '@/features/datasets/constants/instruments'
 import type { FilePublicResponse } from '@/features/datasets/types/dataset'
 import { toFilePublicId } from '@/features/datasets/utils/publicId'
 import { METADATA_FIELDS } from '../constants/metadataFields'
@@ -20,6 +21,7 @@ function text(value: unknown): string | null {
 }
 
 function mapFilePublicToMember(raw: FilePublicResponse): CollectionMember {
+  const instrument = readInstrument(raw.instrument_model, raw.analyzer)
   return {
     publicId: toFilePublicId(raw.public_id),
     imagePath: raw.image_path ?? null,
@@ -35,7 +37,8 @@ function mapFilePublicToMember(raw: FilePublicResponse): CollectionMember {
     tissueModification: text(raw.tissue_modification),
     polarity: text(raw.polarity),
     ionSource: text(raw.ionisation_source),
-    analyzer: text(raw.analyzer),
+    instrumentModel: text(instrument.instrumentModel),
+    analyzer: text(instrument.analyzer),
   }
 }
 
@@ -55,6 +58,14 @@ function toMetadata(raw: any): CollectionMetadata {
     if (source?.[field.key] !== undefined) {
       out[field.key] =
         field.type === 'list' ? normalizeMetadataList(source[field.key]) : source[field.key]
+    }
+  }
+  if (!out.instrument_model && Array.isArray(out.analyzer)) {
+    const entries = out.analyzer.map((value) => readInstrument(null, value))
+    const models = entries.map((item) => item.instrumentModel).filter(Boolean)
+    if (models.length) {
+      out.instrument_model = [...new Set(models)]
+      out.analyzer = [...new Set(entries.map((item) => item.analyzer))]
     }
   }
   if (!out.name) out.name = raw?.name || ''
