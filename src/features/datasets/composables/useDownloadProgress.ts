@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { ossDownloadAndSave, ossDownloadRaw } from '@/features/datasets/utils/downloadHelper'
+import { ossDownloadRaw } from '@/features/datasets/utils/downloadHelper'
 import { useDownloadStore } from '@/features/datasets/stores/downloadStore'
 import { useAuthStore } from '@/shared/auth/authStore'
 import { useToast } from '@/shared/composables/useToast'
@@ -41,31 +41,6 @@ export function useDownloadProgress() {
     return true
   }
 
-  const handleDownload = async (
-    publicId?: string,
-    options?: { getFallbackFilename?: () => string | undefined },
-  ) => {
-    if (!publicId) return
-    if (packingIds.has(publicId)) return
-    packingIds.add(publicId)
-    if (!(await ensureProfileComplete())) {
-      packingIds.delete(publicId)
-      return
-    }
-    const toastId = showToast(t('datasets.download.preparing'), 'info', 0)
-    try {
-      await ossDownloadAndSave(publicId, options)
-      removeToast(toastId)
-    } catch (error) {
-      removeToast(toastId)
-      const message = extractBackendError(error, t('datasets.download.failed'))
-      showToast(message, 'error')
-      console.error('Download error:', error)
-    } finally {
-      packingIds.delete(publicId)
-    }
-  }
-
   /**
    * RAW 下载的公共装配：并发去重（packingIds）、客户端限流（一次/冷却窗，默认 60s）、
    * downloadStore 状态机与 toast 生命周期。runner 取链接并触发下载，mapError 把
@@ -96,7 +71,7 @@ export function useDownloadProgress() {
       packingIds.delete(publicId)
       return
     }
-    downloadStore.startDownload(publicId)
+    downloadStore.startDownload()
     const toastId = showToast(t('datasets.download.downloading'), 'info', 0)
     try {
       await runner(publicId)
@@ -128,5 +103,5 @@ export function useDownloadProgress() {
       return undefined
     })
 
-  return { handleDownload, handleDownloadRaw, isPacking, packingIds }
+  return { handleDownloadRaw, isPacking, packingIds }
 }

@@ -454,5 +454,3 @@ export function useRegionComparison(deps: {
     confirmDownload,
   })
 }
-
-export type RegionComparison = ReturnType<typeof useRegionComparison>

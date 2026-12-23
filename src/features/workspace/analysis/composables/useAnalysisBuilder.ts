@@ -42,13 +42,6 @@ export function useAnalysisBuilder(
     pixelSizeY: '',
   })
 
-  const autoFilled = reactive({
-    polarity: false,
-    ionSource: false,
-    analyzer: false,
-    pixelSize: false,
-  })
-
   const submitting = ref(false)
 
   allMethodGroups.forEach((group) => {
@@ -245,9 +238,6 @@ export function useAnalysisBuilder(
   }
 
   const tryAutoFill = () => {
-    Object.keys(autoFilled).forEach((key) => {
-      ;(autoFilled as any)[key] = false
-    })
     if (!selectedDataset.value) return
     const dataset = selectedDataset.value
 
@@ -260,26 +250,21 @@ export function useAnalysisBuilder(
     const polarity = (dataset.polarity || '').toString().toLowerCase()
     if (polarity) {
       analysisForm.polarity = polarity.includes('neg') ? 'negative' : 'positive'
-      autoFilled.polarity = true
     }
 
     if (dataset.ionSource) {
       analysisForm.ionSource = dataset.ionSource
-      autoFilled.ionSource = true
     }
 
     if (dataset.analyzer) {
       analysisForm.analyzer = dataset.analyzer
-      autoFilled.analyzer = true
     }
 
     if (dataset.pixelSizeHorizontal != null) {
       analysisForm.pixelSizeX = String(dataset.pixelSizeHorizontal)
-      autoFilled.pixelSize = true
     }
     if (dataset.pixelSizeVertical != null) {
       analysisForm.pixelSizeY = String(dataset.pixelSizeVertical)
-      autoFilled.pixelSize = true
     }
   }
 

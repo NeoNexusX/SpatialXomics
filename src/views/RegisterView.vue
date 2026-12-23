@@ -51,22 +51,3 @@ const profileFormProps = computed(() => ({
     </div>
   </div>
 </template>
-
-<style scoped>
-.progress {
-  transition: all 0.3s ease;
-}
-.toast {
-  animation: slideIn 0.3s ease;
-}
-@keyframes slideIn {
-  from {
-    transform: translateX(100%);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-</style>

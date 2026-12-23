@@ -189,13 +189,11 @@
       "loginRequiredDesc": "查看数据集详情需要登录。还没有账号？注册后即可查看。"
     },
     "download": {
-      "preparing": "正在准备下载，请稍候...",
       "inProgress": "已有下载正在进行。",
       "limited": "下载受限，请等待 {seconds} 秒。",
       "downloading": "下载中...",
       "started": "已开始下载",
       "failed": "下载失败",
-      "timeout": "下载准备超时，请稍后重试",
       "limitReached": "下载次数已达上限",
       "unavailable": "下载服务暂不可用，请稍后重试或联系管理员",
       "noUrls": "未获取到下载地址",

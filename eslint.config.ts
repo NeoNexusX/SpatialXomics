@@ -6,11 +6,6 @@ import pluginPlaywright from 'eslint-plugin-playwright'
 import pluginVueI18n from '@intlify/eslint-plugin-vue-i18n'
 import skipFormatting from '@vue/eslint-config-prettier/skip-formatting'
 
-// To allow more languages other than `ts` in `.vue` files, uncomment the following lines:
-// import { configureVueProject } from '@vue/eslint-config-typescript'
-// configureVueProject({ scriptLangs: ['ts', 'tsx'] })
-// More info at https://github.com/vuejs/eslint-config-typescript/#advanced-setup
-
 const ROOT_LEVEL_FOLDERS = {
   group: [
     '@/components/*',
@@ -51,13 +46,9 @@ export default defineConfigWithVueTs(
 
   globalIgnores([
     '**/dist/**',
-    '**/dist-ssr/**',
     '**/coverage/**',
     'docs/.vitepress/cache/**',
-    'docs/.vitepress/dist/**',
     'dist-docs/**',
-    // 宣传动效子项目：浏览器 <script> 之间共享全局函数，有自己的依赖和约定
-    'motion/**',
   ]),
 
   pluginVue.configs['flat/essential'],

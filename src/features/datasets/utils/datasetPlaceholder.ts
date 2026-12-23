@@ -1,13 +1,3 @@
-type PlaceholderOptions = {
-  id?: string | null
-  size?: number | string
-  lineColor?: string
-  primaryColor?: string
-  secondaryColor?: string
-  tertiaryColor?: string
-  showGuides?: boolean
-}
-
 // 12 sets of elegant preset color schemes, each including primary, secondary, tertiary, and line colors
 const COLOR_SCHEMES = [
   // 1. Blue (Classic)
@@ -36,50 +26,35 @@ const COLOR_SCHEMES = [
   { primary: '#5B21B6', secondary: '#C4B5FD', tertiary: '#EDE9FE', line: '#5B21B6' },
 ]
 
-export function getDatasetPlaceholderSvg(options: PlaceholderOptions = {}) {
+export function getDatasetPlaceholderSvg() {
   // Pick a random color scheme on each call (non-deterministic)
-  const randomIndex = Math.floor(Math.random() * COLOR_SCHEMES.length)
-  const scheme = COLOR_SCHEMES[randomIndex] || COLOR_SCHEMES[0]!
-
-  const {
-    size = '100%',
-    lineColor = options.lineColor || scheme.line,
-    primaryColor = options.primaryColor || scheme.primary,
-    secondaryColor = options.secondaryColor || scheme.secondary,
-    tertiaryColor = options.tertiaryColor || scheme.tertiary,
-    showGuides = true,
-  } = options
-
-  const guides = showGuides
-    ? `
-      <g>
-        <line x1="56" y1="128" x2="200" y2="128" stroke="${lineColor}" stroke-opacity="0.08" stroke-width="2"/>
-        <line x1="128" y1="56" x2="128" y2="200" stroke="${lineColor}" stroke-opacity="0.08" stroke-width="2"/>
-        <ellipse cx="128" cy="128" rx="58" ry="34" fill="none" stroke="${lineColor}" stroke-opacity="0.10" stroke-width="4"/>
-        <ellipse cx="128" cy="128" rx="34" ry="58" fill="none" stroke="${lineColor}" stroke-opacity="0.06" stroke-width="3"/>
-      </g>
-    `
-    : ''
+  const { primary, secondary, tertiary, line } =
+    COLOR_SCHEMES[Math.floor(Math.random() * COLOR_SCHEMES.length)]!
 
   return `
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="${size}" height="${size}">
-      ${guides}
-
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="100%" height="100%">
       <g>
-        <circle cx="128" cy="84" r="8" fill="${primaryColor}" fill-opacity="0.95"/>
-        <circle cx="104" cy="104" r="6" fill="${secondaryColor}" fill-opacity="0.92"/>
-        <circle cx="152" cy="104" r="6" fill="${secondaryColor}" fill-opacity="0.92"/>
-        <circle cx="88" cy="128" r="7" fill="${tertiaryColor}" fill-opacity="0.95"/>
-        <circle cx="168" cy="128" r="7" fill="${tertiaryColor}" fill-opacity="0.95"/>
-        <circle cx="104" cy="152" r="6" fill="${secondaryColor}" fill-opacity="0.92"/>
-        <circle cx="152" cy="152" r="6" fill="${secondaryColor}" fill-opacity="0.92"/>
-        <circle cx="128" cy="172" r="8" fill="${primaryColor}" fill-opacity="0.95"/>
-        <circle cx="128" cy="128" r="10" fill="${primaryColor}" fill-opacity="0.22"/>
+        <line x1="56" y1="128" x2="200" y2="128" stroke="${line}" stroke-opacity="0.08" stroke-width="2"/>
+        <line x1="128" y1="56" x2="128" y2="200" stroke="${line}" stroke-opacity="0.08" stroke-width="2"/>
+        <ellipse cx="128" cy="128" rx="58" ry="34" fill="none" stroke="${line}" stroke-opacity="0.10" stroke-width="4"/>
+        <ellipse cx="128" cy="128" rx="34" ry="58" fill="none" stroke="${line}" stroke-opacity="0.06" stroke-width="3"/>
       </g>
 
       <g>
-        <circle cx="120" cy="128" r="18" fill="${primaryColor}" fill-opacity="0.05"/>
-        <circle cx="136" cy="128" r="18" fill="${primaryColor}" fill-opacity="0.05"/>
+        <circle cx="128" cy="84" r="8" fill="${primary}" fill-opacity="0.95"/>
+        <circle cx="104" cy="104" r="6" fill="${secondary}" fill-opacity="0.92"/>
+        <circle cx="152" cy="104" r="6" fill="${secondary}" fill-opacity="0.92"/>
+        <circle cx="88" cy="128" r="7" fill="${tertiary}" fill-opacity="0.95"/>
+        <circle cx="168" cy="128" r="7" fill="${tertiary}" fill-opacity="0.95"/>
+        <circle cx="104" cy="152" r="6" fill="${secondary}" fill-opacity="0.92"/>
+        <circle cx="152" cy="152" r="6" fill="${secondary}" fill-opacity="0.92"/>
+        <circle cx="128" cy="172" r="8" fill="${primary}" fill-opacity="0.95"/>
+        <circle cx="128" cy="128" r="10" fill="${primary}" fill-opacity="0.22"/>
+      </g>
+
+      <g>
+        <circle cx="120" cy="128" r="18" fill="${primary}" fill-opacity="0.05"/>
+        <circle cx="136" cy="128" r="18" fill="${primary}" fill-opacity="0.05"/>
       </g>
     </svg>
   `

@@ -68,7 +68,7 @@ const buildSlots = (): SlotState[] =>
     // url 为 null（image_path 空）时保持 null → 占位图，不发起图片请求。
     src: i === 0 ? url : null,
     error: false,
-    placeholder: getDatasetPlaceholderSvg({ showGuides: true }),
+    placeholder: getDatasetPlaceholderSvg(),
   }))
 
 const slots = reactive(buildSlots())

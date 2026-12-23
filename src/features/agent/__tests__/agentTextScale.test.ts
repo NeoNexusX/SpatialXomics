@@ -22,30 +22,30 @@ describe('panel text scale', () => {
     const control = mountControl()
     const inc = () => control.get('button[aria-label="Increase text size"]')
     const dec = () => control.get('button[aria-label="Decrease text size"]')
-    const { value } = useAgentTextScale()
+    const { scale } = useAgentTextScale()
 
-    expect(value.value).toBe(100)
+    expect(scale.value).toBe(1)
 
     await inc().trigger('click')
-    expect(value.value).toBe(112)
+    expect(scale.value).toBe(1.12)
     expect(localStorage.getItem(STORAGE_KEYS.agentTextScale)).toBe('112')
 
     await dec().trigger('click')
     await dec().trigger('click')
-    expect(value.value).toBe(95)
+    expect(scale.value).toBe(0.95)
     expect(localStorage.getItem(STORAGE_KEYS.agentTextScale)).toBe('95')
 
     // 走回 100% 等同于恢复默认：清掉偏好，不留与默认同值的记录
     await inc().trigger('click')
-    expect(value.value).toBe(100)
+    expect(scale.value).toBe(1)
     expect(localStorage.getItem(STORAGE_KEYS.agentTextScale)).toBeNull()
 
     // 顶到最大档后放大按钮禁用，再点也不动
     for (let i = 0; i < 4; i++) await inc().trigger('click')
-    expect(value.value).toBe(150)
+    expect(scale.value).toBe(1.5)
     expect(inc().attributes('disabled')).toBeDefined()
     await inc().trigger('click')
-    expect(value.value).toBe(150)
+    expect(scale.value).toBe(1.5)
 
     control.unmount()
   })

@@ -46,13 +46,7 @@ export function useDatasetDetail() {
   const requiresAuth = ref(false)
 
   // Computed
-  const placeholderSvg = computed(() => {
-    const targetId = filePublicId.value || (dataset.value?.filename as string)
-    return getDatasetPlaceholderSvg({
-      id: targetId,
-      showGuides: true,
-    })
-  })
+  const placeholderSvg = getDatasetPlaceholderSvg()
 
   const goBack = () => {
     if (source.value === 'public') {
@@ -160,7 +154,6 @@ export function useDatasetDetail() {
     source,
     isShareView,
     isStale,
-    isInvalidShare,
     requiresAuth,
     goLogin,
     goRegister,

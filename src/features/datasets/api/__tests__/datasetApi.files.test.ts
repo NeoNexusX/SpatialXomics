@@ -17,7 +17,6 @@ import { api, auth_api } from '@/shared/api/httpClient'
 import {
   createProcess,
   deleteFile,
-  getDownloadMetadata,
   getDownloadRaw,
   getFileMetadata,
   patchFileMetadata,
@@ -44,9 +43,6 @@ describe('datasetApi file paths (public_id)', () => {
   it('builds every auth path from the public id as-is', async () => {
     getTokenMock.mockReturnValue('token')
     authGet.mockResolvedValue({ data: {} })
-    await getDownloadMetadata(PID)
-    expect(authGet).toHaveBeenCalledWith(`/files/${PID}/download`)
-
     await getFileMetadata(PID)
     expect(authGet).toHaveBeenCalledWith(`/files/${PID}/metadata`)
 

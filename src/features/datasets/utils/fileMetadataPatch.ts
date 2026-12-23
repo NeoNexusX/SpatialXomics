@@ -79,10 +79,6 @@ function toDraftString(value: unknown): string {
   return String(value)
 }
 
-export function isFileMetadataTextKey(key: FileMetadataKey): key is FileMetadataTextKey {
-  return (FILE_METADATA_TEXT_KEYS as readonly string[]).includes(key)
-}
-
 export function isFileMetadataNumberKey(key: FileMetadataKey): key is FileMetadataNumberKey {
   return (FILE_METADATA_NUMBER_KEYS as readonly string[]).includes(key)
 }

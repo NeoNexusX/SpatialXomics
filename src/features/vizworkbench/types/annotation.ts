@@ -158,15 +158,6 @@ export interface Molecule {
   candidates: Candidate[]
   /** 本次检出的该分子的所有加合离子（行 id） */
   ionIds: number[]
-  /** 已启用但没检出的加合物 */
-  missing: MissingAdduct[]
-}
-
-interface MissingAdduct {
-  adduct: AdductId
-  theoMz: number
-  /** 理论 m/z 超出参与匹配的峰的 m/z 范围 */
-  outOfRange: boolean
 }
 
 type SpatialState = 'queued' | 'done' | 'na' | 'error'

@@ -75,8 +75,8 @@
           </button>
         </div>
       </div>
-      <ResultTable
-        :results="recentResults"
+      <WorkspaceTable
+        :rows="recentResults"
         :loading="loading"
         @delete="onDeleteClick"
         @view-error="showErrorModal"
@@ -127,8 +127,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import ResultTable from '@/features/workspace/dashboard/components/ResultTable.vue'
 import SummaryCard from '@/features/workspace/dashboard/components/SummaryCard.vue'
+import WorkspaceTable from '@/features/workspace/dashboard/components/WorkspaceTable.vue'
 import ConfirmDialog from '@/shared/components/ConfirmDialog.vue'
 import PaginationFooter from '@/shared/components/PaginationFooter.vue'
 import SearchInput from '@/shared/components/SearchInput.vue'

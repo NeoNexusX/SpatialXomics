@@ -97,13 +97,12 @@ function precompressAssets(): Plugin {
 export default defineConfig(({ mode }) => {
   // envDir 指向 env/ 目录：所有模式共用 env/.env，本机覆盖放 *.local
   const envDir = fileURLToPath(new URL('./env', import.meta.url))
-  const env = loadEnv(mode, envDir, 'VITE_')
+  const env = loadEnv(mode, envDir)
   const backendUrl = env.VITE_BACKEND_URL || 'http://localhost:8000'
   const refdbProxy = refdbProxyTarget(env.VITE_REFDB_URL)
 
   return {
     envDir: envDir,
-    envPrefix: 'VITE_',
     plugins: [
       vue(),
       vueDevTools(),
@@ -149,9 +148,7 @@ export default defineConfig(({ mode }) => {
         '@': fileURLToPath(new URL('./src', import.meta.url))
       },
     },
-    // ESM workers: csvAnnotation.worker uses `new Worker(url, { type: 'module' })`.
-    // Without this Vite defaults to iife workers, which fail to load an ESM
-    // entry and silently fall back to the main-thread sync path.
+    // worker 都以 { type: 'module' } 创建，产物格式与之一致（Vite 默认是 iife）
     worker: {
       format: 'es',
     },

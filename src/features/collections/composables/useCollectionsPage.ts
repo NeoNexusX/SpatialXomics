@@ -108,7 +108,6 @@ export function useCollectionsPage() {
     loading,
     error,
     meta: pager.meta,
-    page,
     size,
     mineOnly,
     search,

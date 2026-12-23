@@ -23,13 +23,6 @@ export class ProgressTracker {
   private lastLoaded = 0
   private speed = 0
 
-  /** Call when starting a new phase to avoid stale state bleeding into speed calculation. */
-  reset() {
-    this.lastReportTime = Date.now()
-    this.lastLoaded = 0
-    this.speed = 0
-  }
-
   update(loaded: number, total: number) {
     const now = Date.now()
     const dt = (now - this.lastReportTime) / 1000

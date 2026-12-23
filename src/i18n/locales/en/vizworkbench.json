@@ -224,8 +224,7 @@
       "maskBuildFailed": "Failed to build region masks - ensure KMeans/ROI/imported mask data is available",
       "emptyRegion": "One or both regions contain no pixels",
       "noBins": "No m/z bins found in the selected regions",
-      "needsPixelMajor": "Region comparison requires the pixel-major spectra group (zarr v1.1)",
-      "noMzAxis": "m/z axis not available"
+      "needsPixelMajor": "Region comparison requires the pixel-major spectra group (zarr v1.1)"
     },
     "kmeans": {
       "cluster": "Cluster {id}"

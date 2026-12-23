@@ -24,13 +24,14 @@ import {
   acceptReminder,
   consumeReminderPass,
   dismissReminder,
+  inspectAnalysisQuota,
   remindOverLimit,
   useAnalysisQuota,
 } from '../useAnalysisQuota'
 
 const countMock = vi.mocked(countNonDirectProcesses)
 
-describe('useAnalysisQuota.check', () => {
+describe('inspectAnalysisQuota', () => {
   beforeEach(() => {
     countMock.mockReset()
     showToast.mockReset()
@@ -44,32 +45,27 @@ describe('useAnalysisQuota.check', () => {
 
   it('passes while the count is below the limit', async () => {
     countMock.mockResolvedValue(4)
-    const quota = useAnalysisQuota()
 
-    await expect(quota.check()).resolves.toBe(true)
-    expect(quota.analysisCount.value).toBe(4)
-    expect(quota.checking.value).toBe(false)
+    await expect(inspectAnalysisQuota()).resolves.toEqual({ overLimit: false, failed: false })
+    expect(useAnalysisQuota().checking.value).toBe(false)
     expect(showToast).not.toHaveBeenCalled()
   })
 
   it('reports the limit as reached', async () => {
     countMock.mockResolvedValue(5)
-    const quota = useAnalysisQuota()
 
-    await expect(quota.check()).resolves.toBe(false)
-    expect(quota.analysisCount.value).toBe(5)
+    await expect(inspectAnalysisQuota()).resolves.toEqual({ overLimit: true, failed: false })
   })
 
   it('fails closed and shows an error toast when the count request fails', async () => {
     countMock.mockRejectedValue(new Error('network down'))
-    const quota = useAnalysisQuota()
 
-    await expect(quota.check()).resolves.toBe(false)
+    await expect(inspectAnalysisQuota()).resolves.toEqual({ overLimit: false, failed: true })
     expect(console.error).toHaveBeenCalledWith('Failed to check analysis quota:', expect.any(Error))
     // 提示文案在 workspace 语言包里，弹出前先确保它已加载
     expect(loadFeatureMessages).toHaveBeenCalledWith('workspace')
     expect(showToast).toHaveBeenCalledWith('workspace.dashboard.analysisCheckFailed', 'error')
-    expect(quota.checking.value).toBe(false)
+    expect(useAnalysisQuota().checking.value).toBe(false)
   })
 })
 

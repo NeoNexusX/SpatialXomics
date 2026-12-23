@@ -12,16 +12,7 @@
 
     <label
       class="select w-full flex items-center gap-2 kawaru-text-87"
-      :class="[
-        { validator: validator, 'select-error': !!error },
-        size === 'xs'
-          ? 'select-xs'
-          : size === 'sm'
-            ? 'select-sm'
-            : size === 'lg'
-              ? 'select-lg'
-              : '',
-      ]"
+      :class="{ validator: validator, 'select-error': !!error }"
     >
       <SvgIcon
         v-if="iconType"
@@ -119,10 +110,6 @@ const props = defineProps({
   validator: {
     type: Boolean,
     default: false,
-  },
-  size: {
-    type: String as PropType<'xs' | 'sm' | 'md' | 'lg'>,
-    default: 'md',
   },
   required: {
     type: Boolean,

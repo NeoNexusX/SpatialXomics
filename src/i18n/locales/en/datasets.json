@@ -189,13 +189,11 @@
       "loginRequiredDesc": "Viewing dataset details requires an account. Don't have one? Register to continue."
     },
     "download": {
-      "preparing": "Preparing download, please wait...",
       "inProgress": "A download is already in progress.",
       "limited": "Download is limited. Please wait {seconds}s.",
       "downloading": "Downloading...",
       "started": "Download started",
       "failed": "Failed to download",
-      "timeout": "Download preparation timed out, please try again later",
       "limitReached": "Download limit reached",
       "unavailable": "Downloads are temporarily unavailable. Please try again later or contact the administrator",
       "noUrls": "No download URLs returned",

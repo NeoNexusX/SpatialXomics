@@ -69,8 +69,6 @@ export interface ScanOptions {
 
 export interface ZarrReaderOptions {
   config?: ZarrConfig
-  /** 解码后 chunk 缓存的容量（字节） */
-  chunkCacheBytes?: number
 }
 
 const MIB = 1024 * 1024
@@ -145,7 +143,7 @@ export class ZarrReader {
     this.workers = new ZarrWorkers(options.config?.workerCount ?? zarrDefaults.workerCount)
     this.chunkCache = new LruCache<string, DecodedChunk>({
       maxBytes: Math.min(
-        options.chunkCacheBytes ?? (options.config ?? zarrDefaults).chunkCacheMB * MIB,
+        (options.config ?? zarrDefaults).chunkCacheMB * MIB,
         zarrLimits.chunkCacheMB * MIB,
       ),
       sizeOf: (chunk) => (chunk.data as NumericData).buffer.byteLength,

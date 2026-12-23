@@ -11,18 +11,6 @@ import type {
 } from '@/features/datasets/types/dataset'
 import { isDirectRun } from '@/shared/utils/processRun'
 
-// GET /files/{public_id}/download — ZIP 打包下载；只消费 oss_download_url 与 filename，
-// 不再声明或读取 file_id/path 等字段
-export interface DownloadZipResponse {
-  /** 轮询期可能为 '<PACKING>' 占位值 */
-  oss_download_url: string
-  filename?: string | null
-}
-
-export async function getDownloadMetadata(publicId: FilePublicId): Promise<DownloadZipResponse> {
-  return unwrap(auth_api.get(`/files/${publicId}/download`))
-}
-
 // GET /files/{public_id}/metadata — 元数据：后端强制登录（匿名一律 401，不看 is_public），
 // 任意登录用户可看（含私有）。已登录走 auth_api（过期 token 401 由全局拦截处理）；
 // 匿名走 api + skipAuthRedirect，由调用方（useDatasetDetail）把 401 转成就地登录引导

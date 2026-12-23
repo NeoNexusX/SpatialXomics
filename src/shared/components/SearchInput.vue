@@ -14,15 +14,14 @@
       :value="modelValue"
       type="text"
       :placeholder="placeholder ?? $t('common.action.search')"
-      :autocomplete="autocomplete"
-      :disabled="disabled"
+      autocomplete="off"
       class="input input-bordered w-full pl-8"
-      :class="[sizeClass, fluid && 'kawaru-text-100', clearable && modelValue ? 'pr-8' : 'pr-3']"
+      :class="[sizeClass, fluid && 'kawaru-text-100', modelValue ? 'pr-8' : 'pr-3']"
       @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
       @keydown.enter.prevent="emit('search', ($event.target as HTMLInputElement).value)"
     />
     <button
-      v-if="clearable && modelValue"
+      v-if="modelValue"
       type="button"
       class="absolute z-10 right-1.5 top-1/2 -translate-y-1/2 btn btn-ghost btn-xs btn-circle text-base-content/40 hover:text-base-content kawaru-text-68"
 :title="$t('common.action.clear')"
@@ -40,7 +39,6 @@
  *
  * Emits `update:modelValue` on every keystroke (so callers can filter live)
  * and `search` when Enter is pressed (for callers that search on submit).
- * Clear button is opt-out via :clearable="false".
  *
  * `fluid` (default on) applies the global type tier `kawaru-text-95` so the field
  * scales with the viewport like the other fluid controls; pass :fluid="false" to
@@ -56,20 +54,13 @@ const props = withDefaults(
     modelValue: string
     placeholder?: string
     size?: SearchSize
-    /** Show the ✕ button while the field has text (default on). */
-    clearable?: boolean
     /** Use the site-wide fluid font-size (default on). */
     fluid?: boolean
-    disabled?: boolean
-    autocomplete?: string
   }>(),
   {
     placeholder: undefined,
     size: 'md',
-    clearable: true,
     fluid: true,
-    disabled: false,
-    autocomplete: 'off',
   },
 )
 

@@ -9,18 +9,20 @@ docs/
 ├── .vitepress/config.ts     # 站点、语言、导航、侧边栏和构建配置
 ├── .vitepress/theme/        # 自定义主题（含 ArchDiagram 组件）
 ├── archit_image/            # 架构图（自包含 HTML，嵌入文章显示）
-├── en/                      # 默认英文源文件
+├── zh/                      # 默认语言（中文）源文件
 │   ├── guide/
 │   └── dev/
-└── zh/
+└── en/
     ├── guide/
     └── dev/
 ```
 
-`rewrites` 会把英文源路径 `en/...` 改写为不带 `/en` 的 URL；中文保留 `/zh`。例如：
+`rewrites` 会把中文源路径 `zh/...` 改写为不带 `/zh` 的 URL；英文保留 `/en`。例如：
 
-- `docs/en/guide/dataset-overview.md` → `/docs/guide/dataset-overview`
-- `docs/zh/guide/dataset-overview.md` → `/docs/zh/guide/dataset-overview`
+- `docs/zh/guide/dataset-overview.md` → `/docs/guide/dataset-overview`
+- `docs/en/guide/dataset-overview.md` → `/docs/en/guide/dataset-overview`
+
+旧的 `/docs/zh/...` 地址由 nginx 跳转到新地址。
 
 两种语言的同名文档**基名必须一致**（中文侧不使用编号前缀）。语言切换按钮按当前路径一对一映射到另一种语言，基名不一致会导致切换后 404。
 
@@ -45,13 +47,13 @@ outline: [2, 3]
 ## 链接和资源
 
 - 同一目录优先用相对链接，如 `[数据集总览](./dataset-overview)`。
-- 英文绝对站内路径不带 `/en`；中文路径需要 `/zh`。
+- 中文绝对站内路径不带 `/zh`；英文路径需要 `/en`。
 - 当前 `ignoreDeadLinks` 只豁免以 `/mydatasets` 和 `/datasets` 开头的 SPA 路径；其他死链仍会让构建失败。它不是全局关闭死链检查。
 - 截图等文档专用资源应放在 `docs/` 下明确的资源目录并使用相对链接，或使用稳定的外部地址。不要放进根 `public/`，否则会作为 SPA 静态文件发布且不属于文档导航。
 - 架构图放在 `docs/archit_image/`，是自包含 HTML。每个节点标签在 `data-node-label`、`aria-label`、`<title>` 和 SVG `<text>` 里各存一份，改动时四处要一起改，信息卡备注也要同步对照代码。在文章里用 `<ArchDiagram name="agent.architecture" title="Agent 架构" />` 插入，`name` 是不含 `.html` 的文件名，写错时构建失败。图会像图片一样显示在正文里，点击打开完整视图；`npm run docs:build` 会把它们原样输出到 `dist-docs/assets/`。
 - 不要在文档中复制已失效接口或推测未来行为。以当前代码、运行时配置和接口契约为准。
 
-VitePress 还支持提示容器、数学公式、emoji、`[[toc]]` 和代码导入。示例：
+VitePress 还支持提示容器、emoji、`[[toc]]` 和代码导入。示例：
 
 ```markdown
 ::: warning 注意

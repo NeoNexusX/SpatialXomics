@@ -98,14 +98,6 @@ export const ADDUCT_BY_ID: Readonly<Record<AdductId, AdductDef>> = Object.fromEn
   ADDUCT_DEFS.map((d) => [d.id, d]),
 ) as Record<AdductId, AdductDef>
 
-/** 中性质量 → 加合离子 m/z */
-export function adductMz(
-  neutralMass: number,
-  def: Pick<AdductDef, 'charge' | 'nmol' | 'shift'>,
-): number {
-  return (def.nmol * neutralMass + def.shift) / def.charge
-}
-
 /** 按 ASCII 写法组织的位移表（{ '[M+H]+': 1.007276, ... }），供只需要「名称 → 位移」的调用方 */
 export function adductShiftTable(ids: AdductId[]): Record<string, number> {
   return Object.fromEntries(ids.map((id) => [ADDUCT_BY_ID[id].label, ADDUCT_BY_ID[id].shift]))

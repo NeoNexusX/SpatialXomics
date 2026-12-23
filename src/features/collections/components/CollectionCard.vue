@@ -409,7 +409,7 @@ const { showToast } = useToast()
 const { copy } = useCopyToClipboard()
 
 // 占位图只生成一次（随机配色，与数据集页回退同策略）
-const placeholderSvg = getDatasetPlaceholderSvg({ showGuides: true })
+const placeholderSvg = getDatasetPlaceholderSvg()
 
 // ---- 封面轮播：一卡一帧，箭头切到下一个成员 ----
 // 只挂前 5 帧：列表页预览够用，同时封顶一次加载的图片请求数

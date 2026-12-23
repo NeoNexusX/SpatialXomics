@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 通用数据库表格：列、搜索提示、筛选控件、数据来源提示全部来自 DatabaseSource
+ * 通用数据库表格：列、搜索提示、筛选控件全部来自 DatabaseSource
  * 描述符，组件不硬编码任何具体数据库。骨架与 UserTable 一致（卡片容器 / 骨架屏 /
  * 空态 / PaginationFooter compact）；名称 / InChI 这类长文本列可复制，外链列与
  * PubChem 检索列复用注释面板的 PubChemDialog / compoundUrl 逻辑。
@@ -219,12 +219,6 @@ const handleDownload = async () => {
         {{ source.download.label() }}
       </button>
 
-      <span
-        v-if="source.note"
-        class="text-base-content/50 kawaru-text-100 whitespace-nowrap"
-      >
-        {{ source.note() }}
-      </span>
     </div>
 
     <!-- 手机端允许横向滚动：min-w 让表格保持可读列宽，而不是被压成几条竖线 -->

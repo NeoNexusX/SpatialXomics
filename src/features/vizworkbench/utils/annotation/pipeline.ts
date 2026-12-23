@@ -14,7 +14,7 @@
  * 图本身，结果与送图的顺序无关。
  */
 
-import { ADDUCT_BY_ID, adductMz, type AdductDef, type AdductId } from '@/shared/chem/adducts'
+import { ADDUCT_BY_ID, type AdductDef, type AdductId } from '@/shared/chem/adducts'
 import type {
   AnnotationDb,
   AnnotationResult,
@@ -35,7 +35,6 @@ import { qValues } from './fdr'
 import { emptyHits, matchDecoys, matchTargets } from './match'
 import { pairKey, pearsonUnionMask } from './pearson'
 import { colocScore, massScore, spatialScore, totalScore } from './score'
-import { matchableRange } from './tolerance'
 
 export interface SessionInput {
   db: AnnotationDb
@@ -208,9 +207,9 @@ export class AnnotationSession {
     }
   }
 
-  /** 按分子归组（不合并行），并列出已启用但没检出的加合物 */
+  /** 按分子归组（不合并行） */
   private linkMolecules(): void {
-    const { db, peaks, tolerance: tol } = this.input
+    const { db } = this.input
     for (const ion of this.ions) {
       let m = this.molecules.get(ion.moleculeId)
       if (!m) {
@@ -220,21 +219,10 @@ export class AnnotationSession {
           neutralMass: db.mass[ion.moleculeId]!,
           candidates: db.candidates[ion.moleculeId] ?? [],
           ionIds: [],
-          missing: [],
         }
         this.molecules.set(ion.moleculeId, m)
       }
       m.ionIds.push(ion.id)
-    }
-    if (peaks.mz.length === 0) return
-    const [cLo, cHi] = matchableRange(peaks.mz[0]!, peaks.mz[peaks.mz.length - 1]!, tol)
-    for (const m of this.molecules.values()) {
-      const have = new Set(m.ionIds.map((id) => this.ions[id]!.adduct))
-      for (const def of this.defs) {
-        if (have.has(def.id)) continue
-        const theoMz = adductMz(m.neutralMass, def)
-        m.missing.push({ adduct: def.id, theoMz, outOfRange: theoMz < cLo || theoMz > cHi })
-      }
     }
   }
 

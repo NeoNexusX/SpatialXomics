@@ -10,7 +10,6 @@ export interface MethodParam {
   min?: number
   max?: number
   exclusiveMin?: boolean
-  step?: number
   /** 必须小于同一方法里的另一个参数（SG 的 polyorder < window，库会直接报错） */
   mustBeLessThan?: { key: string; label: string }
   /** 显示文字用 getter：常量表在模块加载时求值，写死字符串切语言后不会刷新 */
@@ -26,7 +25,6 @@ export interface MethodParam {
 interface MethodItem {
   id: string
   label: string
-  note?: string
   params?: MethodParam[]
 }
 
@@ -83,7 +81,6 @@ export const allMethodGroups: MethodGroup[] = [
             default: 1.0,
             min: 0,
             exclusiveMin: true,
-            step: 0.1,
             hint: () => t('workspace.pipeline.paramHint.delta'),
           },
         ],
@@ -99,7 +96,6 @@ export const allMethodGroups: MethodGroup[] = [
             type: 'float',
             default: 1.25,
             min: 0,
-            step: 0.1,
             hint: () => t('workspace.pipeline.paramHint.sigma'),
           },
         ],
@@ -135,7 +131,6 @@ export const allMethodGroups: MethodGroup[] = [
             type: 'float',
             default: 1.0,
             min: 0,
-            step: 1,
             hint: () => t('workspace.pipeline.paramHint.scale'),
           },
         ],
@@ -150,7 +145,6 @@ export const allMethodGroups: MethodGroup[] = [
             type: 'float',
             default: 1.0,
             min: 0,
-            step: 1,
             hint: () => t('workspace.pipeline.paramHint.scale'),
           },
         ],
@@ -159,7 +153,7 @@ export const allMethodGroups: MethodGroup[] = [
         id: 'ref_numba',
         label: 'Reference',
         params: [
-          { key: 'scale', label: 'Scale', type: 'float', default: 1.0, min: 0, step: 1 },
+          { key: 'scale', label: 'Scale', type: 'float', default: 1.0, min: 0 },
           {
             key: 'ref',
             label: 'Ref m/z',
@@ -173,7 +167,6 @@ export const allMethodGroups: MethodGroup[] = [
             type: 'float',
             default: 0.1,
             min: 0,
-            step: 0.01,
           },
         ],
       },
@@ -207,7 +200,6 @@ export const allMethodGroups: MethodGroup[] = [
             default: 2.0,
             min: 0,
             exclusiveMin: true,
-            step: 0.1,
             hint: () => t('workspace.pipeline.paramHint.snr'),
           },
           {
@@ -260,7 +252,6 @@ export const allMethodGroups: MethodGroup[] = [
             default: 0.01,
             min: 0,
             max: 1,
-            step: 0.01,
             hint: () => t('workspace.pipeline.paramHint.minFrequency'),
           },
         ],

@@ -5,7 +5,7 @@ import { listMyProcesses, deleteProcess, getProcessingStats, type ProcessRunFilt
 import type { ProcessItem } from '@/features/datasets/types/dataset'
 import { parseAlgorithms } from '@/shared/utils/methodsNormalize'
 import { parseUtcDate } from '@/shared/utils/date'
-import { formatDate, formatDateTime, formatTime } from '@/shared/utils/format'
+import { formatDate, formatTime } from '@/shared/utils/format'
 import { t } from '@/i18n'
 
 export interface TaskRow {
@@ -16,13 +16,11 @@ export interface TaskRow {
   filePublicId: string
   methods: string[]
   status: string
-  created: string
   createdDate: string
   createdTime: string
   createdAt: string
   finishedDate: string
   finishedTime: string
-  finishedAt: string | null
   errorMessage: string | null
 }
 
@@ -47,13 +45,11 @@ export function useWorkspaceDashboard() {
       filePublicId: p.source_file_public_id,
       methods: parseAlgorithms(p.params_json),
       status: p.status,
-      created: formatDateTime(createdDate),
       createdDate: formatDate(createdDate),
       createdTime: formatTime(createdDate),
       createdAt: p.created_at,
       finishedDate: formatDate(finishedDate),
       finishedTime: formatTime(finishedDate),
-      finishedAt: p.finished_at,
       errorMessage: p.error_message || null,
     }
   }

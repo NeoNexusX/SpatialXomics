@@ -121,8 +121,6 @@ export interface DatabaseSource {
   label: () => string
   /** 搜索框 placeholder */
   searchPlaceholder: () => string
-  /** 工具栏角落的数据来源提示；可省略 */
-  note?: () => string
   /** 用哪一列的值当行 key（须唯一）；缺省用第一列 */
   rowKey?: string
   columns: DatabaseColumn[]

@@ -205,7 +205,7 @@ HMDB 与 SXO KEGG 经 `/sxo-refdb/` 访问 Kawaru RefDB；HMDB 返回 XML，KEGG
 | `npm run test:e2e:offline` | `offline-chromium` + `offline-firefox`，使用离线夹具，无需账号、后端和模型密钥 |
 
 - 离线回归不需要登录初始化；使用独立端口可跑 `E2E_PORT=5193 npm run test:e2e:offline`。
-- 单元测试与行为重构测试覆盖会话事件、模型请求、界面状态和系统提示词快照（`src/features/agent/__tests__/behaviorLock.test.ts`）；`e2e/tools.offline.spec.ts` 会把每个助手工具在真实插件组合下返回的文本与图片原样落盘，用于评审工具描述与输出。
+- `e2e/tools.offline.spec.ts` 会把每个助手工具在真实插件组合下返回的文本与图片原样落盘，用于评审工具描述与输出。
 - CI（`.github/workflows/test.yml`）在 `test` 分支运行 `npm run check`、`docs:type-check`、`docs:build`，再构建 SPA 跑 Playwright；外部 fork 的 PR 拿不到密钥，只跑离线组。
 
 ## 部署

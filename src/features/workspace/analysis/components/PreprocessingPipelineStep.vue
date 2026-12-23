@@ -68,9 +68,6 @@ defineProps<{
               >✔</span
             >
             <span class="truncate"><MzText :text="method.label" /></span>
-            <span v-if="method.note" class="ml-2 kawaru-text-100 text-base-content/50">
-              <MzText :text="method.note" />
-            </span>
           </label>
         </div>
 

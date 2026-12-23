@@ -22,11 +22,9 @@ function toServerSort(key: string): FileListSort['sortBy'] {
 export function useDatasetList(
   // Arguments
   fetcher: DatasetFetcher,
-  opts?: { defaultFilters?: Record<string, any>; initialSort?: string; initialDesc?: boolean },
+  opts?: { defaultFilters?: Record<string, any> },
 ) {
   const defaultFilters = opts?.defaultFilters || {}
-  const initialSort = opts?.initialSort || 'submission_time'
-  const initialDesc = opts?.initialDesc ?? true
 
   // State
   const requests = useLatestRequest()
@@ -39,8 +37,8 @@ export function useDatasetList(
 
   const filters = reactive({ ...defaultFilters })
 
-  const currentSort = ref<string>(initialSort)
-  const sortDesc = ref<boolean>(initialDesc)
+  const currentSort = ref<string>('submission_time')
+  const sortDesc = ref<boolean>(true)
 
   // Methods
   const normalizeFilters = (f: Record<string, any>) => {
@@ -107,7 +105,6 @@ export function useDatasetList(
     meta: pager.meta,
     page,
     size,
-    filters,
     fetchFiles,
     applyFilters,
     handleSort,

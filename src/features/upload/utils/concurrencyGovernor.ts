@@ -38,11 +38,6 @@ export class ConcurrencyGovernor {
     this.current = options.min
   }
 
-  /** 当前目标并发度 */
-  get target(): number {
-    return this.current
-  }
-
   /**
    * 用最新的上传线路速率（bytes/s）重算目标，返回**需要新增的消费者数**。
    *

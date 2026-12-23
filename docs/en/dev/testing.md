@@ -70,16 +70,15 @@ Locally, Playwright starts or reuses the SPA dev server on 5173. With `CI=true`,
 
 Use `E2E_PORT=5193 npm run test:e2e:offline` when another development or test server is running. It changes both the test URL and the automatically started server port.
 
-## Behavior locks and browser coverage
+## Agent unit tests and browser coverage
 
-`src/features/agent/__tests__/behaviorLock.test.ts` runs the production plugin composition with deterministic dependencies inside Vitest. It compares stored events, model requests, UI state, and system prompt bytes. It covers binding changes, tool errors, retries, compaction, images, and storage failure/recovery, but does not launch a browser. It cannot replace browser validation of OPFS, locks, file selection, and component wiring.
+Assistant unit tests live in the `__tests__/` folders under `src/features/agent`. They do not launch a browser and cannot replace browser validation of OPFS, locks, file selection, and component wiring.
 
 ```bash
-npx vitest run src/features/agent/__tests__/behaviorLock.test.ts
 npx vitest run src/features/agent
 ```
 
-Update snapshots with `-u` only after an intentional behavior change and review of the diff. Do not update them simply to accept a refactor's unexpected changes. See [Agent Architecture](./agent-architecture) for the implementation boundaries.
+See [Agent Architecture](./agent-architecture) for the implementation boundaries.
 
 ## New tests and CI
 

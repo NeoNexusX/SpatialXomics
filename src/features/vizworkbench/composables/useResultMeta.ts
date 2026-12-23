@@ -27,7 +27,6 @@ export function useResultMeta(runId: string) {
   const processName = ref('')
   const status = ref('')
   const methods = ref<string[]>([])
-  const loading = ref(false)
 
   /**
    * 源数据集的完整文件记录（GET /files/{public_id}/metadata）。
@@ -109,7 +108,6 @@ export function useResultMeta(runId: string) {
   }
 
   async function fetchMeta() {
-    loading.value = true
     try {
       const state = history.state as VizWorkbenchState | null
       stateName.value = state?.datasetName || ''
@@ -120,8 +118,6 @@ export function useResultMeta(runId: string) {
       await Promise.all([fetchSourceFile(state?.filePublicId), fetchProcessMetaFromApi()])
     } catch (e) {
       if (!disposed) console.error('[useResultMeta] fetch failed:', e)
-    } finally {
-      loading.value = false
     }
   }
 
@@ -136,7 +132,6 @@ export function useResultMeta(runId: string) {
     pixelSizeUm,
     status,
     methods,
-    loading,
     sourceFile,
   })
 }

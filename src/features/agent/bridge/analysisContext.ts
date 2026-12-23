@@ -135,11 +135,6 @@ export function getAnnotationRows(turn?: TurnPage): AnnotationRow[] | null {
   return providers.annotations?.()?.rows() ?? null
 }
 
-/** 当前注释结果的总分权重；没有结果或 provider 没给时为 null */
-export function getAnnotationWeights(): AnnotationScoreWeights | null {
-  return providers.annotations?.()?.weights ?? null
-}
-
 export function clusterSelection() {
   const state = providers.kmeans?.()
   return { clusters: [...(state?.selectedIds ?? [])], kmeansK: state?.k }
@@ -348,17 +343,6 @@ export function buildIonImageStats(ion = getSelectedIon()): IonImageStats | unde
 
 // ---- 平均谱 top 峰（任意 rank 窗口） ----
 
-export function buildMeanSpectrumTopPeaks(
-  topN = 10,
-  mzMin = -Infinity,
-  mzMax = Infinity,
-): SpectrumPeak[] {
-  const axis = mzAxisRef.value
-  const intensity = meanSpectrumRef.value
-  if (!axis || !intensity) return []
-  return computeSpectrumTopPeaks(axis, intensity, topN, mzMin, mzMax)
-}
-
 /**
  * 平均谱峰的任意 rank 窗口（决策 7）：先对完整平均谱按强度降序排名，再按
  * 零基 offset/limit 切连续窗口。绝不能先截前 N 再切片——rank 20–30 必须可达。
@@ -460,19 +444,6 @@ export function buildUmapState(): UmapSummary | undefined {
 
 // ---- 单像素谱段（任意 rank 窗口） ----
 
-/** 当前已加载的单像素谱 top 峰摘要（NaN 过滤，强度降序取 topN）。
- *  谱的**加载**是页面交互（点像素）驱动的，agent 只读当前已有的谱。 */
-export function buildPixelSpectrumPeaks(
-  topN = 10,
-  ps: PixelSpectrum | null = pixelSpectrum.value,
-): { pixel: { index: number; x: number; y: number }; peaks: SpectrumPeak[] } | undefined {
-  if (!ps || ps.intensity.length === 0) return undefined
-
-  const peaks = computeSpectrumTopPeaks(ps.mz, ps.intensity, topN)
-  if (!peaks.length) return undefined
-  return { pixel: { index: ps.pixelIndex, x: ps.x, y: ps.y }, peaks }
-}
-
 // Return the ranked spectrum for plotting only when requested. Never put the
 // full peak array in the model's text result.
 export function buildPixelSpectrumPeakWindow(
@@ -485,16 +456,6 @@ export function buildPixelSpectrumPeakWindow(
   const ranked = rankSpectrum(ps.mz, ps.intensity, offset, limit, plot)
   if (!ranked.window.total) return undefined
   return { pixel: { index: ps.pixelIndex, x: ps.x, y: ps.y }, ...ranked }
-}
-
-function computeSpectrumTopPeaks(
-  mz: Float64Array,
-  intensity: Float32Array,
-  topN: number,
-  mzMin = -Infinity,
-  mzMax = Infinity,
-): SpectrumPeak[] {
-  return rankSpectrum(mz, intensity, 0, Math.max(1, Math.min(topN, 20)), false, mzMin, mzMax).peaks
 }
 
 // For short windows keep a bounded list of the best indices. Count all

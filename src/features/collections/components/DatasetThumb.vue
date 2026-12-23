@@ -33,7 +33,7 @@ const props = withDefaults(
 // image_path 为空（预览未生成/失败）时返回 null → 直接占位图，不发起请求
 const previewUrl = computed(() => buildPreviewImageUrl(props.imagePath))
 // 占位图只生成一次（随机配色，与 DatasetPreviewGallery 的回退同策略）
-const placeholder = getDatasetPlaceholderSvg({ showGuides: true })
+const placeholder = getDatasetPlaceholderSvg()
 const failed = ref(false)
 
 // imagePath 变化（同组件复用）时清掉上一张的失败态，让新 URL 重新尝试加载

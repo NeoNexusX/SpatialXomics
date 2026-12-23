@@ -205,7 +205,7 @@ Skills are prompt-level workflows, not separate processes; the model reads a ski
 | `npm run test:e2e:offline` | `offline-chromium` + `offline-firefox` with offline fixtures; no account, backend, or model key required |
 
 - Offline regression skips authentication setup; use `E2E_PORT=5193 npm run test:e2e:offline` for a dedicated port.
-- Unit and behavior-lock tests cover session events, model requests, UI state, and system-prompt snapshots (`src/features/agent/__tests__/behaviorLock.test.ts`). `e2e/tools.offline.spec.ts` runs every assistant tool through the real plugin bundle and writes the exact text and images the model would see, for reviewing tool descriptions and output.
+- `e2e/tools.offline.spec.ts` runs every assistant tool through the real plugin bundle and writes the exact text and images the model would see, for reviewing tool descriptions and output.
 - CI (`.github/workflows/test.yml`) runs `npm run check`, `docs:type-check`, and `docs:build` on the `test` branch, then builds the SPA and runs Playwright. Pull requests from external forks cannot read secrets and therefore run only the offline group.
 
 ## Deployment
