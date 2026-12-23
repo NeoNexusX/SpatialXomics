@@ -17,6 +17,8 @@
  * user sees is what they export).
  */
 
+import type { UmapEmbedding } from '@/services/clustering/types/clustering'
+
 export interface KmeansResult {
   /** (H×W) cluster id per pixel; -1 = background (not clustered). */
   labels: Int32Array
@@ -24,22 +26,15 @@ export interface KmeansResult {
   rgb: Uint8Array
 }
 
-/** Raw UMAP embedding input; mirrors UmapEmbedding in clustering types. */
-export interface KmeansEmbeddingInput {
-  coordinates: Uint32Array
-  scaledEmbedding: Float32Array
-  count: number
-}
-
 /**
  * The embedding points whose grid cell is set in `mask` (row-major, `width`
  * columns), so a run clusters only that region and leaves the rest unlabelled.
  */
 export function embeddingWithin(
-  embedding: KmeansEmbeddingInput,
+  embedding: UmapEmbedding,
   mask: Uint8Array,
   width: number,
-): KmeansEmbeddingInput {
+): UmapEmbedding {
   const { coordinates, scaledEmbedding, count } = embedding
   const kept = new Uint32Array(count)
   let n = 0
@@ -120,12 +115,10 @@ export function disposeKmeans() {
  * buffers.
  */
 export async function computeKmeansFromUmap(
-  embedding: KmeansEmbeddingInput,
+  embedding: UmapEmbedding,
   height: number,
   width: number,
   k: number,
-  seed = 42,
-  maxIterations = 30,
 ): Promise<KmeansResult> {
   const id = nextRequestId++
   const w = getWorker()
@@ -139,6 +132,6 @@ export async function computeKmeansFromUmap(
     // Send a copy (no transfer): the main thread still needs the cached
     // embedding for the UMAP overlay and scatter view. Results return
     // zero-copy.
-    w.postMessage({ id, height, width, k, seed, maxIterations, embedding })
+    w.postMessage({ id, height, width, k, embedding })
   })
 }

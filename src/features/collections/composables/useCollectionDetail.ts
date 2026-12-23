@@ -2,20 +2,15 @@ import { computed, onMounted, shallowRef, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/shared/auth/authStore'
 import { useLatestRequest } from '@/shared/composables/useLatestRequest'
+import { httpStatus } from '@/shared/utils/httpStatus'
 import { collectionErrorMessage, getPublicCollection } from '../api/collectionApi'
-import { isCollectionApiError } from '../types/collection'
 import type { CollectionDetail } from '../types/collection'
 import { t } from '@/i18n'
 
 /**
- * Collection Overview 页的数据装配：详情拉取 + owner/admin 编辑权判定。
- * 所有成员写操作（增/删/调序）成功后通过 applyDetail() 回写这里持有的
- * detail（响应即完整 CollectionDetail），保证单一数据源。
- * public_id 来自路径参数 /collections/overview/{public_id}（与数据集详情
- * /overview/{public_id} 同方案）。详情读取走免登录公开接口
- * GET /collections/public/{public_id}：认证版 GET /collections/{public_id}
- * 是 owner 限定的，浏览他人集合（列表来自 /collections/list_all）必须走
- * 公开接口；写操作（编辑/删除/成员管理）仍走认证接口，由后端按 owner 鉴权。
+ * 集合详情（overview 页和公开分享页共用），public_id 取自路径参数。
+ * 读取走公开接口：认证版 GET /collections/{public_id} 只给 owner 看，看不了别人的集合。
+ * 写操作成功后把响应直接赋给 detail。
  */
 export function useCollectionDetail() {
   const auth = useAuthStore()
@@ -26,10 +21,7 @@ export function useCollectionDetail() {
   const error = ref('')
   const notFound = ref(false)
 
-  const publicId = computed(() =>
-    typeof route.params.publicId === 'string' && route.params.publicId ? route.params.publicId : '',
-  )
-  const isStale = computed(() => !publicId.value)
+  const publicId = computed(() => route.params.publicId as string | undefined)
 
   // 写操作仅限 owner 或 admin（与后端权限一致）
   const canEdit = computed(
@@ -39,7 +31,8 @@ export function useCollectionDetail() {
   const requests = useLatestRequest()
 
   async function fetch() {
-    if (isStale.value) return
+    // 离开页面时路径参数先变空
+    if (!publicId.value) return
     const isCurrent = requests.begin()
     loading.value = true
     error.value = ''
@@ -47,25 +40,18 @@ export function useCollectionDetail() {
     try {
       const next = await getPublicCollection(publicId.value)
       if (isCurrent()) detail.value = next
-    } catch (err: any) {
+    } catch (err) {
       if (!isCurrent()) return
-      notFound.value = isCollectionApiError(err) && err.status === 404
-      error.value = collectionErrorMessage(
-        err,
-        t('common.feedback.loadFailed', { target: t('collections.overview.target') }),
-      )
+      notFound.value = httpStatus(err) === 404
+      error.value = collectionErrorMessage(err, t('common.state.error'))
     } finally {
       if (isCurrent()) loading.value = false
     }
-  }
-
-  function applyDetail(next: CollectionDetail) {
-    detail.value = next
   }
 
   onMounted(fetch)
   // 同一路由换了参数时组件不会重建（如浏览器前进后退）
   watch(publicId, fetch)
 
-  return { detail, loading, error, notFound, isStale, canEdit, fetch, applyDetail }
+  return { detail, loading, error, notFound, canEdit, fetch }
 }

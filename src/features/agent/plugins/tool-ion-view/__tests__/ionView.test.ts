@@ -35,9 +35,6 @@ const page: IonViewport = {
     colormap: 'viridis',
     intensityScale: 'linear',
     gamma: 1,
-    overlayData: null,
-    overlayWidth: 0,
-    overlayHeight: 0,
     roiMask: new Uint8Array([1, 1, 0, 1]),
   },
 }

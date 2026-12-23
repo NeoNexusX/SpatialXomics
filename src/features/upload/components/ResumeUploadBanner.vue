@@ -4,7 +4,7 @@ import { I18nT } from 'vue-i18n'
 defineProps<{
   datasetName: string
   /** 上次上传用的源文件，提示用户该选哪两个 */
-  expectedFiles: { imzmlName: string; ibdName: string } | null
+  expectedFiles: { imzmlName: string; ibdName: string }
   /** 已选到匹配的文件对，可以续传了 */
   canResume: boolean
   /** 尚不能续传时的说明 */
@@ -46,7 +46,6 @@ defineEmits<{
         </I18nT>
 
         <div
-          v-if="expectedFiles"
           class="rounded border border-blue-200/70 bg-blue-100/50 px-2.5 py-1.5 dark:border-blue-800/70 dark:bg-blue-900/40"
         >
           <p class="mb-1 kawaru-text-87 font-medium text-blue-700/70 dark:text-blue-300/70">

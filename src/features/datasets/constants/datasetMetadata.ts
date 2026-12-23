@@ -245,24 +245,3 @@ export const SOLVENTS = [
   'Silver nitrate (AgNO3)',
   'Other',
 ] as const
-
-export function createDefaultDatasetFilters() {
-  return {
-    filename: '',
-    experiment_type: '',
-    organism: '',
-    organism_part: '',
-    condition: '',
-    sample_stabilization: '',
-    sample_growth_conditions: '',
-    tissue_modification: '',
-    maldi_matrix: '',
-    maldi_matrix_application: '',
-    solvent: '',
-    polarity: '',
-    ionisation_source: '',
-    instrument_model: '',
-    analyzer: '',
-    first_uploaded_by: '',
-  }
-}

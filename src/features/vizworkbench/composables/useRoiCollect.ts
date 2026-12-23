@@ -1,7 +1,7 @@
 import { computed, reactive, watch, type Ref } from 'vue'
 import { t } from '@/i18n'
 import { countSignal, signalMask, type CollectKind } from '@/features/vizworkbench/utils/roiMask'
-import type { RoiEditor } from './useRoiEditor'
+import type { CollectSnapshot, RoiEditor } from './useRoiEditor'
 
 interface RoiCollectOptions {
   /** Unfiltered current image. Display filters zero the cells they hide, which would read as no signal. */
@@ -46,13 +46,14 @@ export function useRoiCollect(editor: RoiEditor, options: RoiCollectOptions) {
   })
   const ready = computed(() => available.value && !loading.value && counts.value !== null)
 
-  function snapshot(kind: CollectKind) {
+  /** Null when the current image has no such pixel. */
+  function snapshot(kind: CollectKind): CollectSnapshot | null {
     const values = matrix.value
     const cells = acquired.value
-    if (!values || !cells || values.length !== cells.length) return null
+    if (!values || !cells || !counts.value?.[kind]) return null
     // The acquired cells are the same for every image, so "all" is not named after one.
     return {
-      type: 'collect' as const,
+      type: 'collect',
       kind,
       label:
         kind === 'all' ? collectKindLabel(kind) : `${imageName(false)} ${collectKindLabel(kind)}`,
@@ -61,16 +62,14 @@ export function useRoiCollect(editor: RoiEditor, options: RoiCollectOptions) {
   }
 
   function stage(kind: CollectKind) {
-    if (!ready.value || !counts.value?.[kind]) return
-    const next = snapshot(kind)
+    const next = ready.value ? snapshot(kind) : null
     if (next) editor.stageCollect(next)
   }
 
   // A staged mask follows the current image until it is confirmed.
   watch([matrix, acquired, image], () => {
-    const kind = editor.pendingCollect
-    if (!kind) return
-    const next = counts.value?.[kind] ? snapshot(kind) : null
+    if (!editor.pendingCollect) return
+    const next = snapshot(editor.pendingCollect)
     if (next) editor.stageCollect(next)
     else editor.discardShape()
   })

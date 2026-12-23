@@ -8,8 +8,6 @@ function setup(values: number[]) {
   const zarr = reactive({
     imageMatrix: Float32Array.from(values) as Float32Array | null,
     normalizationFactors: null as Float32Array | null,
-    isProcessed: false,
-    hasTic: true,
     ionCols: values.length,
     ionRows: 1,
     loadNormalization: vi.fn(async () => {}),
@@ -50,6 +48,16 @@ describe('useIonImageDisplay', () => {
     expect(display.displayMax).toBe(40)
   })
 
+  it('stops each end of the range at the other one', () => {
+    const { display } = setup([10, 20, 30, 40])
+    display.setDisplayMin(15)
+    display.setDisplayMax(5)
+    expect([display.displayMin, display.displayMax]).toEqual([15, 15])
+    display.setDisplayMax(30)
+    display.setDisplayMin(35)
+    expect([display.displayMin, display.displayMax]).toEqual([30, 30])
+  })
+
   it('ignores non-finite pixels in the statistics', () => {
     const { display } = setup([1, Number.NaN, 3, Number.POSITIVE_INFINITY])
     expect(display.globalMax).toBe(3)
@@ -58,7 +66,7 @@ describe('useIonImageDisplay', () => {
     expect(display.intensityRange).toBe('1.0 – 3.0')
   })
 
-  it('divides the image by TIC once the factors arrive, except for processed data', async () => {
+  it('divides the image by TIC once the factors arrive', async () => {
     const { zarr, display } = setup([1, 2, 3, 4])
     await display.setIntensityScale('tic')
     expect(zarr.loadNormalization).toHaveBeenCalledOnce()
@@ -69,10 +77,6 @@ describe('useIonImageDisplay', () => {
     expect(display.intensityScale).toBe('tic')
     expect(Array.from(display.matrix!)).toEqual([0.5, 1, 0.75, 0])
 
-    zarr.isProcessed = true
-    expect(display.matrix).toBe(zarr.imageMatrix)
-
-    zarr.isProcessed = false
     await display.setIntensityScale('linear')
     expect(zarr.clearNormalization).toHaveBeenCalled()
     expect(display.matrix).toBe(zarr.imageMatrix)
@@ -81,8 +85,6 @@ describe('useIonImageDisplay', () => {
   it('keeps Linear without clearing the error when the dataset has no TIC', async () => {
     const { zarr, display } = setup([1, 2])
     await display.setIntensityScale('tic')
-    zarr.hasTic = false
-    await nextTick()
     expect(display.intensityScale).toBe('linear')
     expect(zarr.clearNormalization).not.toHaveBeenCalled()
   })

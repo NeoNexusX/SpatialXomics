@@ -50,10 +50,8 @@
       <div class="flex-[2] min-w-0">
         <SelectWithOther
           v-model="selectedSolvent"
-          :options="solventOptions"
+          :options="SOLVENTS"
           :label-of="vocabLabel"
-          :placeholder="$t('common.input.selectShort')"
-          :other-placeholder="$t('common.input.specifyOther')"
           :max-length="maxLength"
           hide-label
         />
@@ -73,36 +71,34 @@
       {{ $t('upload.solvent.selectSolvent') }}
     </span>
 
-    <!-- Solvent list -->
-    <div v-if="solventEntries.length > 0" class="flex flex-col gap-1">
-      <div
-        v-for="(entry, index) in solventEntries"
-        :key="index"
-        class="flex items-center justify-between bg-base-200 rounded-lg px-3 py-1.5"
-      >
-        <span class="kawaru-text-87">{{ entryLabel(entry) }}</span>
-        <button
-          class="btn btn-ghost btn-xs text-error kawaru-text-68"
-          @click="removeSolvent(index)"
-          :title="$t('common.action.remove')"
+    <template v-if="solventEntries.length > 0">
+      <div class="flex flex-col gap-1">
+        <div
+          v-for="(entry, index) in solventEntries"
+          :key="index"
+          class="flex items-center justify-between bg-base-200 rounded-lg px-3 py-1.5"
         >
-          <SvgIcon type="close" class="h-4 w-4" />
-        </button>
+          <span class="kawaru-text-87">{{ entryLabel(entry) }}</span>
+          <button
+            class="btn btn-ghost btn-xs text-error kawaru-text-68"
+            :title="$t('common.action.remove')"
+            @click="removeSolvent(index)"
+          >
+            <SvgIcon type="close" class="h-4 w-4" />
+          </button>
+        </div>
       </div>
-    </div>
-
-    <!-- Clear all -->
-    <div v-if="solventEntries.length > 0" class="flex justify-end">
-      <button class="btn btn-ghost btn-sm text-error kawaru-text-75" @click="clearAll">
+      <button class="btn btn-ghost btn-sm self-end text-error kawaru-text-75" @click="clearAll">
         {{ $t('common.action.clearAll') }}
       </button>
-    </div>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, useId } from 'vue'
 import SelectWithOther from '@/shared/components/SelectWithOther.vue'
+import { SOLVENTS } from '@/features/datasets/constants/datasetMetadata'
 import { vocabLabel } from '@/features/datasets/constants/vocabLabels'
 import {
   SOLVENT_UNITS,
@@ -117,22 +113,15 @@ import {
 } from '@/shared/utils/normalizeOtherInput'
 import { t } from '@/i18n'
 
-const props = defineProps<{
-  modelValue: string
-  solventOptions: readonly string[]
-  maxLength?: number | null
-}>()
-
-const emit = defineEmits<{
-  (e: 'update:modelValue', v: string): void
-}>()
+defineProps<{ maxLength?: number | null }>()
+/** 用逗号连接的条目，如 "50% Water, 1 mM Acetic acid" */
+const model = defineModel<string>({ required: true })
 
 const amountId = useId()
 
 /** 单位下拉里触发自填输入的哨兵值，避免与真实单位值冲突 */
 const CUSTOM_UNIT = '__custom__'
 
-// Local state
 const amountStr = ref('')
 const unitSelection = ref<SolventUnit | typeof CUSTOM_UNIT>('%')
 const customUnit = ref('')
@@ -167,14 +156,12 @@ const canAdd = computed(
     !hasDisallowedChars(selectedSolvent.value),
 )
 
-// Parse existing solvent string into entries
-const solventEntries = computed(() => {
-  if (!props.modelValue) return []
-  return props.modelValue
+const solventEntries = computed(() =>
+  model.value
     .split(',')
     .map((s) => s.trim())
-    .filter(Boolean)
-})
+    .filter(Boolean),
+)
 
 /** 条目形如 "50% Water" / "1 mM Acetic acid"：提交的仍是英文串，只把组分名换成显示文字 */
 function entryLabel(entry: string): string {
@@ -189,7 +176,7 @@ function addSolvent() {
   if (!canAdd.value) return
 
   const entry = formatSolventEntry(amount.value, effectiveUnit.value, selectedSolvent.value)
-  emit('update:modelValue', [...solventEntries.value, entry].join(', '))
+  model.value = [...solventEntries.value, entry].join(', ')
 
   // 保留单位，方便连续添加同类添加剂。
   triedAdd.value = false
@@ -197,16 +184,12 @@ function addSolvent() {
   selectedSolvent.value = ''
 }
 
-// Remove single entry
 function removeSolvent(index: number) {
-  const entries = [...solventEntries.value]
-  entries.splice(index, 1)
-  emit('update:modelValue', entries.join(', '))
+  model.value = solventEntries.value.filter((_, i) => i !== index).join(', ')
 }
 
-// Clear all
 function clearAll() {
-  emit('update:modelValue', '')
+  model.value = ''
   triedAdd.value = false
 }
 </script>

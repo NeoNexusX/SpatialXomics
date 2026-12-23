@@ -1,6 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { AssistantMessage, ImageAttachment, PreparedLlmCall, ToolSchema } from '../llm'
-import type { AnalysisBinding, RequestSnapshot, Session, SessionEventInput } from '../session'
+import {
+  inTurn,
+  type AnalysisBinding,
+  type RequestSnapshot,
+  type Session,
+  type SessionEventInput,
+} from '../session'
 import type {
   AgentDriver,
   AgentPhase,
@@ -23,6 +29,7 @@ import {
 } from '../llm'
 import type { LiveAttempt } from '../session-transcript'
 import { t } from '@/i18n'
+import { errorText } from '@/shared/utils/errorText'
 
 /** 端点连续暂停服务端工具循环（pause_turn）的续接上限，防止无限续接 */
 const MAX_PAUSE_RESUMES = 10
@@ -102,6 +109,11 @@ export class LoopDriver implements AgentDriver {
     this.ctx.bail('agent/guard', binding, toolName, selection)
   }
 
+  private describe(error: unknown, connection?: TurnPlan['connection']): string {
+    if (!(error instanceof LlmError)) return errorText(error)
+    return describeFailure(error.failure, connection ?? this.ctx.connection.current())
+  }
+
   /** 顺序要固定：工具列表是请求前缀的一部分，变了端点的提示词缓存就失效了 */
   private toolSchemas(): ToolSchema[] {
     return this.ctx.tools.schemas().sort((a, b) => a.name.localeCompare(b.name))
@@ -117,8 +129,10 @@ export class LoopDriver implements AgentDriver {
     let ended = false
     try {
       this.guard(plan.binding)
-      const firstCall = await this.ctx.llm.prepareCall(signal, { connection: plan.connection })
+      const firstCall = await this.ctx.llm.prepareCall(signal, plan.connection)
       const { connection } = firstCall
+      const { endpoint, baseUrl, model } = connection
+      const source = { endpoint, baseUrl, model }
       const tools = this.toolSchemas()
       const allowedTools = tools.map((schema) => schema.name)
       signal.throwIfAborted()
@@ -222,15 +236,7 @@ export class LoopDriver implements AgentDriver {
               settlement.push({
                 type: 'message',
                 turnId,
-                message: {
-                  role: 'assistant',
-                  parts,
-                  source: {
-                    endpoint: connection.endpoint,
-                    baseUrl: connection.baseUrl,
-                    model: connection.model,
-                  },
-                },
+                message: { role: 'assistant', parts, source },
               })
             this.live = undefined
             await this.session.commit(settlement)
@@ -261,10 +267,9 @@ export class LoopDriver implements AgentDriver {
               },
               async (): Promise<RequestRecovery> => {
                 if (imagesRecovered || UNRECOVERABLE.has(finish.failure.code)) return undefined
-                const turnNodes = this.session.nodes.filter((seq) => {
-                  const event = this.session.events[seq]!
-                  return 'turnId' in event && event.turnId === turnId
-                })
+                const turnNodes = this.session.nodes.filter((seq) =>
+                  inTurn(this.session.events[seq]!, turnId),
+                )
                 const targets = attachedImages(this.session, turnNodes)
                 if (!targets.length) return undefined
                 imagesRecovered = true
@@ -280,12 +285,7 @@ export class LoopDriver implements AgentDriver {
           const message: AssistantMessage = {
             role: 'assistant',
             parts: assembler.blocks(),
-            source: {
-              endpoint: connection.endpoint,
-              baseUrl: connection.baseUrl,
-              model: connection.model,
-              replayState: assembler.replayState,
-            },
+            source: { ...source, replayState: assembler.replayState },
           }
           const settlement: SessionEventInput[] = [
             {
@@ -360,13 +360,7 @@ export class LoopDriver implements AgentDriver {
         }
       }
     } catch (error) {
-      this.error = signal.aborted
-        ? null
-        : error instanceof LlmError
-          ? describeFailure(error.failure, plan.connection ?? this.ctx.connection.current())
-          : error instanceof Error
-            ? error.message
-            : String(error)
+      this.error = signal.aborted ? null : this.describe(error, plan.connection)
       if (opened && !ended && !this.session.hasUnstoredBatch) {
         const closers = this.session.toolClosers(turnId)
         const openStep = [...this.session.events]
@@ -510,13 +504,7 @@ export class LoopDriver implements AgentDriver {
         if (changed) await this.recordRequest(system, tools, call, newId())
         else this.error = t('common.agent.compactionNoProgress')
       } catch (error) {
-        this.error = signal.aborted
-          ? null
-          : error instanceof LlmError
-            ? describeFailure(error.failure, this.ctx.connection.current())
-            : error instanceof Error
-              ? error.message
-              : String(error)
+        this.error = signal.aborted ? null : this.describe(error)
       } finally {
         this.controller = undefined
         this.phase = this.session.hasUnstoredBatch ? 'storage-error' : 'idle'

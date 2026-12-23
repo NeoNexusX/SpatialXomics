@@ -3,8 +3,8 @@ import { STORAGE_KEYS } from '@/shared/config'
 import { i18n, loadCoreMessages, loadActiveFeatureMessages, LOCALES, type Locale } from '@/i18n'
 
 /**
- * 全站界面语言的单一数据源，与 useTheme 同构：模块级单例 + localStorage 持久化 +
- * 挂载前初始化，任何组件 `useLocale()` 拿到的都是同一份状态，切换即全局同步。
+ * 全站界面语言的单一数据源：模块级单例 + localStorage 持久化 + 挂载前初始化，
+ * 任何组件 `useLocale()` 拿到的都是同一份状态，切换即全局同步。
  *
  * 语言**不进 URL**：偏好存 localStorage，首访按浏览器语言探测。这意味着分享出去的
  * 链接（/collections/:publicId、/s/:shareToken 等）不携带语言，接收者按自己的浏览器
@@ -80,8 +80,8 @@ const nextLocale = computed(
   () => LOCALES.find((l) => l.value !== i18n.global.locale.value) ?? LOCALES[0]!,
 )
 
-/** 在两门语言之间切换，与 useTheme 的 toggleTheme 对称 */
-export function toggleLocale(): Promise<void> {
+/** 在两门语言之间切换 */
+function toggleLocale(): Promise<void> {
   return setLocale(nextLocale.value.value)
 }
 

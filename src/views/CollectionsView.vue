@@ -15,18 +15,16 @@
              透明 btn-outline 在 bg-base-200 页面上几乎看不出边框 -->
         <div class="flex flex-wrap items-center gap-2 shrink-0">
           <router-link
-            to="/datasets"
+            v-for="link in [
+              { to: '/datasets', label: $t('common.page.publicDatasets') },
+              { to: '/mydatasets', label: $t('common.page.myDatasets') },
+            ]"
+            :key="link.to"
+            :to="link.to"
             class="btn bg-base-100 dark:bg-slate-800 border-base-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:border-base-content/25 shadow-sm kawaru-text-100 h-[2.6em] min-h-[2.6em] px-[1.2em]"
           >
             <SvgIcon type="folder" class="w-[1em] h-[1em]" />
-            {{ $t('common.page.publicDatasets') }}
-          </router-link>
-          <router-link
-            to="/mydatasets"
-            class="btn bg-base-100 dark:bg-slate-800 border-base-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:border-base-content/25 shadow-sm kawaru-text-100 h-[2.6em] min-h-[2.6em] px-[1.2em]"
-          >
-            <SvgIcon type="folder" class="w-[1em] h-[1em]" />
-            {{ $t('common.page.myDatasets') }}
+            {{ link.label }}
           </router-link>
           <button
             class="btn btn-primary kawaru-text-100 h-[2.6em] min-h-[2.6em] px-[1.2em]"
@@ -38,12 +36,9 @@
         </div>
       </div>
 
-      <!-- 搜索 / 范围切换（全部 ↔ 我的）/ 排序（仅 updated_at 倒序）工具栏。
-           search-applied 传入已应用的搜索词，外部 Clear Search 时联动清空输入框 -->
       <CollectionsToolbar
         v-model:mine-only="mineOnly"
         :search-applied="search"
-        :show-owner-filter="!mineOnly"
         @search="handleSearch"
         @apply-filters="applyFilters"
       />
@@ -55,16 +50,17 @@
         :error="error"
         :meta="meta"
         :size="size"
-        :pagination="pagination"
         :search-applied="search"
+        :filtered="filtered"
         :can-edit="canEdit"
         :is-mine="isMine"
         :member-image-paths="memberImagePaths"
         :cover-loading="coverLoading"
         @view="handleView"
-        @delete="(publicId: string) => deleteConfirm.open(publicId)"
+        @delete="deleteConfirm.open"
         @create="openCreate"
-        @clear-search="clearSearch"
+        @clear-search="handleSearch('')"
+        @retry="fetchPage()"
         @change-size="changeSize"
         @go-to-page="goToPage"
       />
@@ -73,7 +69,7 @@
     <!-- 删除确认（useConfirmDelete 标准流） -->
     <ConfirmDialog
       :open="deleteConfirm.isOpen"
-:title="$t('collections.view.deleteTitle')"
+      :title="$t('collections.view.deleteTitle')"
       :message="$t('collections.view.deleteMessage')"
       :confirm-label="$t('common.action.delete')"
       danger
@@ -104,12 +100,12 @@ const {
   size,
   mineOnly,
   search,
-  pagination,
+  filtered,
   canEdit,
   isMine,
   handleSearch,
-  clearSearch,
   applyFilters,
+  fetchPage,
   goToPage,
   changeSize,
   removeCollection,
@@ -120,10 +116,7 @@ const {
 // 而不是随机占位图
 const { memberImagePaths, loading: coverLoading } = useCollectionCovers(collections)
 
-// 删除确认流：public_id 即 useConfirmDelete 的 string id，无需转换
-const deleteConfirm = useConfirmDelete({
-  onDelete: async (id) => removeCollection(id),
-})
+const deleteConfirm = useConfirmDelete({ onDelete: removeCollection })
 
 const openCreate = () => {
   router.push({ name: 'CreateCollection' })
@@ -137,7 +130,3 @@ const handleView = (publicId: string) => {
   window.open(href, '_blank', 'noopener')
 }
 </script>
-
-<style scoped>
-/* Layout handled by Tailwind classes */
-</style>

@@ -122,7 +122,7 @@ async function runUploadRoundTrip(page: Page, params: RoundTripParams): Promise<
     await page.waitForTimeout(2000) // 等 imzML 元数据解析完
 
     // 默认勾了 public，取消
-    await page.locator('#is_public').uncheck()
+    await page.getByLabel('Make dataset public (visible to others)').uncheck()
 
     const modalBox = page.locator('.modal-box')
 
@@ -144,9 +144,9 @@ async function runUploadRoundTrip(page: Page, params: RoundTripParams): Promise<
     await modalBox.locator('label:has-text("Organism Part")').first().locator('..').locator('select')
       .selectOption(params.organismPart)
 
-    // 其他必填项选第一个（Condition / Sample Stabilization / MALDI Matrix / MALDI Matrix Application）
+    // 其他必填项选第一个（Condition / Sample Stabilization / MALDI Matrix / Matrix Application）
     // 这些字段不影响文件名，选第一项即可通过表单校验
-    for (const label of ['Condition', 'Sample Stabilization', 'MALDI Matrix', 'MALDI Matrix Application']) {
+    for (const label of ['Condition', 'Sample Stabilization', 'MALDI Matrix', 'Matrix Application']) {
       const area = modalBox.locator(`label:has-text("${label}")`).first().locator('..')
       await area.locator('select').click()
       await page.keyboard.press('ArrowDown')

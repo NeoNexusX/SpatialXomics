@@ -1,20 +1,19 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { mount } from '@vue/test-utils'
+import { disposeZarrState, loadPixelSpectrum, useZarrIonImage } from '../useZarrIonImage'
+import { ZarrFetchError } from '@/services/zarr/zarrFetch'
 import {
-  disposeZarrState,
-  loadPixelSpectrum,
   meanSpectrumRef,
+  mzAxisRef,
   pixelSpectrum,
   pixelSpectrumError,
   pixelSpectrumLoading,
   requestedPixelIndex,
   setSpectrumView,
   spectrumView,
-  useZarrIonImage,
-} from '../useZarrIonImage'
-import { ZarrFetchError } from '@/services/zarr/zarrFetch'
-import { mzAxisRef, store } from '@/services/zarr/zarrSharedState'
+  store,
+} from '@/services/zarr/zarrSharedState'
 import { useIonImageDisplay } from '../useIonImageDisplay'
 import { MissingTicError, ZarrIncompatibleError } from '@/services/zarr/zarrStore'
 import type { PixelSpectrum } from '@/services/zarr/types/zarr'
@@ -48,10 +47,7 @@ vi.mock('@/services/zarr/zarrStore', async (importOriginal) => {
   /** 只实现 useZarrIonImage 用到的接口：2×2 的 continuous 数据，3 个 m/z */
   class FakeStore {
     dataMode = 'continuous'
-    rowAxis = 'ion'
-    metadataAttrs = null
     spatialShape: [number, number] = [2, 2]
-    hasTIC = false
     async init({ signal }: { signal: AbortSignal }) {
       if (mocks.stallInit)
         await new Promise<void>((_, reject) => {
@@ -97,8 +93,8 @@ function spectrum(pixelIndex: number): PixelSpectrum {
   }
 }
 
-/** 在组件 setup 里建 composable（它注册了 onBeforeUnmount），并完成一次 init */
-async function initSession() {
+/** 打开一个结果页：在组件 setup 里建 composable（它注册了 onBeforeUnmount），并完成 init */
+async function initSession(runId = 'run-1') {
   let api!: ReturnType<typeof useZarrIonImage>
   mount(
     defineComponent({
@@ -108,7 +104,7 @@ async function initSession() {
       },
     }),
   )
-  await api.init('run-1')
+  await api.init(runId)
   return api
 }
 
@@ -151,7 +147,7 @@ describe('useZarrIonImage', () => {
     await pending
     await vi.advanceTimersByTimeAsync(300)
     expect(read).not.toHaveBeenCalled()
-    expect(current.ionMatrixTolerance).toBe(0.0001)
+    expect(current.loadedIonImage?.tolerance).toBe(0.0001)
     expect(current.normalizationFactors).toBeTruthy()
   })
 
@@ -169,13 +165,11 @@ describe('useZarrIonImage', () => {
     expect(api.loadedIonImage).toBe(initial)
     await pending
     expect(api.error).toBeTruthy()
-    expect(api.ionMatrix).toBe(initial!.matrix)
-    expect(api.ionMatrixMz).toBe(200)
-    expect(api.ionMatrixTolerance).toBe(0.0001)
+    expect(api.loadedIonImage).toBe(initial)
     await api.retryImage()
     expect(api.error).toBeNull()
     expect(api.loadedIonImage).toMatchObject({ index: 2, mz: 300, tolerance: 0.01 })
-    expect(api.ionMatrix).not.toBe(initial!.matrix)
+    expect(api.imageMatrix).toBe(api.loadedIonImage!.matrix)
     await vi.advanceTimersByTimeAsync(500)
     expect(read).toHaveBeenCalledTimes(2)
   })
@@ -213,7 +207,7 @@ describe('useZarrIonImage', () => {
     expect(display.intensityScale).toBe('log')
     expect(display.matrix).toBe(api.imageMatrix)
     expect(api.normalizationError).toBeTruthy()
-    expect(api.hasTic).toBe(true)
+    expect(api.canNormalize).toBe(true)
     await display.setIntensityScale('tic')
     expect(api.normalizationError).toBeNull()
     expect(display.intensityScale).toBe('tic')
@@ -235,7 +229,7 @@ describe('useZarrIonImage', () => {
             finish = resolve
           }),
       )
-      .mockRejectedValueOnce(new MissingTicError('missing', 'no TIC'))
+      .mockRejectedValueOnce(new MissingTicError('no TIC'))
     const pending = display.setIntensityScale('tic')
     await display.setIntensityScale('log')
     expect(read.mock.calls[0]![0]?.signal?.aborted).toBe(true)
@@ -244,7 +238,7 @@ describe('useZarrIonImage', () => {
     expect(api.normalizationFactors).toBeNull()
     expect(api.normalizationLoading).toBe(false)
     await display.setIntensityScale('tic')
-    expect(api.hasTic).toBe(false)
+    expect(api.canNormalize).toBe(false)
     expect(api.normalizationError).toBeTruthy()
     expect(display.intensityScale).toBe('log')
   })
@@ -383,12 +377,11 @@ describe('useZarrIonImage', () => {
   })
 
   it('keeps a mean spectrum of the previous run out of the new one', async () => {
-    const api = await initSession()
     let finish!: (mean: Float32Array) => void
     mocks.meanSpectrum = new Promise((resolve) => (finish = resolve))
-    await api.init('run-2')
+    await initSession('run-1')
     mocks.meanSpectrum = null
-    await api.init('run-3')
+    await initSession('run-2')
     await vi.waitFor(() => expect(meanSpectrumRef.value).toEqual(new Float32Array([1, 0, 3])))
     const current = meanSpectrumRef.value
 

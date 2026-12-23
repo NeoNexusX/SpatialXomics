@@ -4,15 +4,6 @@ import { useAnnotation } from '../useAnnotation'
 import type { Acquisition } from '@/features/vizworkbench/types/acquisition'
 import type { AdductId, IonAnnotation } from '@/features/vizworkbench/types/annotation'
 
-vi.mock('../useZarrIonImage', async () => {
-  const { ref } = await import('vue')
-  return {
-    dataModeRef: ref('continuous'),
-    meanSpectrumRef: ref(null),
-    mzAxisRef: ref(null),
-    spectrumError: ref(null),
-  }
-})
 vi.mock('../useAnnotationSpatial', () => ({
   useAnnotationSpatial: () => ({ start: vi.fn(), cancel: vi.fn(), bump: vi.fn() }),
 }))
@@ -70,7 +61,7 @@ function setupAnnotation() {
   const app = createApp({
     setup() {
       ann = useAnnotation({
-        runId: ref('filter-test'),
+        runId: 'filter-test',
         acquisition: ref(acquisition),
         selectedMzIndex: ref(-1),
         selectMzIndex: vi.fn(),

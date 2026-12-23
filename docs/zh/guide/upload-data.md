@@ -60,13 +60,13 @@
 | **Storage Mode**             | 必填       | imzML 存储模式           | `continuous` / `processed`                                   |
 | **Solvent**                  | 根据离子源 | 溶剂组成                 | MALDI 类显示为 `Matrix Solvent`，填配制基质溶液所用的溶剂，升华法等不用溶剂时留空。每条为「用量 + 单位 + 组分」，单位可选 `%`（组成比例，≤100）、`mM`、`μM`、`nM`、`M`、`mg/mL`、`μg/mL`（质量浓度须带体积），列表里没有时选 `Other` 自填；组分可选 `Water`, `ACN`, `Acetic acid`, `Ammonium fluoride` 等 |
 | **MALDI Matrix**             | 根据离子源 | MALDI 基质               | `CHCA`, `DHB`, `Super-DHB`, `NEDC`, `Sinapinic acid`, `9-AA`, `Norharmane`, `DAN`, `DAN-HCl`, `2,5-DHAP`, `FMP-10` 等 |
-| **MALDI Matrix Application** | 根据离子源 | 基质涂布方式             | `Spraying`, `Airbrush`, `Automated sprayer`, `Vibrational vaporization`, `Sublimation`, `Spotting`等 |
+| **Matrix Application**       | 根据离子源 | 基质涂布方式             | `Spraying`, `Airbrush`, `Automated sprayer`, `Vibrational vaporization`, `Sublimation`, `Spotting`等 |
 | **m/z**                      | 选填       | 检测器分辨率对应的质荷比 | 数字                                                         |
 | **Resolving Power**          | 选填       | 分辨率数值               | 数字                                                         |
 
 特别指出动态条件字段（是否必填取决于**Ionisation Source**）：
 
-| 离子源家族                                                   | Solvent | MALDI Matrix | MALDI Matrix Application |
+| 离子源家族                                                   | Solvent | MALDI Matrix | Matrix Application |
 | ------------------------------------------------------------ | ------- | ------------ | ------------------------ |
 | **MALDI** / **MALDI-2** / **AP-MALDI** / **AP-SMALDI**       | ❌ 选填  | ✅ 必填       | ✅ 必填                   |
 | **ESI** / **DESI** / **nano-DESI** / **AFADESI** / **IR-MALDESI** / **LAESI** | ✅ 必填  | ❌ 选填       | ❌ 选填                   |
@@ -82,7 +82,7 @@
 | **Organism Part**            | 必填 | 取材部位          | `Brain`, `Heart`, `Liver`, `Lung`, `Kidney`, `Colon`, `Breast`, `Cells`, `Root`, `Leaf`等 |
 | **Condition**                | 必填 | 样本状态/实验条件 | `Control`, `Wild type`, `Healthy`, `Disease`, `Cancer`, `Infection`, `Drug-treated`, `Genetic modification`等 |
 | **Sample Stabilization**     | 必填 | 样本稳定化处理    | `Fresh`, `Fresh frozen`, `Snap frozen`, `FFPE`, `Fixed (formalin)`, `Fixed (paraformaldehyde)`等 |
-| **Sample Growth Conditions** | 选填 | 样本培养条件      | `In vivo`, `Ex vivo`, `Surgical specimen`, `In vitro`, `Cell culture`, `2D culture`, `3D culture`等 |
+| **Growth Conditions**        | 选填 | 样本培养条件      | `In vivo`, `Ex vivo`, `Surgical specimen`, `In vitro`, `Cell culture`, `2D culture`, `3D culture`等 |
 | **Tissue Modification**      | 选填 | 组织修饰/前处理   | `None`, `CMC embedding`, `Gelatin embedding`, `Sectioned`, `Cryosectioned`, `Microdissected`, `Washed`, `Digested`, `Stained`等 |
 
 

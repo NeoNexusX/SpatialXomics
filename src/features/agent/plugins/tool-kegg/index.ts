@@ -1,34 +1,24 @@
 /** Live KEGG tools. Detail/search calls make one upstream request; the pathway annotation scan batches member records under the shared rate limiter. */
 import type { Context } from '@deepseek-ai/cordis'
-import { defineTool, TOOL_RESULT_CHARS_EVIDENCE } from '../tools'
+import { defineTool, pngToolImage, TOOL_RESULT_CHARS_EVIDENCE } from '../tools'
 import { rankWindowMeta, resolveRankWindow } from '../../bridge/analysisTypes'
 import { getAnnotationRows, type TurnPage } from '../../bridge/analysisContext'
-import type { AnnotationRow } from '../../bridge/analysisTypes'
-import { adductShiftTable } from '@/shared/chem/adducts'
 import {
+  COMPOUND_ID,
   KEGG_ENTRY_LIMIT,
   KeggClient,
+  MAP_ID,
   compoundLink,
   keggSource,
+  normalizeCompoundId,
+  normalizeMapId,
   pathwayLink,
-  pngDataUrl,
-  pngDimensions,
+  pathwayUrl,
   type KeggEntry,
 } from './kegg'
+import { massShifts, neutralMassRange, PathwayMemberIndex, rankMassHits } from './match'
 
-const massShifts = adductShiftTable([
-  'M+H',
-  'M+Na',
-  'M+K',
-  'M+NH4',
-  'M+Li',
-  'M-H',
-  'M+Cl',
-  'M+HCOO',
-  'M+CH3COO',
-  'M-2H+Na',
-  'M-2H+K',
-])
+export * from './match'
 
 export type KeggFindDatabase = 'compound' | 'pathway'
 
@@ -72,27 +62,11 @@ export async function keggMassSearch(
   limit: number,
   signal?: AbortSignal,
 ): Promise<string> {
-  const shift = massShifts[adduct]
-  if (typeof shift !== 'number') throw new Error(`Unknown KEGG mass-search adduct "${adduct}"`)
-  if (!Number.isFinite(mz) || mz <= 0) throw new Error('Provide a positive m/z')
-  if (!Number.isFinite(ppm) || ppm <= 0) throw new Error('Provide a positive ppm tolerance')
+  const query = { mz, adduct, ppm }
+  const { neutralMass, lo, hi } = neutralMassRange(query)
   const polarity = adduct.endsWith('+') ? 'positive' : 'negative'
-  // The supported adducts are singly charged monomers. The ppm tolerance is relative to observed m/z.
-  const neutralMass = mz - shift
-  const tolerance = (mz * ppm) / 1e6
-  const lo = Math.max(1e-6, neutralMass - tolerance)
-  const hi = neutralMass + tolerance
-  if (hi < lo) throw new Error(`m/z ${mz} and ${adduct} give no positive neutral-mass range`)
   const hits = await new KeggClient(signal).findExactMass(lo, hi)
-  const matches = hits
-    .map(({ id, exactMass }) => ({
-      id,
-      adduct,
-      exactMass,
-      deltaPpm: ((exactMass - neutralMass) / mz) * 1e6,
-    }))
-    .filter((hit) => Math.abs(hit.deltaPpm) <= ppm)
-  matches.sort((a, b) => Math.abs(a.deltaPpm) - Math.abs(b.deltaPpm) || a.id.localeCompare(b.id))
+  const matches = rankMassHits(hits, query, neutralMass)
   const selected = matches.slice(offset, offset + limit)
   const window = rankWindowMeta(matches.length, offset, limit, selected.length)
   const missNote =
@@ -119,7 +93,7 @@ function formatKeggCompound(entry: KeggEntry): string {
 
 function formatKeggPathway(entry: KeggEntry): string {
   const lines = [
-    `entry: [${entry.id}](https://www.kegg.jp/pathway/${entry.id})`,
+    `entry: [${entry.id}](${pathwayUrl(entry.id)})`,
     `name: ${entry.names.length ? entry.names.join('; ') : '(no name returned by KEGG)'}`,
   ]
   if (entry.class) lines.push(`class: ${entry.class}`)
@@ -135,7 +109,7 @@ function formatMembers(id: string, compounds: Set<string>, offset: number, limit
   const selected = [...compounds].slice(offset, offset + limit)
   const window = rankWindowMeta(compounds.size, offset, limit, selected.length)
   const lines = [
-    `entry: [${id}](https://www.kegg.jp/pathway/${id})`,
+    `entry: [${id}](${pathwayUrl(id)})`,
     `window: ${JSON.stringify(window)}`,
     'compounds:',
     ...selected.map((cid) => `- ${compoundLink(cid)}`),
@@ -150,98 +124,8 @@ function formatMembers(id: string, compounds: Set<string>, offset: number, limit
   return lines.join('\n')
 }
 
-const normalizeName = (value: string) => value.trim().toLocaleLowerCase()
-const normalizeFormula = (value: string) => value.replace(/\s+/g, '')
-const normalizeLibraryId = (value: string) => value.trim().replace(/^cpd:/i, '').toUpperCase()
-
-interface PathwayMemberIndex {
-  keggIds: Set<string>
-  hmdbIds: Map<string, string[]>
-  names: Map<string, string[]>
-  formulas: Map<string, string[]>
-}
-
-/** 证据强度：id > name > formula。formula 命中只是同分异构体候选。 */
-type MatchIdentity = 'id' | 'name' | 'formula'
-const IDENTITY_RANK: Record<MatchIdentity, number> = { formula: 0, name: 1, id: 2 }
-
 /** 成员扫描的软预算，留出余量给 180s 硬超时收尾（最后一批仍会跑完）。 */
 const KEGG_SCAN_BUDGET_MS = 150_000
-
-function indexMember(entry: KeggEntry, index: PathwayMemberIndex): void {
-  index.keggIds.add(entry.id)
-  const add = (map: Map<string, string[]>, key: string) => {
-    if (!key) return
-    const list = map.get(key) ?? []
-    if (!list.includes(entry.id)) list.push(entry.id)
-    map.set(key, list)
-  }
-  for (const name of entry.names) add(index.names, normalizeName(name))
-  if (entry.formula) add(index.formulas, normalizeFormula(entry.formula))
-  for (const link of entry.dblinks) {
-    if (link.database.toUpperCase() !== 'HMDB') continue
-    for (const value of link.values) add(index.hmdbIds, normalizeLibraryId(value))
-  }
-}
-
-function matchAnnotationRow(row: AnnotationRow, index: PathwayMemberIndex) {
-  // 证据强度按 KEGG id 记录，而不是按行：一行「D-Glucose / C6H12O6」会同时
-  // 名字命中 C00031 和分子式命中 C00095/C00124（果糖、半乳糖）。按行取最强证据
-  // 会把这些同分异构体一起算成 confirmed，虚报通路覆盖数。
-  const strength = new Map<string, MatchIdentity>()
-  const matchTypes = new Set<string>()
-  const matchedNames = new Set<string>()
-  const add = (ids: string[] | undefined, type: string, identity: MatchIdentity) => {
-    if (!ids?.length) return
-    matchTypes.add(type)
-    for (const id of ids) {
-      const previous = strength.get(id)
-      if (previous == null || IDENTITY_RANK[identity] > IDENTITY_RANK[previous]) {
-        strength.set(id, identity)
-      }
-    }
-  }
-  for (const candidate of row.candidates) {
-    const id = normalizeLibraryId(candidate.id)
-    if (index.keggIds.has(id)) {
-      add([id], 'kegg-id', 'id')
-      matchedNames.add(candidate.name)
-    }
-    add(index.hmdbIds.get(id), 'hmdb-id', 'id')
-    const nameHits = index.names.get(normalizeName(candidate.name))
-    if (nameHits?.length) {
-      add(nameHits, 'exact-name', 'name')
-      matchedNames.add(candidate.name)
-    }
-  }
-  const primaryHits = index.names.get(normalizeName(row.name))
-  if (primaryHits?.length) {
-    add(primaryHits, 'exact-name', 'name')
-    matchedNames.add(row.name)
-  }
-  add(index.formulas.get(normalizeFormula(row.formula)), 'formula', 'formula')
-  if (!strength.size) return undefined
-  const keggIds = [...strength.keys()].sort()
-  const identity = keggIds.reduce<MatchIdentity>(
-    (best, id) =>
-      IDENTITY_RANK[strength.get(id)!] > IDENTITY_RANK[best] ? strength.get(id)! : best,
-    'formula',
-  )
-  return {
-    rank: row.rank,
-    primaryName: row.name,
-    matchedNames: [...matchedNames],
-    formula: row.formula,
-    adduct: row.adduct,
-    obsMz: row.obsMz,
-    keggIds,
-    // 每个 id 自己的证据等级：identity 是整行最强证据，不代表 keggIds 里每个 id
-    // 都这么强。formula 级的 id 只是同分异构体候选。
-    idEvidence: Object.fromEntries(keggIds.map((id) => [id, strength.get(id)!])),
-    matchTypes: [...matchTypes],
-    identity,
-  }
-}
 
 /** 反向扫描：通路成员 × 全量注释，而不是只查当前审查窗口。 */
 export async function keggPathwayAnnotations(
@@ -250,13 +134,8 @@ export async function keggPathwayAnnotations(
   memberOffset = 0,
   turn?: TurnPage,
 ): Promise<string> {
-  const map = pathwayId
-    .trim()
-    .replace(/^path:/i, '')
-    .toLowerCase()
-  if (!/^map\d{5}$/.test(map)) {
-    throw new Error('Provide a KEGG reference pathway id such as map00010')
-  }
+  const map = normalizeMapId(pathwayId)
+  if (!MAP_ID.test(map)) throw new Error('Provide a KEGG reference pathway id such as map00010')
   if (!Number.isInteger(memberOffset) || memberOffset < 0) {
     throw new Error('memberOffset must be a non-negative integer')
   }
@@ -269,12 +148,7 @@ export async function keggPathwayAnnotations(
   if (memberOffset > memberIds.length) {
     throw new Error(`memberOffset ${memberOffset} is past the end of ${memberIds.length} members`)
   }
-  const index: PathwayMemberIndex = {
-    keggIds: new Set(),
-    hmdbIds: new Map(),
-    names: new Map(),
-    formulas: new Map(),
-  }
+  const index = new PathwayMemberIndex()
   const missingMembers: string[] = []
   // 大通路（map01100 有 3290 个成员 = 330 次上游请求）远超 180s 硬超时。软预算
   // 到点就停止取成员，返回已解析的部分并给出续扫游标——否则运行时超时会把整批
@@ -292,33 +166,27 @@ export async function keggPathwayAnnotations(
     const entries = await client.getEntries(batch)
     const returned = new Set(entries.map((entry) => entry.id))
     for (const id of batch) if (!returned.has(id)) missingMembers.push(id)
-    for (const entry of entries) indexMember(entry, index)
-  }
-  const scannedMemberCount = Math.min(offset, memberIds.length) - memberOffset
-  const matches = rows
-    .map((row) => matchAnnotationRow(row, index))
-    .filter((match): match is NonNullable<typeof match> => match != null)
-    .sort((a, b) => a.rank - b.rank)
-  const confirmedMembers = new Set<string>()
-  const formulaOnlyMembers = new Set<string>()
-  for (const match of matches) {
-    for (const [id, evidence] of Object.entries(match.idEvidence)) {
-      if (evidence === 'formula') formulaOnlyMembers.add(id)
-      else confirmedMembers.add(id)
+    for (const entry of entries) {
+      const hmdbIds = entry.dblinks
+        .filter((link) => link.database.toUpperCase() === 'HMDB')
+        .flatMap((link) => link.values)
+      index.add({ ...entry, hmdbIds })
     }
   }
-  for (const id of confirmedMembers) formulaOnlyMembers.delete(id)
+  const scannedMemberCount = Math.min(offset, memberIds.length) - memberOffset
+  const { matches, confirmed, formulaOnly } = index.matchRows(rows)
+  for (const id of confirmed) formulaOnly.delete(id)
   const complete = !scanTruncated && memberOffset === 0
   const result = {
-    pathway: { id: map, url: `https://www.kegg.jp/pathway/${map}` },
+    pathway: { id: map, url: pathwayUrl(map) },
     memberCount: memberIds.length,
     memberWindow: { from: memberOffset, scanned: scannedMemberCount },
     resolvedMemberCount: index.keggIds.size,
     missingMemberIds: missingMembers,
     annotationRowsScanned: rows.length,
     matchedRowCount: matches.length,
-    matchedMoleculeCount: confirmedMembers.size,
-    formulaOnlyCandidateCount: formulaOnlyMembers.size,
+    matchedMoleculeCount: confirmed.size,
+    formulaOnlyCandidateCount: formulaOnly.size,
     scanComplete: complete,
     ...(scanTruncated ? { nextMemberOffset: Math.min(offset, memberIds.length) } : {}),
     matches,
@@ -347,18 +215,14 @@ function entryInput(id?: string, ids?: string[]): string[] {
 
 const entryTypes = {
   compound: {
-    normalize: (value: string) => value.trim().replace(/^cpd:/i, '').toUpperCase(),
-    pattern: /^C\d{5}$/,
+    normalize: normalizeCompoundId,
+    pattern: COMPOUND_ID,
     expected: 'C followed by five digits',
     format: formatKeggCompound,
   },
   pathway: {
-    normalize: (value: string) =>
-      value
-        .trim()
-        .replace(/^path:/i, '')
-        .toLowerCase(),
-    pattern: /^map\d{5}$/,
+    normalize: normalizeMapId,
+    pattern: MAP_ID,
     expected:
       'map followed by five digits (for organism-specific codes like hsa00010 use map00010)',
     format: formatKeggPathway,
@@ -536,40 +400,12 @@ export function apply(ctx: Context) {
         const ids = entryInput(args.id, args.ids)
         const text = await readIds('pathway', ids, client)
         if (args.withImage !== true) return text
-        const maps = [
-          ...new Set(
-            ids.map((id) =>
-              id
-                .trim()
-                .replace(/^path:/i, '')
-                .toLowerCase(),
-            ),
-          ),
-        ]
-        if (maps.length !== 1 || !/^map\d{5}$/.test(maps[0]!)) {
+        const [map, ...others] = new Set(ids.map(normalizeMapId))
+        if (!map || others.length || !MAP_ID.test(map)) {
           throw new Error('withImage requires exactly one reference map id, e.g. ids=["map00010"]')
         }
-        const map = maps[0]!
-        const bytes = await client.pathwayImage(map)
-        // Same decoded-size ceiling the attachment pipeline enforces; fail with a readable reason.
-        if (bytes.length > 2 * 1024 * 1024) {
-          throw new Error(
-            `KEGG pathway map ${map} exceeds the 2 MB image limit; read the entry text instead`,
-          )
-        }
-        const { width, height } = pngDimensions(bytes)
-        return {
-          text,
-          images: [
-            {
-              dataUrl: pngDataUrl(bytes),
-              mime: 'image/png' as const,
-              width,
-              height,
-              label: `KEGG pathway map ${map}`,
-            },
-          ],
-        }
+        const image = pngToolImage(await client.pathwayImage(map), `KEGG pathway map ${map}`)
+        return { text, images: [image] }
       },
       output: {
         render: (_args, value) => (typeof value === 'string' ? value : value.text),

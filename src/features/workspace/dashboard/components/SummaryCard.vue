@@ -1,38 +1,25 @@
+<script setup lang="ts">
+const VARIANTS = {
+  info: { card: 'bg-blue-50 dark:bg-blue-950', count: 'text-blue-600 dark:text-blue-400' },
+  success: { card: 'bg-green-50 dark:bg-green-950', count: 'text-green-600 dark:text-green-400' },
+  error: { card: 'bg-red-50 dark:bg-red-950', count: 'text-red-600 dark:text-red-400' },
+}
+
+defineProps<{
+  title: string
+  count: number
+  subtitle: string
+  variant: keyof typeof VARIANTS
+}>()
+</script>
+
 <template>
-  <div :class="['p-4 rounded-lg border shadow-sm text-center', borderClass, bgClass]">
+  <div
+    class="p-4 rounded-lg border border-base-300 shadow-sm text-center"
+    :class="VARIANTS[variant].card"
+  >
     <div class="kawaru-text-100 text-base-content/60">{{ title }}</div>
-    <div :class="['mt-2 kawaru-text-187 font-bold', countClass]">{{ count }}</div>
+    <div class="mt-2 kawaru-text-187 font-bold" :class="VARIANTS[variant].count">{{ count }}</div>
     <div class="mt-1 kawaru-text-100 text-base-content/60">{{ subtitle }}</div>
   </div>
 </template>
-
-<script setup lang="ts">
-import { computed } from 'vue'
-
-const props = defineProps<{
-  title: string
-  count: number | string
-  subtitle?: string
-  variant?: 'neutral' | 'info' | 'success' | 'error'
-}>()
-
-const borderClass = 'border-base-300'
-
-const bgClass = computed(() => {
-  switch (props.variant) {
-    case 'info':    return 'bg-blue-50 dark:bg-blue-950'
-    case 'success': return 'bg-green-50 dark:bg-green-950'
-    case 'error':   return 'bg-red-50 dark:bg-red-950'
-    default:        return 'bg-base-200 dark:bg-base-300'
-  }
-})
-
-const countClass = computed(() => {
-  switch (props.variant) {
-    case 'info':    return 'text-blue-600 dark:text-blue-400'
-    case 'success': return 'text-green-600 dark:text-green-400'
-    case 'error':   return 'text-red-600 dark:text-red-400'
-    default:        return 'text-base-content'
-  }
-})
-</script>

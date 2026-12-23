@@ -1,3 +1,5 @@
+import { WaitList } from './waitList'
+
 export interface CreditGateOptions {
   /** 每片的字节数（尾片可以更小） */
   partSize: number
@@ -47,7 +49,7 @@ export class CreditGate {
   private buffered = 0
   private partNo = 0
   private credits: number
-  private waiters: Array<() => void> = []
+  private readonly waiters = new WaitList()
   private failure: Error | null = null
   private readonly done: Set<number>
   /** 最近一次 `write()` 报告的已读源字节数 */
@@ -76,21 +78,15 @@ export class CreditGate {
   }
 
   /** 归还缓冲区空位，放行后续分片。消费端出队即调用，不等上传结果 */
-  addCredits(count = 1): void {
+  addCredits(count: number): void {
     this.credits += count
-    this.wake()
+    this.waiters.wake()
   }
 
   /** 放弃整条流（消费端失败 / zip 字节不可复现 / 中止），生产端在下一个检查点抛出 */
   fail(message: string): void {
     this.failure ??= new Error(message)
-    this.wake()
-  }
-
-  private wake(): void {
-    const waiters = this.waiters
-    this.waiters = []
-    for (const resolve of waiters) resolve()
+    this.waiters.wake()
   }
 
   private throwIfFailed(): void {
@@ -149,7 +145,7 @@ export class CreditGate {
       try {
         while (this.credits <= 0) {
           this.throwIfFailed()
-          await new Promise<void>((resolve) => this.waiters.push(resolve))
+          await this.waiters.wait()
         }
       } finally {
         // finally 而不是跟在循环后面：throwIfFailed() 从循环里抛出时也要结算，

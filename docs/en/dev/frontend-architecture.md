@@ -23,6 +23,28 @@
 
 These are maintenance conventions, not fully enforced import laws. The current ESLint architecture rule explicitly blocks deprecated root aliases such as `@/components/*`, `@/composables/*`, `@/utils/*`, `@/stores/*`, `@/types/*`, and `@/constants/*`; it does not automatically reject every cross-feature import. `src/features/agent` has its own plugin boundary rules, described below.
 
+## Reuse First
+
+Check this table before writing a new page or list. If something falls short, extend it instead of adding a near copy. Everything lives in `src/shared` unless noted.
+
+| Need | Use |
+| --- | --- |
+| Requests, paging, page size, and stale responses of a paged list | `usePagedList`, with `PaginationFooter` below the list |
+| Admin tables (header, skeleton rows, empty state, paging) | `DataTable` |
+| List toolbar | `ListToolbar`, `SearchInput`, `FilterMenu`, `SortSelect` |
+| Load failure with retry, full-block state | `LoadErrorAlert`, `StateCard` |
+| Status badge | `StatusBadge` |
+| Confirmation dialog, delete flow | `ConfirmDialog`, `useConfirmDelete` |
+| Form controls | `IconInput`, `IconSelect`, `SelectWithOther`, `TagInput` |
+| Form validation and account field rules | `useFormValidation` and `validationRules.ts` in `features/auth` |
+| Ordering of other async requests | `useLatestRequest` |
+| Error text, HTTP status, deliberate cancellation | `errorText`, `httpStatus`, `isAbortError` |
+| Display of numbers, bytes, dates, and pixel sizes | `utils/format.ts` |
+| Download, copy | `utils/download.ts`, `useCopyToClipboard` |
+| Drag tracking, popover placement | `useMouseDrag`, `useAnchoredPosition` |
+| JSON in `localStorage` | `utils/jsonStorage.ts` |
+| Names and order of dataset metadata fields | `features/datasets/constants/fileMetadataFields.ts` |
+
 ## State Boundaries
 
 - Keep transient UI state in the component.

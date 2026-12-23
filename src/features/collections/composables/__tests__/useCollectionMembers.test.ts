@@ -22,11 +22,9 @@ import {
   updateCollection,
 } from '../../api/collectionApi'
 import { useCollectionMembers } from '../useCollectionMembers'
-import type {
-  CollectionApiError,
-  CollectionDetail,
-  CollectionMetadata,
-} from '../../types/collection'
+import { mapItemToDataset } from '@/features/datasets/mappers/datasetMapper'
+import type { File } from '@/features/datasets/types/dataset'
+import type { CollectionDetail, CollectionMetadata } from '../../types/collection'
 import { loadCoreMessages, loadFeatureMessages } from '@/i18n'
 
 const addMembersMock = vi.mocked(addMembers)
@@ -40,23 +38,9 @@ const PID = (n: number) => `pid${String(n).padStart(13, '0')}`
 /** 集合的 16 位 public_id（对外唯一标识） */
 const CID = 'aB3xK9mQ2rT7wY1z'
 
-/** 成员行没带的样本 / 采集元数据 */
-const NO_METADATA = {
-  organism: null,
-  organismPart: null,
-  sampleStabilization: null,
-  sampleGrowthConditions: null,
-  tissueModification: null,
-  polarity: null,
-  ionSource: null,
-  analyzer: null,
-}
-
-type MemberMeta = Partial<Record<keyof typeof NO_METADATA, string>>
-
 interface DetailOptions {
   /** 各成员携带的样本 / 采集元数据（按成员序号） */
-  memberMeta?: Record<number, MemberMeta>
+  memberMeta?: Record<number, Partial<File>>
   /** 集合当前的汇总字段 */
   summary?: Partial<CollectionMetadata>
 }
@@ -81,25 +65,14 @@ function makeDetail(ids: number[], options: DetailOptions = {}): CollectionDetai
     ionisationSource: [],
     metadata: { name: 'X', ...options.summary },
     members: ids.map((id) => ({
-      publicId: PID(id),
-      imagePath: null,
-      filename: `f${id}.imzML`,
-      size: 0,
-      status: 'completed',
-      isPublic: true,
-      experimentType: 'imzML',
-      ...NO_METADATA,
+      ...mapItemToDataset({ public_id: PID(id), filename: `f${id}.imzML` }),
       ...options.memberMeta?.[id],
     })),
   }
 }
 
-function apiError(status: number, backendMessage: string): CollectionApiError {
-  const e = new Error(backendMessage) as CollectionApiError
-  e.status = status
-  e.backendMessage = backendMessage
-  return e
-}
+const apiError = (status: number, message: string) =>
+  Object.assign(new Error(message), { response: { status } })
 
 // 被测代码用 t() 取文案：预先加载英文语言包，断言保持英文原文
 beforeAll(() => Promise.all([loadCoreMessages('en'), loadFeatureMessages('collections')]))
@@ -143,11 +116,7 @@ describe('useCollectionMembers', () => {
   })
 
   it('remove reports the removed/skipped reconciliation and refreshes', async () => {
-    removeMembersMock.mockResolvedValue({
-      publicId: CID,
-      removed: [PID(1), PID(2)],
-      skipped: [PID(9)],
-    })
+    removeMembersMock.mockResolvedValue({ removed: [PID(1), PID(2)], skipped: [PID(9)] })
     const ops = useCollectionMembers({ detail, refresh })
 
     await ops.remove([PID(1), PID(2), PID(9)])
@@ -286,7 +255,7 @@ describe('summary fields after member changes', () => {
       memberMeta: { 1: polarityOf(true), 2: polarityOf(false) },
       summary,
     })
-    removeMembersMock.mockResolvedValue({ publicId: CID, removed: [PID(1)], skipped: [] })
+    removeMembersMock.mockResolvedValue({ removed: [PID(1)], skipped: [] })
     // 重拉后成员 1 已不在集合里
     refresh = vi.fn(async () => {
       detail.value = makeDetail([2], { memberMeta: { 2: polarityOf(false) }, summary })

@@ -2,17 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { TOOL_RESULT_CHARS_EVIDENCE, ToolRuntime } from '../../tools'
 import { SystemPrompt } from '../../system-prompt'
-import {
-  apply as applyLiterature,
-  buildEuropePmcQuery,
-  europepmcFulltext,
-  europepmcSearch,
-  MAX_ABSTRACT_CHARS,
-  normalizePmcid,
-  parseJatsFulltext,
-  pubmedSearch,
-} from '../index'
-import { decodeHtmlEntities } from '../shared'
+import { apply as applyLiterature } from '../index'
+import { buildEuropePmcQuery, europepmcSearch } from '../europepmc'
+import { europepmcFulltext, normalizePmcid, parseJatsFulltext } from '../fulltext'
+import { pubmedSearch } from '../pubmed'
+import { decodeHtmlEntities, MAX_ABSTRACT_CHARS } from '../shared'
 
 afterEach(() => vi.unstubAllGlobals())
 

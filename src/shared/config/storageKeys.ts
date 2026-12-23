@@ -26,11 +26,10 @@ export const STORAGE_KEYS = {
   annotationSettings: 'annotation-settings:',
 } as const
 
-/**
- * sessionStorage 键名 —— 用于验证码发送次数计数（见 useCountdown），
- * 仅在当前会话内有效，关闭标签页即清空。
- */
+/** sessionStorage 键名：只在当前标签页有效，关闭即清空 */
 export const SESSION_KEYS = {
+  /** 刚登录的标记：抽屉形态的导航据此自动展开一次 */
+  justLoggedIn: 'just_logged_in',
   /** 注册页验证码尝试次数 */
   registerCodeAttempts: 'register_code_attempts',
   /** 个人资料页邮箱验证码尝试次数 */

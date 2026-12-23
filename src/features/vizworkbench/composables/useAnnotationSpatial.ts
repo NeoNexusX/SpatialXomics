@@ -10,20 +10,15 @@
  */
 
 import { onUnmounted } from 'vue'
-import { LruCache } from '@/shared/utils/lruCache'
-import { clampMzTolerance } from '@/shared/config/defaults'
-import {
-  getSharedZarrContext,
-  loadIonMatrixByIndex,
-  mzAxisRef,
-} from '@/features/vizworkbench/composables/useZarrIonImage'
 import { hotspotClip } from '@/features/vizworkbench/utils/annotation/chaos'
 import { pearsonUnionMask } from '@/features/vizworkbench/utils/annotation/pearson'
 import { toleranceDa } from '@/features/vizworkbench/utils/annotation/tolerance'
 import type { SpatialJob, Tolerance } from '@/features/vizworkbench/types/annotation'
+import { loadIonMatrixByIndex } from '@/services/zarr/ionRead'
+import type { ReadOptions } from '@/services/zarr/zarrReader'
+import { ionDims, mzAxisRef } from '@/services/zarr/zarrSharedState'
+import { clampMzTolerance } from '@/shared/config/defaults'
 
-/** 详情卡按需算相关时的离子图缓存 */
-const IMAGE_CACHE_BYTES = 128 * 1024 * 1024
 /** 在读和等 worker 处理的图的总字节上限 */
 const IN_FLIGHT_BYTES = 32 * 1024 * 1024
 const MIN_IN_FLIGHT = 4
@@ -40,7 +35,7 @@ interface Read {
 
 export function useAnnotationSpatial(opts: {
   /** 当前容差（决定取图窗口） */
-  tolerance: () => Tolerance | null
+  tolerance: () => Tolerance
   /**
    * 把一个峰的离子图交给 worker（null = 读取失败），buffer 会被转移。worker 处理完后 resolve，
    * 带回要重读的峰
@@ -52,12 +47,11 @@ export function useAnnotationSpatial(opts: {
     height: number,
   ) => Promise<number[]>
 }) {
+  /** 每开始或取消一批加一，旧的一批据此作废 */
   let generation = 0
-  let disposed = false
+  let batch = new AbortController()
   let inFlight = 0
   /** 本批要读的全部峰，按轴下标从小到大；cursor 之前的已经轮到过 */
-  let batch = new AbortController()
-  const lifetime = new AbortController()
   let sweep: number[] = []
   let cursor = 0
   /** 提前读的峰：越新的请求越靠前 */
@@ -68,72 +62,18 @@ export function useAnnotationSpatial(opts: {
   let started = new Set<number>()
   let jobAxes = new Map<string, number[]>()
 
-  /** 键 = 轴下标 + 取图窗口；换容差不用清。换了数据集（m/z 轴）下标含义就变了，必须清 */
-  const cache = new LruCache<string, Float32Array>({
-    maxBytes: IMAGE_CACHE_BYTES,
-    sizeOf: (image) => image.byteLength,
-  })
-  const pending = new Map<string, Promise<Float32Array>>()
-  let cacheAxis: Float64Array | null = null
-
-  function clearCache(): void {
-    cache.clear()
-    pending.clear()
-    cacheAxis = null
-  }
-
-  /** 一个峰在当前容差下的取图窗口；数据或容差不可用时为 null */
-  function windowOf(axisIndex: number): number | null {
-    const tol = opts.tolerance()
-    const axis = mzAxisRef.value
-    if (!tol || !axis || axisIndex < 0 || axisIndex >= axis.length) return null
-    return clampMzTolerance(toleranceDa(axis[axisIndex]!, tol))
-  }
-
-  /** 读一个峰的离子图，每次都是新数组（交给 worker 时直接转移） */
-  function readImage(axisIndex: number): Promise<Float32Array> {
-    const tolDa = windowOf(axisIndex)
-    if (tolDa == null) return Promise.reject(new Error('ion image unavailable'))
-    return loadIonMatrixByIndex(axisIndex, tolDa, { priority: 'background', signal: batch.signal })
-  }
-
-  /** 带缓存的读取（详情卡按需算相关） */
-  function loadImage(axisIndex: number): Promise<Float32Array> {
-    const tolDa = windowOf(axisIndex)
-    if (tolDa == null) return Promise.reject(new Error('ion image unavailable'))
-    const axis = mzAxisRef.value
-    if (axis !== cacheAxis) {
-      clearCache()
-      cacheAxis = axis
-    }
-    // Keep the exact window. Rounding the key can merge two distinct sets of peaks.
-    const key = `${axisIndex}@${tolDa}`
-    const hit = cache.get(key)
-    if (hit) return Promise.resolve(hit)
-    const inflight = pending.get(key)
-    if (inflight) return inflight
-    const p = loadIonMatrixByIndex(axisIndex, tolDa, { signal: lifetime.signal })
-      .then((img) => {
-        if (!disposed && axis === cacheAxis) cache.set(key, img)
-        return img
-      })
-      .finally(() => {
-        if (pending.get(key) === p) pending.delete(key)
-      })
-    pending.set(key, p)
-    return p
-  }
-
-  function dims(): { width: number; height: number } | null {
-    const shape = getSharedZarrContext().ionShape
-    return shape ? { width: shape.width, height: shape.height } : null
+  /** 按当前容差读一个峰的离子图，每次都是新数组（交给 worker 时直接转移） */
+  async function readImage(axis: number, options: ReadOptions): Promise<Float32Array> {
+    const mz = mzAxisRef.value?.[axis]
+    if (mz === undefined) throw new Error('ion image unavailable')
+    const window = clampMzTolerance(toleranceDa(mz, opts.tolerance()))
+    return loadIonMatrixByIndex(axis, window, options)
   }
 
   function inFlightLimit(): number {
-    const d = dims()
-    const bytes = d ? d.width * d.height * 4 : 0
-    if (!(bytes > 0)) return MIN_IN_FLIGHT
-    return Math.min(MAX_IN_FLIGHT, Math.max(MIN_IN_FLIGHT, Math.floor(IN_FLIGHT_BYTES / bytes)))
+    const { width, height } = ionDims.value ?? { width: 0, height: 0 }
+    const fits = Math.floor(IN_FLIGHT_BYTES / (width * height * 4))
+    return Math.min(MAX_IN_FLIGHT, Math.max(MIN_IN_FLIGHT, fits))
   }
 
   function nextRead(): Read | undefined {
@@ -157,20 +97,17 @@ export function useAnnotationSpatial(opts: {
 
   async function readAndSend({ axis, attempt }: Read, gen: number): Promise<void> {
     try {
-      let image: Float32Array | null = null
-      try {
-        image = await readImage(axis)
-      } catch {
-        if (gen === generation && attempt < MAX_ATTEMPTS) {
-          urgent.push({ axis, attempt: attempt + 1 })
-          return
-        }
+      const image = await readImage(axis, { priority: 'background', signal: batch.signal }).catch(
+        () => null,
+      )
+      if (gen !== generation) return
+      if (!image && attempt < MAX_ATTEMPTS) {
+        urgent.push({ axis, attempt: attempt + 1 })
+        return
       }
-      if (gen !== generation || disposed) return
-      const d = dims()
-      const ok = image != null && d != null && image.length === d.width * d.height
-      const reread = await opts.send(axis, ok ? image : null, d?.width ?? 0, d?.height ?? 0)
-      if (gen !== generation || disposed) return
+      const { width, height } = ionDims.value ?? { width: 0, height: 0 }
+      const reread = await opts.send(axis, image, width, height)
+      if (gen !== generation) return
       for (const a of reread) urgent.push({ axis: a, attempt: 1 })
     } finally {
       if (gen === generation) {
@@ -182,7 +119,7 @@ export function useAnnotationSpatial(opts: {
 
   function pump(): void {
     const limit = inFlightLimit()
-    while (!disposed && inFlight < limit) {
+    while (inFlight < limit) {
       const next = nextRead()
       if (!next) return
       inFlight++
@@ -229,21 +166,23 @@ export function useAnnotationSpatial(opts: {
     pump()
   }
 
+  const lifetime = new AbortController()
+
   /** 详情卡按需计算两峰的共定位（只展示，不计入总分） */
   async function pairOnDemand(
     axisA: number,
     axisB: number,
     minPixels: number,
   ): Promise<number | null> {
-    const [a, b] = await Promise.all([loadImage(axisA), loadImage(axisB)])
-    return pearsonUnionMask(hotspotClip(a, 99), hotspotClip(b, 99), minPixels)
+    const [a, b] = await Promise.all(
+      [axisA, axisB].map((axis) => readImage(axis, { signal: lifetime.signal })),
+    )
+    return pearsonUnionMask(hotspotClip(a!, 99), hotspotClip(b!, 99), minPixels)
   }
 
   onUnmounted(() => {
-    disposed = true
     lifetime.abort()
     cancel()
-    clearCache()
   })
 
   return { start, cancel, bump, pairOnDemand }

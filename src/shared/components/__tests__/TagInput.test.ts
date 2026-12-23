@@ -5,7 +5,10 @@ import TagInput from '../TagInput.vue'
 import { i18n, loadCoreMessages } from '@/i18n'
 
 const mountTags = (modelValue: string[] = []) =>
-  mount(TagInput, { props: { modelValue, name: 'DOI' }, global: { plugins: [i18n] } })
+  mount(TagInput, {
+    props: { modelValue, name: 'DOI' },
+    global: { plugins: [i18n], stubs: { SvgIcon: true } },
+  })
 
 async function type(wrapper: ReturnType<typeof mountTags>, value: string) {
   await wrapper.find('input').setValue(value)
@@ -35,7 +38,7 @@ describe('TagInput', () => {
 
     const withOptions = mount(TagInput, {
       props: { modelValue: [], options: ['Positive'] },
-      global: { plugins: [i18n] },
+      global: { plugins: [i18n], stubs: { SvgIcon: true } },
     })
     expect(withOptions.find('input').attributes('placeholder')).toBe(
       'Pick from the list, or type your own and press Enter',
@@ -99,7 +102,7 @@ describe('TagInput with options', () => {
   const mountWithOptions = (modelValue: string[] = [], extra: Record<string, unknown> = {}) =>
     mount(TagInput, {
       props: { modelValue, options: OPTIONS, labelOf: (v: string) => LABELS[v] ?? v, ...extra },
-      global: { plugins: [i18n] },
+      global: { plugins: [i18n], stubs: { SvgIcon: true } },
       attachTo: document.body,
     })
 

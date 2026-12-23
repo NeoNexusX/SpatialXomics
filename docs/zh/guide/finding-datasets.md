@@ -60,7 +60,7 @@
 | **Organism Part**        | 取材部位/组织          | 多选     | Brain、Heart、Liver、Tumor、Whole organism…                  |
 | **Condition**            | 样本状态/实验条件      | 多选     | Control、Disease、Cancer、Drug-treated、Genetic modification… |
 | **Sample Stabilization** | 样本稳定化（保存）方式 | 多选     | Fresh、Fresh frozen、Snap frozen、FFPE、Ethanol fixed…       |
-| **Sample Growth Conditions** | 样本培养条件       | 多选     | In vivo、Ex vivo、In vitro、Cell culture、Organoid…          |
+| **Growth Conditions**    | 样本培养条件           | 多选     | In vivo、Ex vivo、In vitro、Cell culture、Organoid…          |
 | **Tissue Modification**  | 组织前处理方式         | 多选     | None、Cryosectioned、Washed、Stained、Chemical derivatization… |
 | **MALDI Matrix**         | MALDI 基质             | 多选     | CHCA、DHB、NEDC、Sinapinic acid、9-AA…                       |
 | **Matrix Application**   | 基质涂布方式           | 多选     | Spraying、Sublimation、Spotting、Inkjet printing…            |

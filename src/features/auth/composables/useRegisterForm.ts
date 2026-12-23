@@ -1,274 +1,113 @@
-import { computed, reactive, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import { useSendEmailCode } from '@/shared/composables/useSendEmailCode'
-import { usrSignupApi } from '@/shared/auth/authApi'
-import type { UsrSignup } from '@/shared/auth/types'
-import { useToast } from '@/shared/composables/useToast'
-import { POSITION_OPTIONS, RESEARCH_FIELD_OPTIONS } from '@/shared/constants/profileOptions'
-import { getRegionOptions } from '@/shared/utils/regionOptions'
-import { SESSION_KEYS } from '@/shared/config'
+import { computed, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useTimeoutFn } from '@vueuse/core'
 import { t } from '@/i18n'
-import { useLocale } from '@/shared/composables/useLocale'
-import { VALIDATION_PATTERNS } from '@/features/auth/constants/validationPatterns'
+import { usrSignupApi } from '@/shared/auth/authApi'
+import { useSendEmailCode } from '@/shared/composables/useSendEmailCode'
+import { useToast } from '@/shared/composables/useToast'
+import { SESSION_KEYS } from '@/shared/config'
+import { errorText } from '@/shared/utils/errorText'
+import { getRegionOptions } from '@/shared/utils/regionOptions'
 import {
-  passwordScore as scorePassword,
-  passwordProgressClass,
-} from '@/features/auth/utils/passwordStrength'
+  CODE_RULE,
+  CONFIRM_PASSWORD_RULE,
+  EMAIL_RULE,
+  PASSWORD_RULE,
+} from '../constants/validationRules'
+import { useFormValidation, type FieldRule } from './useFormValidation'
 
-const patterns = {
-  username: '^[A-Za-z0-9_\\-]{3,30}$',
-  email: VALIDATION_PATTERNS.email,
-  password: VALIDATION_PATTERNS.password,
-  verify_code: VALIDATION_PATTERNS.verify_code,
-  url:
-    '^(https?:\\/\\/)?' +
-    '((([a-z\\d]([a-z\\d\\-]*[a-z\\d])*)\\.)+[a-z]{2,}|' +
-    '((\\d{1,3}\\.){3}\\d{1,3}))' +
-    '(\\:\\d+)?(\\/[-a-z\\d%_.~+]*)*' +
-    '(\\?[;&a-z\\d%_.~+=-]*)?' +
-    '(\\#[-a-z\\d_]*)?$',
-  orcid: '^\\d{4}-\\d{4}-\\d{4}-\\d{3}[0-9X]$',
-  institution: '^.{5,100}$',
+const EMPTY_FORM = {
+  username: '',
+  email: '',
+  password: '',
+  confirm_password: '',
+  verify_code: '',
+  institution: '',
+  position: '',
+  research_field: '',
+  region: '',
+  orcid: '',
+  homepage: '',
 }
 
-type RegField =
-  | 'username'
-  | 'email'
-  | 'password'
-  | 'confirm_password'
-  | 'verify_code'
-  | 'institution'
-  | 'position'
-  | 'research_field'
-  | 'region'
-  | 'orcid'
-  | 'homepage'
-
-/** 错误文案写成 getter：规则表在模块顶层，文案必须在校验那一刻按当前界面语言取 */
-type Rule = {
-  required?: () => string
-  test?: { re: RegExp; msg: () => string }
-  custom?: (value: string, form: Record<RegField, string>) => string
-}
-
-const rules: Record<RegField, Rule> = {
+const RULES: Record<keyof typeof EMPTY_FORM, FieldRule> = {
   username: {
     required: () => t('auth.validation.usernameRequired'),
-    test: {
-      re: new RegExp(patterns.username),
-      msg: () => t('auth.validation.usernameInvalid'),
-    },
+    pattern: /^[A-Za-z0-9_\-]{3,30}$/,
+    invalid: () => t('auth.validation.usernameInvalid'),
   },
-  email: {
-    required: () => t('auth.validation.emailRequired'),
-    test: {
-      re: new RegExp(patterns.email),
-      msg: () => t('auth.validation.emailInvalid'),
-    },
-  },
-  password: {
-    required: () => t('auth.validation.passwordRequired'),
-    test: {
-      re: new RegExp(patterns.password),
-      msg: () => t('auth.validation.passwordInvalid'),
-    },
-  },
-  confirm_password: {
-    required: () => t('auth.validation.confirmPasswordRequired'),
-    custom: (value, form) =>
-      value !== form.password ? t('auth.validation.passwordMismatch') : '',
-  },
-  verify_code: {
-    required: () => t('auth.validation.verificationCodeRequired'),
-    test: { re: new RegExp(patterns.verify_code), msg: () => t('auth.validation.codeInvalid') },
-  },
+  email: EMAIL_RULE,
+  password: PASSWORD_RULE,
+  confirm_password: CONFIRM_PASSWORD_RULE,
+  verify_code: CODE_RULE,
   institution: {
     required: () => t('auth.validation.institutionRequired'),
-    test: {
-      re: new RegExp(patterns.institution),
-      msg: () => t('auth.validation.institutionInvalid'),
-    },
+    pattern: /^.{5,100}$/,
+    invalid: () => t('auth.validation.institutionInvalid'),
   },
-  position: {
-    required: () => t('auth.validation.positionRequired'),
-  },
-  research_field: {
-    required: () => t('auth.validation.researchFieldRequired'),
-  },
-  region: {
-    required: () => t('auth.validation.regionRequired'),
-  },
+  position: { required: () => t('auth.validation.positionRequired') },
+  research_field: { required: () => t('auth.validation.researchFieldRequired') },
+  region: { required: () => t('auth.validation.regionRequired') },
   orcid: {
-    test: {
-      re: new RegExp(patterns.orcid),
-      msg: () => t('auth.validation.orcidInvalid'),
-    },
+    pattern: /^\d{4}-\d{4}-\d{4}-\d{3}[0-9X]$/,
+    invalid: () => t('auth.validation.orcidInvalid'),
   },
-  homepage: {
-    test: {
-      re: new RegExp(patterns.url, 'i'),
-      msg: () => t('auth.validation.urlInvalid'),
-    },
-  },
+  // 与后端一致：必须带 http(s)://
+  homepage: { pattern: /^https?:\/\/\S+$/, invalid: () => t('auth.validation.urlInvalid') },
 }
 
 export function useRegisterForm() {
-  // External composables
+  const route = useRoute()
   const router = useRouter()
   const { showToast } = useToast()
-  const {
-    count: countdown,
-    isActive: isCountdownActive,
-    isExhausted,
-    sendCode: sendCodeRequest,
-  } = useSendEmailCode({
+  const codeSender = useSendEmailCode({
     sessionKey: SESSION_KEYS.registerCodeAttempts,
     purpose: 'register',
     successMessage: () => t('auth.code.sent'),
   })
 
-  // State
-  const form = reactive({
-    username: '',
-    email: '',
-    password: '',
-    confirm_password: '',
-    verify_code: '',
-    institution: '',
-    position: '',
-    research_field: '',
-    region: '',
-    orcid: '',
-    homepage: '',
-  })
-
-  const errors = reactive({
-    username: '',
-    email: '',
-    password: '',
-    confirm_password: '',
-    verify_code: '',
-    institution: '',
-    position: '',
-    research_field: '',
-    region: '',
-    orcid: '',
-    homepage: '',
-  })
-
-  const loading = reactive({ register: false, sendCode: false })
+  const form = reactive({ ...EMPTY_FORM })
+  const { field, validate } = useFormValidation(form, RULES)
+  const submitting = ref(false)
+  // 留点时间看成功提示；期间离开本页就不再跳
+  const { start: goToLogin } = useTimeoutFn(
+    () => router.replace({ path: '/login', query: route.query }),
+    2000,
+    { immediate: false },
+  )
 
   // 国家名随界面语言变化；提交的始终是 ISO 代码，切语言不会丢失已选值
   const regionOptions = computed(() => getRegionOptions())
 
-  const passwordScore = computed(() => scorePassword(form.password))
-
-  const progressBarClass = computed(() => passwordProgressClass(passwordScore.value))
-
-  // Methods
-  const clearError = (field: RegField) => {
-    errors[field] = ''
-  }
-
-  const validateField = (field: RegField) => {
-    const value = form[field]
-    const rule = rules[field]
-    if (!value) {
-      errors[field] = rule.required?.() ?? ''
-    } else if (rule.test && !rule.test.re.test(value)) {
-      errors[field] = rule.test.msg()
-    } else if (rule.custom) {
-      errors[field] = rule.custom(value, form)
+  function sendCode() {
+    if (validate(['username', 'email', 'password', 'confirm_password'])) {
+      codeSender.send(form.email)
     } else {
-      errors[field] = ''
+      showToast(t('auth.toast.completeAccountFirst'), 'error')
     }
   }
 
-  const sendVerificationCode = async () => {
-    const accountFields: RegField[] = ['username', 'email', 'password', 'confirm_password']
-    await sendCodeRequest(form.email, {
-      validate: () => {
-        accountFields.forEach((field) => validateField(field))
-        if (accountFields.some((field) => errors[field])) {
-          showToast(t('auth.toast.completeAccountFirst'), 'error')
-          return false
-        }
-        return true
-      },
-      setLoading: (value) => {
-        loading.sendCode = value
-      },
-      onError: (error) => console.error('Send code error:', error.message),
-    })
-  }
-
-  const register = async () => {
-    ; (Object.keys(form) as RegField[]).forEach((key) => validateField(key))
-    if (Object.values(errors).some((error) => !!error)) {
+  async function register() {
+    if (!validate()) {
       showToast(t('auth.toast.fixFormErrors'), 'error')
       return
     }
-
-    loading.register = true
+    submitting.value = true
     try {
-      const signupData: UsrSignup = {
-        username: form.username,
-        email: form.email,
-        password: form.password,
-        verify_code: form.verify_code,
-        active: true,
-        institution: form.institution,
-        position: form.position,
-        research_field: form.research_field,
-        region: form.region,
-        orcid: form.orcid || '',
-        homepage: form.homepage || '',
-      }
-      await usrSignupApi(signupData)
+      const { confirm_password: _, ...account } = form
+      await usrSignupApi({ ...account, active: true })
       showToast(t('auth.toast.registerSuccess'), 'success')
-      setTimeout(() => {
-        router.replace('/login')
-      }, 2000)
-    } catch (error: any) {
-      console.error('Registration failed:', error.message)
-      showToast(error.message || t('auth.toast.registerFailed'), 'error')
+      goToLogin()
+    } catch (error) {
+      console.error('Registration failed:', errorText(error))
+      showToast(errorText(error) || t('auth.toast.registerFailed'), 'error')
     } finally {
-      loading.register = false
+      submitting.value = false
     }
   }
 
-  // Watchers
-  watch(
-    () => form.password,
-    () => {
-      if (form.confirm_password) validateField('confirm_password')
-    },
-  )
-
-  // 错误文案是校验那一刻按当时语言生成的字符串；切语言后把正在显示的错误按新语言重算
-  const { locale } = useLocale()
-  watch(locale, () => {
-    ;(Object.keys(errors) as RegField[]).forEach((field) => {
-      if (errors[field]) validateField(field)
-    })
-  })
-
-  return {
-    form,
-    errors,
-    patterns,
-    loading,
-    regionOptions,
-    positionOptions: POSITION_OPTIONS,
-    researchFieldOptions: RESEARCH_FIELD_OPTIONS,
-    countdown,
-    isCountdownActive,
-    isExhausted,
-    passwordScore,
-    progressBarClass,
-    validateField,
-    clearError,
-    sendVerificationCode,
-    register,
-  }
+  // 整体作为一个 prop 传给左右两栏，用 reactive 包一层让模板直接取值
+  return reactive({ form, field, codeSender, sendCode, regionOptions, submitting, register })
 }
+
+export type RegisterFormState = ReturnType<typeof useRegisterForm>

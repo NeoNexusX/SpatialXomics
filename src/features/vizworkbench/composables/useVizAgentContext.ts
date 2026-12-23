@@ -4,12 +4,14 @@ import {
   unregisterContextProviders,
   type AnalysisContextProviders,
 } from '@/features/agent/bridge/analysisContext'
-import { metadataAttrsRef, pixelSpectrum, spectrumView, type ZarrSession } from './useZarrIonImage'
+import { metadataAttrsRef, pixelSpectrum, spectrumView } from '@/services/zarr/zarrSharedState'
+import type { ZarrSession } from './useZarrIonImage'
 import type { IonImageDisplay } from './useIonImageDisplay'
 import type { ResultMeta } from './useResultMeta'
 import type { IonChannelState } from './useIonChannels'
 import type { RoiState } from './useROI'
 import type { ClusteringState } from './useOverlayData'
+import type { RGB } from '../utils/regionPalette'
 
 /** The page modules the assistant's page tools read. */
 export interface VizContextSources {
@@ -36,6 +38,10 @@ type PageProviders = Required<Pick<AnalysisContextProviders, (typeof PAGE_KEYS)[
 /** Placeholder of an image statistic that is not available yet. */
 function present(value: string) {
   return value === '--' ? null : value
+}
+
+function rgbTuple({ r, g, b }: RGB): [number, number, number] {
+  return [r, g, b]
 }
 
 /**
@@ -86,9 +92,9 @@ export function vizContextProviders(sources: VizContextSources): PageProviders {
             list: multiIon.channels.map((c) => ({
               id: c.id,
               mz: c.mz,
-              color: [c.color.r, c.color.g, c.color.b],
+              color: rgbTuple(c.color),
               visible: c.visible,
-              opacity: c.opacity ?? 1,
+              opacity: c.opacity,
               loading: c.loading,
               error: c.error,
             })),
@@ -103,37 +109,34 @@ export function vizContextProviders(sources: VizContextSources): PageProviders {
       }
     },
     kmeans: () => {
-      const { kmeansClusters, kmeansK, kmeansComputing, selectedKmeansIds } = clustering
-      if (kmeansClusters.length === 0 && kmeansK == null && !kmeansComputing) return null
+      const { kmeans, kmeansComputing, selectedKmeansIds } = clustering
+      if (!kmeans && !kmeansComputing) return null
+      const clusters = (kmeans?.clusters ?? []).map(({ id, color, count }) => ({
+        id,
+        color: rgbTuple(color),
+        count,
+      }))
       return {
-        k: kmeansK,
-        clusterSizes: kmeansClusters.map((c) => c.count),
-        // null = every cluster is selected
-        selectedIds: [...(selectedKmeansIds ?? kmeansClusters.map((c) => c.id))],
-        // get_kmeans 的完整视图与叠加栅格
-        view: {
-          clusters: kmeansClusters.map((c) => ({
-            id: c.id,
-            color: [...c.color] as [number, number, number],
-            count: c.count,
-          })),
-          labelsAvailable: clustering.kmeansLabelsAvailable,
-          computing: kmeansComputing,
-          visible: clustering.kmeansVisible,
-          labels: () => clustering.getKmeansLabels(),
-          rgb: () => clustering.getKmeansRgb(),
-          dims: () => clustering.getOverlayDims(),
+        k: kmeans?.k ?? null,
+        clusters,
+        selectedIds: [...(selectedKmeansIds ?? clusters.map((c) => c.id))],
+        computing: kmeansComputing,
+        visible: clustering.shownOverlay === 'kmeans',
+        raster: kmeans && {
+          width: kmeans.grid.shape[1],
+          height: kmeans.grid.shape[0],
+          rgb: kmeans.rgb,
+          labels: kmeans.labels,
         },
       }
     },
     umap: () => ({
       ready: clustering.clusteringReady,
-      visible: clustering.umapVisible,
+      visible: clustering.shownOverlay === 'umap',
       computing: clustering.clusteringComputing,
       error: clustering.overlayError,
       grid: { width: zarr.ionCols, height: zarr.ionRows },
-      rgb: () => clustering.getUmapRgb(),
-      occupancyMask: () => clustering.getUmapOccupancyMask(),
+      raster: clustering.umap,
     }),
     // 右侧数据集信息面板整体（get_dataset；bridge 侧做 raw 展开 + 双命名排除投影）
     datasetInfo: () => {

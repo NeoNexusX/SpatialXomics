@@ -23,12 +23,12 @@ describe('useRegionComparison · ROI masks', () => {
   it('allows comparing one ROI against another', () => {
     const api = setup(ref([makeRoi('roi-1', 'tumor'), makeRoi('roi-2', 'normal')]))
 
-    api.regionAIds = ['roi-1']
-    api.regionBIds = ['roi-2']
+    api.groups.a = ['roi-1']
+    api.groups.b = ['roi-2']
     expect(api.canCompare).toBe(true)
 
     // 同一区域不能同时进 A/B 两组（与 ROI / KMeans 一致的规则）
-    api.regionBIds = ['roi-1']
+    api.groups.b = ['roi-1']
     expect(api.canCompare).toBe(false)
   })
 
@@ -36,14 +36,14 @@ describe('useRegionComparison · ROI masks', () => {
     const regions = ref<Region[]>([makeRoi('roi-1', 'tumor'), makeRoi('roi-2', 'normal')])
     const api = setup(regions)
 
-    api.regionAIds = ['roi-1']
-    api.regionBIds = ['roi-2']
+    api.groups.a = ['roi-1']
+    api.groups.b = ['roi-2']
 
     // 删除一个 ROI 后，指向它的选择应被清理；未删除的保留
     regions.value = regions.value.filter((region) => region.id !== 'roi-1')
     await nextTick()
-    expect(api.regionAIds).toEqual([])
-    expect(api.regionBIds).toEqual(['roi-2'])
+    expect(api.groups.a).toEqual([])
+    expect(api.groups.b).toEqual(['roi-2'])
   })
 
   describe('scanning', () => {
@@ -60,7 +60,7 @@ describe('useRegionComparison · ROI masks', () => {
       pixelCount: [2, 2],
     })
 
-    type Options = { signal: AbortSignal; confirm?: (estimate: { bytes: number }) => unknown }
+    type Options = { signal: AbortSignal; confirm: (estimate: { bytes: number }) => unknown }
 
     function installStore(scan: (options: Options) => Promise<unknown> = async () => stats(2, 0)) {
       setZarrStore({
@@ -73,8 +73,8 @@ describe('useRegionComparison · ROI masks', () => {
     async function compared(regions: Ref<Region[]>) {
       installStore()
       const api = setup(regions)
-      api.regionAIds = ['a']
-      api.regionBIds = ['b']
+      api.groups.a = ['a']
+      api.groups.b = ['b']
       await api.compare()
       expect(api.results).toHaveLength(1)
       return api
@@ -84,8 +84,8 @@ describe('useRegionComparison · ROI masks', () => {
       const scans: { finish: (result: unknown) => void; signal: AbortSignal }[] = []
       installStore(({ signal }) => new Promise((finish) => scans.push({ finish, signal })))
       const api = setup(ref([makeRoi('a', 'A'), makeRoi('b', 'B')]))
-      api.regionAIds = ['a']
-      api.regionBIds = ['b']
+      api.groups.a = ['a']
+      api.groups.b = ['b']
 
       const abandoned = api.compare()
       await vi.waitFor(() => expect(scans).toHaveLength(1))
@@ -108,29 +108,30 @@ describe('useRegionComparison · ROI masks', () => {
     })
 
     it('waits for the user before a large download, and cancelling declines it', async () => {
-      const answers: unknown[] = []
-      installStore(async ({ confirm }) => {
-        answers.push(await confirm!({ bytes: 3 * 1024 ** 3 }))
+      const downloaded: boolean[] = []
+      installStore(async ({ confirm, signal }) => {
+        await confirm({ bytes: 3 * 1024 ** 3 })
+        downloaded.push(!signal.aborted)
         return stats(2, 0)
       })
       const api = setup(ref([makeRoi('a', 'A'), makeRoi('b', 'B')]))
-      api.regionAIds = ['a']
-      api.regionBIds = ['b']
+      api.groups.a = ['a']
+      api.groups.b = ['b']
 
       const first = api.compare()
-      await vi.waitFor(() => expect(api.pendingDownload).not.toBeNull())
+      await vi.waitFor(() => expect(api.awaitingConfirm).toBe(true))
       expect(api.downloadBytes).toBe(3 * 1024 ** 3)
       api.confirmDownload()
       await first
-      expect(answers).toEqual([true])
+      expect(downloaded).toEqual([true])
       expect(api.results).toHaveLength(1)
 
       const second = api.compare()
-      await vi.waitFor(() => expect(api.pendingDownload).not.toBeNull())
+      await vi.waitFor(() => expect(api.awaitingConfirm).toBe(true))
       api.cancel()
       await second
-      expect(answers).toEqual([true, false])
-      expect(api.pendingDownload).toBeNull()
+      expect(downloaded).toEqual([true, false])
+      expect(api.awaitingConfirm).toBe(false)
       expect(api.comparing).toBe(false)
     })
 
@@ -145,7 +146,7 @@ describe('useRegionComparison · ROI masks', () => {
       regions.value = regions.value.filter((region) => region.id !== 'a')
       await nextTick()
       expect(api.results).toEqual([])
-      expect(api.filterStats.total).toBe(0)
+      expect(api.scannedCount).toBe(0)
     })
   })
 })

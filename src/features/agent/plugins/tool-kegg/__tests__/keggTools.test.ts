@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { apply, keggFind, keggMassSearch, keggPathwayAnnotations } from '../index'
-import { KeggClient, isPng, parseAtext, pngDataUrl, pngDimensions } from '../kegg'
-import { ToolRuntime } from '../../tools'
+import { KeggClient, parseAtext } from '../kegg'
+import { isPng, pngDataUrl, pngDimensions, ToolRuntime } from '../../tools'
 import { SystemPrompt } from '../../system-prompt'
 import {
   registerContextProviders,
@@ -846,11 +846,7 @@ it('scans every loaded annotation row for pathway members and counts distinct co
   ])
   rows[39] = annotationRow(40, 'Unknown isomer', 'C4H10O2')
   registerContextProviders({
-    annotations: () => ({
-      count: rows.length,
-      rows: () => rows,
-      panelRows: () => rows.slice(0, 10),
-    }),
+    annotations: () => ({ count: rows.length, rows: () => rows }),
   })
   const fetcher = stub({
     'link/compound/map00052': pathwayCompoundLinks('map00052', ['C00031', 'C00794', 'C00103']),

@@ -193,7 +193,7 @@ HMDB 与 SXO KEGG 经 `/sxo-refdb/` 访问 Kawaru RefDB；HMDB 返回 XML，KEGG
 - **`public/content.json`**：首页展示内容（Hero 文案、功能展示、时间线、团队、联系方式、提交热力图），只在进入首页时加载；取不到时首页降级为不显示这些区块。
 - **新闻内容**：`src/features/news/content/<locale>/*.md`，文件名以日期开头，版本更新以 `-v<版本号>` 结尾；构建期编译，新增或修改后需重新构建。
 - **数据许可协议**：`src/features/license/content/<locale>.md`，显示在 `/license`；条款写成 `## <编号>. <标题>`，中英文逐条对应。同样在构建期编译。
-- 两份 `public/*.json` 都可以在部署后直接修改、刷新即生效；表单下拉选项与离子源必填规则已编译进代码（`src/features/datasets/constants/datasetMetadata.ts`、`src/features/upload/utils/ionSourceRules.ts`），修改后需重新构建。
+- 两份 `public/*.json` 都可以在部署后直接修改、刷新即生效；表单下拉选项与离子源必填规则已编译进代码（`src/features/datasets/constants/datasetMetadata.ts`、`src/features/datasets/utils/ionSourceRules.ts`），修改后需重新构建。
 - 正式环境专属的配置差异只维护在 `env/config.prod.overrides.json`，构建前执行 `node scripts/apply-prod-config.mjs` 深合并进 `public/config.json`（递归合并对象，数组与标量整体替换）；本地跑过该脚本后请还原 `public/config.json`。
 
 ## 测试

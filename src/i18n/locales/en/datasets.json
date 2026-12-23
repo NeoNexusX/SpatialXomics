@@ -1,9 +1,6 @@
 {
   "datasets": {
     "field": {
-      "stabilization": "Stabilization",
-      "matrix": "Matrix",
-      "matrixApplication": "Matrix Application",
       "fileType": "File Type",
       "experimentType": "Experiment Type",
       "size": "Size",
@@ -121,20 +118,16 @@
       "explore": "Explore",
       "overview": "Overview",
       "packing": "Packing",
-      "ticPreviewAlt": "TIC preview",
       "previewAlt": "Preview {n}"
     },
     "filter": {
-      "addFilter": "Add filter",
       "sortNewest": "Submission time (newest first)",
       "sortOldest": "Submission time (oldest first)",
       "sortLargest": "File size (largest first)",
       "sortSmallest": "File size (smallest first)",
-      "submitterPlaceholder": "Submitter username",
-      "any": "Any"
+      "submitterPlaceholder": "Submitter username"
     },
     "list": {
-      "empty": "No datasets found matching your filters.",
       "publicEmpty": "No public datasets found matching your filters.",
       "myEmpty": "You have no datasets yet matching your filters.",
       "target": "datasets"
@@ -160,7 +153,6 @@
     },
     "my": {
       "searchPlaceholder": "Search my datasets",
-      "storage": "Storage",
       "refreshStatus": "Refresh Status",
       "refreshStatusHint": "Check file processing status",
       "deleteTitle": "Delete Dataset",
@@ -172,7 +164,6 @@
       "backToMy": "Back to My Datasets",
       "invalidShare": "Invalid share link",
       "invalidShareDesc": "This public overview link is invalid.",
-      "sessionLostDesc": "Please navigate from My Datasets or Public Datasets to view details.",
       "noData": "No data available",
       "noDataDesc": "The dataset information could not be found, is private, or has been deleted.",
       "makePublic": "Make Public",
@@ -184,7 +175,6 @@
       "publicTitle": "Make Dataset Public",
       "publicMessage": "This dataset will be moved to Public Data and become visible to other users. This action cannot be undone.",
       "madePublic": "Dataset is now public",
-      "shareUnavailable": "Unable to create a share link for this dataset.",
       "loginRequired": "Sign in to view dataset details",
       "loginRequiredDesc": "Viewing dataset details requires an account. Don't have one? Register to continue."
     },

@@ -4,9 +4,10 @@ import { computed } from 'vue'
 import { HoverCardRoot, HoverCardTrigger, HoverCardPortal, HoverCardContent } from 'reka-ui'
 import { Button } from '../ui/button'
 import { i18n } from '@/i18n'
+import { displayHost } from './httpUrl'
 
 const props = defineProps<{ href: string; description?: string }>()
-const hostname = computed(() => new URL(props.href).hostname.replace(/^www\./, ''))
+const hostname = computed(() => displayHost(new URL(props.href)))
 const excerpt = computed(() => props.description?.trim().slice(0, 600))
 const { t } = i18n.global
 </script>

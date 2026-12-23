@@ -48,18 +48,15 @@
       <div class="space-y-3 text-base-content">
         <div>
           <div class="relative h-[5em] rounded border border-base-content/50 bg-base-200">
-            <canvas ref="histCanvasRef" class="absolute inset-0 w-full h-full" />
+            <canvas ref="histogram" class="absolute inset-0 w-full h-full" />
             <div
+              v-for="bound in rangeBounds"
+              :key="bound.key"
               class="absolute top-0 bottom-0 w-[2px] bg-red-500/80 z-10"
-              :style="{ left: markerLeft(display.displayMin) + '%' }"
-            />
-            <div
-              class="absolute top-0 bottom-0 w-[2px] bg-red-500/80 z-10"
-              :style="{ left: markerLeft(display.displayMax) + '%' }"
+              :style="{ left: markerLeft(bound.value) + '%' }"
             />
           </div>
           <div
-            v-if="statRows.length"
             class="mt-1 flex flex-wrap justify-between gap-x-3 kawaru-text-62 text-base-content/60"
           >
             <span v-for="row in statRows" :key="row.label"
@@ -71,39 +68,19 @@
 
         <!-- 标签列宽度使用容器字号，避免与标签自身字号叠加缩放。 -->
         <div class="space-y-2">
-          <div class="flex items-center gap-2">
-            <div class="w-[2em] text-right">
-              <span class="kawaru-text-68">{{ $t('vizworkbench.info.max') }}</span>
-            </div>
+          <div v-for="bound in rangeBounds" :key="bound.key" class="flex items-center gap-2">
+            <span class="w-[2em] text-right kawaru-text-68">{{ bound.label }}</span>
             <input
+              v-bind="lockedAttrs(channelsMode)"
               type="text"
+              :aria-label="bound.label"
               class="input input-sm input-bordered flex-1 kawaru-text-68 font-mono"
-              :class="{ 'opacity-50': channelsMode }"
-              :disabled="channelsMode"
-              :title="channelsMode ? $t('vizworkbench.ionImage.rangeDisabled') : undefined"
-              :value="formatValue(display.displayMax)"
-              @change="onMaxInput($event)"
+              :value="formatIntensity(bound.value, 2)"
+              @change="onBoundInput($event, bound.key)"
             />
-            <div class="w-[4em] text-right">
-              <span class="kawaru-text-68 font-bold">{{ pctLabel(display.displayMax) }}</span>
-            </div>
-          </div>
-          <div class="flex items-center gap-2">
-            <div class="w-[2em] text-right">
-              <span class="kawaru-text-68">{{ $t('vizworkbench.info.min') }}</span>
-            </div>
-            <input
-              type="text"
-              class="input input-sm input-bordered flex-1 kawaru-text-68 font-mono"
-              :class="{ 'opacity-50': channelsMode }"
-              :disabled="channelsMode"
-              :title="channelsMode ? $t('vizworkbench.ionImage.rangeDisabled') : undefined"
-              :value="formatValue(display.displayMin)"
-              @change="onMinInput($event)"
-            />
-            <div class="w-[4em] text-right">
-              <span class="kawaru-text-68 font-bold">{{ pctLabel(display.displayMin) }}</span>
-            </div>
+            <span class="w-[4em] text-right kawaru-text-68 font-bold">{{
+              pctLabel(bound.value)
+            }}</span>
           </div>
         </div>
 
@@ -119,11 +96,9 @@
           </div>
           <input
             :id="gammaId"
+            v-bind="lockedAttrs(channelsMode)"
             type="range"
             class="range range-xs range-primary"
-            :class="{ 'opacity-50': channelsMode }"
-            :disabled="channelsMode"
-            :title="channelsMode ? $t('vizworkbench.ionImage.rangeDisabled') : undefined"
             min="0.5"
             max="1.5"
             step="0.1"
@@ -144,14 +119,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, onBeforeUnmount, useId, watch } from 'vue'
+import { computed, useId, useTemplateRef, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
 import CollapsibleSection from '@/shared/components/CollapsibleSection.vue'
 import SectionHelp from '@/features/vizworkbench/components/SectionHelp.vue'
 import { upperBound } from '@/shared/utils/bisect'
 import { methodLabel } from '@/shared/utils/methodsNormalize'
+import { sampleInfo } from '@/features/datasets/constants/fileMetadataFields'
 import { vocabLabel } from '@/features/datasets/constants/vocabLabels'
 import type { IonImageDisplay } from '@/features/vizworkbench/composables/useIonImageDisplay'
 import type { ResultMeta } from '@/features/vizworkbench/composables/useResultMeta'
+import { formatIntensity } from '@/features/vizworkbench/utils/formatIntensity'
+import { lockedAttrs } from '@/features/vizworkbench/utils/lockedAttrs'
 import { t } from '@/i18n'
 
 const props = defineProps<{
@@ -160,85 +139,16 @@ const props = defineProps<{
   /** 采集元数据（合并 zarr attrs 与源文件记录）、源文件记录与预处理方法 */
   meta: ResultMeta
   /** 多离子叠加激活：显示上下限与 Gamma 不参与叠加渲染，置灰（与工具栏 Colormap 同一语义） */
-  channelsMode?: boolean
+  channelsMode: boolean
 }>()
 
 /** 「信息」里各子项的小标题 */
 const SUBHEAD_CLASS = 'mb-1.5 kawaru-text-75 font-semibold text-base-content/70'
 const gammaId = useId()
 
-/** Image dimensions and statistics, with the pixel size of the dataset. */
-const info = computed(() => ({ ...props.display.imageInfo, pixelSize: props.meta.pixelSize }))
-const range = computed(() => props.display.globalMax - props.display.globalMin || 1)
-function markerLeft(v: number) {
-  return Math.max(0, Math.min(100, ((v - props.display.globalMin) / range.value) * 100))
-}
+// ---- 信息 ----
 
-function pctLabel(v: number): string {
-  const arr = props.display.sortedNonZero
-  if (!arr.length) return '0.00%'
-  const rank = upperBound(arr, v)
-  let pct = (rank / arr.length) * 100
-  if (rank < arr.length) pct = Math.min(pct, 99.99)
-  return pct.toFixed(2) + '%'
-}
-
-/** 直方图下方的一行：当前离子图的非零像素数与 TIC */
-const statRows = computed(() => {
-  const items: { label: string; value: string }[] = []
-  if (info.value.nonZero)
-    items.push({ label: t('vizworkbench.info.nonZero'), value: info.value.nonZero })
-  if (info.value.totalIon) items.push({ label: 'TIC', value: info.value.totalIon })
-  return items
-})
-
-const acquisitionRows = computed(() => {
-  const items: { label: string; value: string }[] = []
-  const a = props.meta.acquisition
-  // zarr 属性里的极性可能是小写（positive），词表按首字母大写的原值查显示文字
-  if (a?.polarity)
-    items.push({ label: t('common.meta.polarity'), value: vocabLabel(capitalize(a.polarity)) })
-  if (a?.instrumentModel) items.push({ label: t('common.meta.instrumentModel'), value: a.instrumentModel })
-  if (a?.analyzer) items.push({ label: t('common.meta.analyzer'), value: a.analyzer })
-  if (a?.ionSource) items.push({ label: t('common.meta.ionisationSource'), value: a.ionSource })
-  if (info.value.pixelSize)
-    items.push({ label: t('common.meta.pixelSize'), value: info.value.pixelSize })
-  if (info.value.pixels)
-    items.push({ label: t('vizworkbench.info.dimensions'), value: info.value.pixels })
-  const resolvingPower = formatResolvingPower(a?.resolvingPower, a?.resolvingPowerMz)
-  if (resolvingPower) items.push({ label: t('common.meta.resolvingPower'), value: resolvingPower })
-  // 基质名、溶剂表达式按 vocabLabel 的规则原样显示，涂布方式显示「中文 (English)」
-  if (a?.maldiMatrix)
-    items.push({ label: t('datasets.field.matrix'), value: vocabLabel(a.maldiMatrix) })
-  if (a?.maldiMatrixApplication)
-    items.push({
-      label: t('datasets.field.matrixApplication'),
-      value: vocabLabel(a.maldiMatrixApplication),
-    })
-  if (a?.solvent) items.push({ label: t('common.meta.solvent'), value: a.solvent })
-  // 谱图 / 存储模式的取值是专业术语，原样显示
-  if (a?.spectrumMode) items.push({ label: t('common.meta.spectrumMode'), value: a.spectrumMode })
-  if (a?.storageMode) items.push({ label: t('common.meta.storageMode'), value: a.storageMode })
-  return items
-})
-
-/** 与数据集详情页的「生物与样本信息」同一组字段、同一顺序；空值不显示 */
-const sampleRows = computed(() => {
-  const file = props.meta.sourceFile
-  if (!file) return []
-  return [
-    { label: t('common.meta.organism'), value: file.organism },
-    { label: t('common.meta.organismPart'), value: file.organismPart },
-    { label: t('common.meta.condition'), value: file.condition },
-    { label: t('common.meta.growthConditions'), value: file.sampleGrowthConditions },
-    { label: t('datasets.field.stabilization'), value: file.sampleStabilization },
-    { label: t('common.meta.tissueModification'), value: file.tissueModification },
-  ]
-    .filter((row) => row.value)
-    .map((row) => ({ label: row.label, value: vocabLabel(row.value) }))
-})
-
-/** 「信息」里的键值子项；空的子项不显示（样本信息只在源数据集记录里有，zarr 不带） */
+/** 「信息」里的键值子项；空值不显示，整组为空时小标题也不显示 */
 const rowGroups = computed(() =>
   [
     {
@@ -247,73 +157,119 @@ const rowGroups = computed(() =>
       rows: acquisitionRows.value,
     },
     { key: 'sample', title: t('datasets.overview.sampleInfo'), rows: sampleRows.value },
-  ].filter((group) => group.rows.length),
+  ]
+    .map((group) => ({ ...group, rows: group.rows.filter((row) => row.value) }))
+    .filter((group) => group.rows.length),
 )
+
+const acquisitionRows = computed<{ label: string; value?: string }[]>(() => {
+  const a = props.meta.acquisition
+  return [
+    // zarr 属性里的极性可能是小写（positive），词表按首字母大写的原值查显示文字
+    { label: t('common.meta.polarity'), value: vocabLabel(capitalize(a.polarity)) },
+    { label: t('common.meta.instrumentModel'), value: a.instrumentModel },
+    { label: t('common.meta.analyzer'), value: a.analyzer },
+    { label: t('common.meta.ionisationSource'), value: a.ionSource },
+    { label: t('common.meta.pixelSize'), value: props.meta.pixelSize },
+    { label: t('vizworkbench.info.dimensions'), value: props.display.imageInfo.pixels },
+    {
+      label: t('common.meta.resolvingPower'),
+      value: formatResolvingPower(a.resolvingPower, a.resolvingPowerMz),
+    },
+    // 基质名、溶剂表达式原样显示，涂布方式显示「中文 (English)」
+    { label: t('common.meta.maldiMatrix'), value: vocabLabel(a.maldiMatrix) },
+    { label: t('common.meta.matrixApplication'), value: vocabLabel(a.maldiMatrixApplication) },
+    { label: t('common.meta.solvent'), value: a.solvent },
+    // 谱图 / 存储模式的取值是专业术语，原样显示
+    { label: t('common.meta.spectrumMode'), value: a.spectrumMode },
+    { label: t('common.meta.storageMode'), value: a.storageMode },
+  ]
+})
+
+/** 和数据集详情页同一组样本字段；只在源数据集记录里有，zarr 不带 */
+const sampleRows = computed(() => {
+  const file = props.meta.sourceFile
+  return (file ? sampleInfo(file) : []).map(({ label, value }) => ({
+    label,
+    value: vocabLabel(value),
+  }))
+})
 
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
 /** 分辨率附带标定的 m/z（与数据集详情页同一文案）；没有 m/z 时只显示分辨率 */
-function formatResolvingPower(rp: string | undefined, mz: string | undefined): string {
-  if (!rp) return ''
-  if (!mz) return rp
+function formatResolvingPower(rp: string | undefined, mz: string | undefined) {
+  if (!rp || !mz) return rp
   return t('datasets.overview.resolvingPowerAt', { mzLabel: 'm/z', mz, rp })
 }
 
-function onMinInput(e: Event) {
-  const v = parseFloat((e.target as HTMLInputElement).value)
-  if (!isNaN(v)) props.display.setDisplayMin(v)
-}
-function onMaxInput(e: Event) {
-  const v = parseFloat((e.target as HTMLInputElement).value)
-  if (!isNaN(v)) props.display.setDisplayMax(v)
+// ---- 强度 ----
+
+/** 直方图下方的一行：当前离子图的非零像素占比与 TIC */
+const statRows = computed(() => {
+  const { nonZero, totalIon } = props.display.imageInfo
+  return [
+    { label: t('vizworkbench.info.nonZero'), value: nonZero },
+    { label: 'TIC', value: totalIon },
+  ]
+})
+
+const rangeBounds = computed(() => [
+  { key: 'max' as const, label: t('vizworkbench.info.max'), value: props.display.displayMax },
+  { key: 'min' as const, label: t('vizworkbench.info.min'), value: props.display.displayMin },
+])
+
+/** 填的不是数字时保持原来的上下限，输入框一律改回实际生效的值 */
+function onBoundInput(e: Event, bound: 'min' | 'max') {
+  const input = e.target as HTMLInputElement
+  const value = parseFloat(input.value)
+  const { display } = props
+  if (!isNaN(value)) (bound === 'min' ? display.setDisplayMin : display.setDisplayMax)(value)
+  input.value = formatIntensity(bound === 'min' ? display.displayMin : display.displayMax, 2)
 }
 
-// Histogram
-const histCanvasRef = ref<HTMLCanvasElement | null>(null)
+function markerLeft(value: number) {
+  const { globalMin, globalMax } = props.display
+  return Math.max(0, Math.min(100, ((value - globalMin) / (globalMax - globalMin || 1)) * 100))
+}
+
+/** 上下限在非零像素里的百分位 */
+function pctLabel(value: number): string {
+  const sorted = props.display.sortedNonZero
+  if (!sorted.length) return '0.00%'
+  const rank = upperBound(sorted, value)
+  let pct = (rank / sorted.length) * 100
+  if (rank < sorted.length) pct = Math.min(pct, 99.99)
+  return pct.toFixed(2) + '%'
+}
+
+const histogram = useTemplateRef<HTMLCanvasElement>('histogram')
+useResizeObserver(histogram, drawHistogram)
+watch(() => props.display.intensityHistogram, drawHistogram)
+
 function drawHistogram() {
-  const canvas = histCanvasRef.value
+  const canvas = histogram.value
   if (!canvas) return
-  const bins = props.display.intensityHistogram
-  if (!bins.length) return
-  const rect = canvas.getBoundingClientRect()
+  const { width, height } = canvas.getBoundingClientRect()
   // Collapsed section: display:none reports a 0×0 box. Skip so the canvas
   // keeps its last good bitmap until the section is reopened (the observer
   // fires again with the real size).
-  if (!rect.width || !rect.height) return
+  if (!width || !height) return
   const dpr = window.devicePixelRatio || 1
-  canvas.width = rect.width * dpr
-  canvas.height = rect.height * dpr
+  canvas.width = width * dpr
+  canvas.height = height * dpr
   const ctx = canvas.getContext('2d')
   if (!ctx) return
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-  const W = rect.width,
-    H = rect.height
-  ctx.clearRect(0, 0, W, H)
-  const maxCount = Math.max(...bins, 1)
-  const binW = W / bins.length
+  ctx.scale(dpr, dpr)
   ctx.fillStyle = '#9ca3af'
-  for (let i = 0; i < bins.length; i++) {
-    const h = (bins[i]! / maxCount) * H
-    ctx.fillRect(i * binW, H - h, Math.max(1, binW - 1), h)
-  }
-}
-let histRo: ResizeObserver | null = null
-onMounted(() => {
-  if (histCanvasRef.value) {
-    histRo = new ResizeObserver(drawHistogram)
-    histRo.observe(histCanvasRef.value)
-  }
-})
-onBeforeUnmount(() => histRo?.disconnect())
-watch(() => props.display.intensityHistogram, drawHistogram)
-
-function formatValue(v: number): string {
-  if (v === 0) return '0'
-  if (Math.abs(v) >= 1e6) return (v / 1e6).toFixed(1) + 'e6'
-  if (Math.abs(v) >= 1e3) return (v / 1e3).toFixed(1) + 'e3'
-  if (Math.abs(v) < 0.01) return v.toExponential(1)
-  return v.toFixed(2)
+  const bins = props.display.intensityHistogram
+  const highest = Math.max(...bins, 1)
+  const slot = width / bins.length
+  bins.forEach((count, i) => {
+    const barHeight = (count / highest) * height
+    ctx.fillRect(i * slot, height - barHeight, Math.max(1, slot - 1), barHeight)
+  })
 }
 </script>

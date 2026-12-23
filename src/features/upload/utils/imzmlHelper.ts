@@ -4,10 +4,7 @@ export function formatSpeed(bytesPerSec: number): string {
   return `${(bytesPerSec / 1048576).toFixed(1)} MB/s`
 }
 
-/**
- * 「剩余时间尚无法估算」的哨兵值。本文件会被压缩 worker 引用，worker 里没有 i18n，
- * 所以这里只返回固定英文，由 UploadProgressPanel 比对后换成当前语言的文案。
- */
+/** 「剩余时间算不出来」的哨兵值。压缩 worker 里没有 i18n，由 UploadProgressPanel 换成译文 */
 export const ETA_CALCULATING = 'Calculating...'
 
 export function formatETA(seconds: number): string {
@@ -69,36 +66,24 @@ export interface ImzmlMilestone {
   compressSpeedStr: string
 }
 
-export interface UnifiedUploadProgress {
-  stage: 'packing' | 'hashing' | 'preflight' | 'syncing' | 'uploading' | 'completed'
+/** 上传面板显示的一条进度。速度类字段没有样本时为空，对应的行不显示 */
+export interface UploadProgress {
   percent: number
-  message?: string
-  /**
-   * 端到端速度（源字节/s）。哈希阶段是读盘速度；上传阶段分母是压缩开始至今的
-   * 全部挂钟时间，什么都不扣 —— 这正是用户体感的速度，也是 ETA 的分母。
-   * 下面两个速度是它的拆解，分母各自更窄。
-   */
+  message: string
+  /** 端到端速度（源字节/s），ETA 也按它算；哈希阶段是读盘速度 */
   speedStr?: string
   etaStr?: string
-  /** 压缩速度（源字节/s），分母已扣掉被背压卡住的时间 */
+  /** 压缩速度（源字节/s），分母扣掉被背压卡住的时间 */
   compressSpeedStr?: string
   /** 上传速度（源字节/s），分母是「至少一片在飞」的时间 */
   uploadSpeedStr?: string
   /** 谁让对方等得更久。样本不足时为 null */
   bottleneck?: 'upload' | 'compress' | null
-  /**
-   * imzML entry 全部落到 OSS 时的一次性结算，此后每条进度都原样带着。
-   * 单独一个字段而不是塞进 `message`：ibd 段往往要跑很久，这条信息在整个后半程
-   * 都是有用的上下文，得常驻，塞进 message 会被下一条进度直接冲掉。
-   */
+  /** imzML 段全部落到 OSS 时的结算。后面的进度不带它时，界面沿用上一次的 */
   imzmlMilestone?: ImzmlMilestone | null
-  /** 已确认落到 OSS 的源字节 / 源文件总大小，用于「已安全上传 X / Y」 */
+  /** 已确认落到 OSS 的源字节 / 源文件总大小 */
   doneSourceBytes?: number
   totalSourceBytes?: number
-  /**
-   * 分片重试告警。非致命，与 `message` 分开传 ——
-   * 旧实现把重试状态塞进 message 再用 `message.includes('Retrying')` 嗅探，
-   * 而实际文案里根本没有那个词，那段分支从来没执行过。
-   */
+  /** 分片重试告警。不带表示状态不变，null 表示已恢复 */
   retry?: PartRetryInfo | null
 }

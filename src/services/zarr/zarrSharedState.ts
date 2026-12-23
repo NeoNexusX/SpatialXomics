@@ -1,30 +1,17 @@
 /**
- * Zarr 共享状态（services 层的跨 feature API）。
+ * 当前结果页的 zarr 会话状态：可视化工作台（useZarrIonImage）写入，其余模块和助手只读。
  *
- * 原 vizworkbench useZarrIonImage 的模块级状态：可视化工作台写入，
- * agent（analysisContext 的上下文工具）等跨 feature 只读消费。
- * 按 docs/zh/dev/frontend-architecture.md 的规则，跨模块复用的状态收在 services 层；
- * feature 内部消费者仍从 useZarrIonImage 的转发导出导入，路径不变。
- *
- * ⚠️ 模块级单例：约 20 个状态挂在模块作用域，由可视化工作台独占使用。
- * 路由是单实例（/viz 组件复用 + onUnmounted dispose），因此成立；
- * 但切勿同时挂载两个消费者（KeepAlive 多实例、第二页签组件）。
- * 生命周期竞态由 useZarrIonImage 的 initGeneration 代次守卫。
+ * 模块级单例：同一时间只能有一个结果页实例，否则后打开的会释放前一个还在用的 store。
  */
 
 import { ref, shallowRef } from 'vue'
 import type { ZarrStore } from './zarrStore'
 import type { MetadataAttrs, DataMode, PixelSpectrum } from './types/zarr'
 
-// ---- Module-level shared state ----
-
-/**
- * Zarr store 实例。useZarrIonImage 在 init/dispose 时经 {@link setZarrStore} 维护；
- * 经 import 活绑定读取的代码始终拿到当前实例。
- */
+/** 当前会话的 store；import 是活绑定，读到的始终是当前实例 */
 export let store: ZarrStore | null = null
 
-/** 替换 store 实例（init 建新会话 / dispose 释放）；旧实例的 dispose 由调用方负责 */
+/** 替换 store 实例；旧实例的 dispose 由调用方负责 */
 export function setZarrStore(next: ZarrStore | null): void {
   store = next
 }
@@ -50,33 +37,21 @@ export const ionDims = shallowRef<{ width: number; height: number } | null>(null
 /** Data mode: 'continuous' or 'processed' */
 export const dataModeRef = shallowRef<DataMode | null>(null)
 
-/** Row axis: 'pixel' or 'ion' */
-export const rowAxisRef = shallowRef<'pixel' | 'ion' | null>(null)
-
 /** Metadata from /metadata/.zattrs */
 export const metadataAttrsRef = shallowRef<MetadataAttrs | null>(null)
 
-/** Result polarity (e.g. 'positive'/'negative'). Written by useResultMeta
- *  (zarr metadata attrs first, source-file record as fallback). Shared so the
- *  AI assistant can read it directly like {@link mzAxisRef}. */
+/** Result polarity. Written by useResultMeta: zarr metadata first, then the source-file record. */
 export const polarityRef = ref('')
 
 // ---- Mean spectrum state (continuous mode) ----
 
-export const meanChartData = shallowRef<[number, number][]>([])
-/** Raw mean-spectrum intensities aligned with {@link mzAxisRef}. Unlike
- *  {@link meanChartData} (which drops zero/NaN points for charting), this is
- *  the unfiltered array, for per-peak intensity lookup. */
+/** Mean-spectrum intensities aligned with {@link mzAxisRef}. */
 export const meanSpectrumRef = shallowRef<Float32Array | null>(null)
 export const spectrumLoading = ref(false)
 export const spectrumError = ref<string | null>(null)
-export const nMz = ref(0)
 
-// ---- TIC image state (processed mode) ----
-
+/** TIC image, the only image of processed data. */
 export const ticMatrix = shallowRef<Float32Array | null>(null)
-export const ticLoading = ref(false)
-export const ticError = ref<string | null>(null)
 
 // ---- Per-pixel spectrum state (both modes) ----
 
@@ -102,50 +77,20 @@ export function setSpectrumView(view: SpectrumView): void {
   spectrumView.value = view
 }
 
-// ---- Shared context snapshot ----
-
-export interface SharedZarrContext {
-  store: ZarrStore | null
-  mzAxis: Float64Array | null
-  ionShape: { width: number; height: number } | null
-  dataMode: DataMode | null
-  rowAxis: 'pixel' | 'ion' | null
-  meanChartData: [number, number][]
-}
-
-export function getSharedZarrContext(): SharedZarrContext {
-  return {
-    store,
-    mzAxis: mzAxisRef.value,
-    ionShape: ionDims.value,
-    dataMode: dataModeRef.value,
-    rowAxis: rowAxisRef.value,
-    meanChartData: meanChartData.value,
-  }
-}
-
-/**
- * Reset the module-level refs (no store disposal — callers handle the store).
- * Shared by useZarrIonImage's disposeZarrState() and init() reset block.
- */
+/** Reset every ref above. The store itself is disposed and replaced by the caller. */
 export function resetZarrSharedState(): void {
   zarrSource = null
   mzAxisRef.value = null
   ionDims.value = null
   dataModeRef.value = null
-  rowAxisRef.value = null
   metadataAttrsRef.value = null
   polarityRef.value = ''
 
-  meanChartData.value = []
   meanSpectrumRef.value = null
   spectrumLoading.value = false
   spectrumError.value = null
-  nMz.value = 0
 
   ticMatrix.value = null
-  ticLoading.value = false
-  ticError.value = null
 
   pixelSpectrum.value = null
   pixelSpectrumLoading.value = false

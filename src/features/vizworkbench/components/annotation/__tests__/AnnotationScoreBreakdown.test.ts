@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import AnnotationScoreBreakdown from '../AnnotationScoreBreakdown.vue'
+import { DEFAULT_ENGINE_CONFIG } from '@/features/vizworkbench/utils/annotation/score'
 import { i18n, loadCoreMessages, loadFeatureMessages } from '@/i18n'
 import type {
   IonAnnotation,
@@ -13,7 +14,10 @@ beforeAll(async () => {
   await loadFeatureMessages('vizworkbench')
 })
 
-function mountBreakdown(scores: Partial<IonScores> = {}, weights?: ScoreWeights) {
+function mountBreakdown(
+  scores: Partial<IonScores> = {},
+  weights: ScoreWeights = DEFAULT_ENGINE_CONFIG.weights,
+) {
   const ion: IonAnnotation = {
     id: 1,
     moleculeId: 1,

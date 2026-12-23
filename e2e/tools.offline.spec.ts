@@ -300,15 +300,6 @@ test('capture every agent tool’s model-visible output', async ({ page }) => {
           12 + (pixelIndex % 5),
         ]),
       }),
-      loadCoordinates: async () => {
-        const coords = new Uint32Array(width * height * 3)
-        for (let i = 0; i < width * height; i++) {
-          coords[i * 3] = (i % width) + 1
-          coords[i * 3 + 1] = Math.floor(i / width) + 1
-          coords[i * 3 + 2] = 1
-        }
-        return coords
-      },
       findPixelByXY: async (x: number, y: number) =>
         x >= 1 && x <= width && y >= 1 && y <= height ? (y - 1) * width + (x - 1) : -1,
     } as never)

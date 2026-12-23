@@ -304,6 +304,8 @@ export const test = base.extend<{
               url: `${CDN_ORIGIN}/origin/${publicId}.${ext}?response-content-disposition=attachment`, size: 1024,
             })) } }
           : { status: backend.rawDownloadStatus, json: { detail: 'E2E download refused' } })
+      } else if (path === '/login') {
+        await route.fulfill({ json: { access_token: 'e2e-fake-token' } })
       } else if (path === '/logout') {
         await route.fulfill({ json: {} })
       } else {

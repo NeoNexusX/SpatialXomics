@@ -5,11 +5,9 @@ import { nextTick } from 'vue'
 import SolventPicker from '../SolventPicker.vue'
 import { i18n, loadCoreMessages, loadFeatureMessages } from '@/i18n'
 
-const OPTIONS = ['Water', 'Acetic acid', 'Ammonium fluoride', 'Trifluoroacetic acid (TFA)'] as const
-
 const mountPicker = (modelValue = '') =>
   mount(SolventPicker, {
-    props: { modelValue, solventOptions: OPTIONS },
+    props: { modelValue },
     global: { plugins: [i18n], stubs: { SvgIcon: true } },
   })
 
@@ -112,11 +110,7 @@ describe('SolventPicker', () => {
   })
 
   it('blocks a custom component name outside English', async () => {
-    // 真实词表末尾有 Other，选它才会出现自填框
-    const wrapper = mount(SolventPicker, {
-      props: { modelValue: '', solventOptions: [...OPTIONS, 'Other'] },
-      global: { plugins: [i18n], stubs: { SvgIcon: true } },
-    })
+    const wrapper = mountPicker()
     const { solvent } = selectsOf(wrapper)
     const addButton = () => wrapper.find('button[title="Add solvent"]')
 

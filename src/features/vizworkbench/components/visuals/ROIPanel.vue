@@ -318,7 +318,6 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import SvgIcon from '@/shared/components/SvgIcon.vue'
 import ConfirmDialog from '@/shared/components/ConfirmDialog.vue'
 import SectionHelp from '@/features/vizworkbench/components/SectionHelp.vue'
 import RegionSummaryCard from './RegionSummaryCard.vue'
@@ -330,6 +329,7 @@ import type { RoiState } from '@/features/vizworkbench/composables/useROI'
 import { t } from '@/i18n'
 import type { Region } from '@/features/vizworkbench/utils/region'
 import type { CollectKind, RoiTool } from '@/features/vizworkbench/utils/roiMask'
+import { formatNumber } from '@/shared/utils/format'
 
 const props = defineProps<{
   /** Saved ROIs, their selection and opacity, and the editor that drafts new ones. */
@@ -428,7 +428,7 @@ function collectDisabled(kind: CollectKind) {
 }
 
 function collectCount(kind: CollectKind) {
-  return (props.collect.counts?.[kind] ?? 0).toLocaleString('en-US')
+  return formatNumber(props.collect.counts?.[kind])
 }
 
 const roiRegions = computed(() => props.regions.filter((region) => region.kind === 'roi'))
@@ -465,8 +465,7 @@ function toggleAll() {
 const TAG_CLASS =
   'card-tag shrink-0 rounded border border-base-content/20 px-1 kawaru-text-56 text-base-content/60'
 
-// 模板渲染时调用 t()，切换语言会随之重算。千分位固定用 en-US，不随浏览器区域变成「1.346」。
 function pixelCountLabel(n: number): string {
-  return t('vizworkbench.roi.pixelCount', { n: n.toLocaleString('en-US') })
+  return t('vizworkbench.roi.pixelCount', { n: formatNumber(n) })
 }
 </script>

@@ -189,15 +189,15 @@ describe('nav visibility', () => {
 
 describe('filterNavItems', () => {
   const items: NavItem[] = [
-    { kind: 'link', to: '/datasets', icon: 'db', label: 'Datasets' },
-    { kind: 'link', to: '/login', icon: 'in', label: 'Login', requireGuest: true },
+    { kind: 'link', to: '/datasets', icon: 'circle_stack', label: 'Datasets' },
+    { kind: 'link', to: '/login', icon: 'signin', label: 'Login', requireGuest: true },
     {
       kind: 'group',
-      icon: 'cog',
+      icon: 'settings',
       label: 'Admin',
       children: [
-        { to: '/users', icon: 'u', label: 'Users', requireAdmin: true },
-        { to: '/me', icon: 'm', label: 'Profile', requireAuth: true },
+        { to: '/users', icon: 'users', label: 'Users', requireAdmin: true },
+        { to: '/me', icon: 'user', label: 'Profile', requireAuth: true },
       ],
     },
   ]

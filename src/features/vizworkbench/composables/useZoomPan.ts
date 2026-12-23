@@ -1,90 +1,31 @@
-import { ref, onBeforeUnmount } from 'vue'
-import { zoomCamera } from '../utils/fitTransform'
+import { shallowRef, type Ref } from 'vue'
+import { useMouseDrag } from '@/shared/composables/useMouseDrag'
+import { initialCamera, zoomCamera, type ViewCamera } from '../utils/fitTransform'
 
-export function useZoomPan(
-  // Arguments
-  containerW: () => number,
-  containerH: () => number,
-) {
-  // State
-  const zoom = ref(1)
-  const panX = ref(0)
-  const panY = ref(0)
+const BUTTON_STEP = 1.5
 
-  // Track active document listeners so they can be removed on unmount
-  let activePanMove: ((e: MouseEvent) => void) | null = null
-  let activePanUp: (() => void) | null = null
+/** Camera of the ion image; points and sizes are CSS pixels of the viewport. */
+export function useZoomPan(width: Readonly<Ref<number>>, height: Readonly<Ref<number>>) {
+  const camera = shallowRef<ViewCamera>(initialCamera)
+  const startDrag = useMouseDrag()
 
-  // Methods
-  function resetZoom() {
-    zoom.value = 1
-    panX.value = 0
-    panY.value = 0
+  /** Multiply the zoom while the point (x, y) stays where it is. */
+  function zoomBy(factor: number, x = width.value / 2, y = height.value / 2) {
+    camera.value = zoomCamera(camera.value, x, y, camera.value.zoom * factor)
   }
 
-  /**
-   * Shared clamp/scale/pan/reset-if-1 logic for zooming anchored at (mx, my)
-   * in container coordinates.
-   */
-  function zoomAt(mx: number, my: number, newZoom: number) {
-    const next = zoomCamera(
-      { zoom: zoom.value, panX: panX.value, panY: panY.value },
-      mx,
-      my,
-      newZoom,
-    )
-    zoom.value = next.zoom
-    panX.value = next.panX
-    panY.value = next.panY
+  function startPan(event: MouseEvent) {
+    const { zoom, panX, panY } = camera.value
+    if (zoom <= 1 || event.button !== 0) return
+    startDrag(event, (dx, dy) => (camera.value = { zoom, panX: panX + dx, panY: panY + dy }))
   }
 
-  function setZoom(newZoom: number) {
-    zoomAt(containerW() / 2, containerH() / 2, newZoom)
+  return {
+    camera,
+    zoomBy,
+    zoomIn: () => zoomBy(BUTTON_STEP),
+    zoomOut: () => zoomBy(1 / BUTTON_STEP),
+    resetZoom: () => (camera.value = initialCamera),
+    startPan,
   }
-
-  function zoomIn() {
-    setZoom(zoom.value * 1.5)
-  }
-
-  function zoomOut() {
-    setZoom(zoom.value / 1.5)
-  }
-
-  function onWheel(e: WheelEvent, containerRef: HTMLElement | null) {
-    const rect = containerRef?.getBoundingClientRect()
-    if (!rect) return
-    const mx = e.clientX - rect.left
-    const my = e.clientY - rect.top
-    const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2
-    zoomAt(mx, my, zoom.value * factor)
-  }
-
-  function onPanStart(e: MouseEvent) {
-    if (zoom.value <= 1 || e.button !== 0) return
-    e.preventDefault()
-    const startX = e.clientX - panX.value
-    const startY = e.clientY - panY.value
-    const onMove = (ev: MouseEvent) => {
-      panX.value = ev.clientX - startX
-      panY.value = ev.clientY - startY
-    }
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove)
-      document.removeEventListener('mouseup', onUp)
-      activePanMove = null
-      activePanUp = null
-    }
-    document.addEventListener('mousemove', onMove)
-    document.addEventListener('mouseup', onUp)
-    activePanMove = onMove
-    activePanUp = onUp
-  }
-
-  // Remove any pending pan listeners if the component unmounts mid-drag
-  onBeforeUnmount(() => {
-    if (activePanMove) document.removeEventListener('mousemove', activePanMove)
-    if (activePanUp) document.removeEventListener('mouseup', activePanUp)
-  })
-
-  return { zoom, panX, panY, resetZoom, zoomIn, zoomOut, onWheel, onPanStart }
 }

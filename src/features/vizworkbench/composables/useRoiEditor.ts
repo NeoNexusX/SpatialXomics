@@ -85,21 +85,24 @@ export function useRoiEditor(grid: Readonly<Ref<RegionGrid>>) {
   const openPathType = computed(() => contour.latest.value?.type ?? null)
   const path = computed(() => contour.entries.flatMap((segment) => segment.points))
   const hasPath = computed(() => !!openPathType.value)
+  const pendingSource = computed(() => pendingShape.value?.source)
   const hasPendingShape = computed(() => pendingShape.value !== null)
   const hasUnconfirmedShape = computed(() => hasPath.value || hasPendingShape.value)
   const pendingRegion = computed(() => {
-    const source = pendingShape.value?.source
+    const source = pendingSource.value
     return source && 'id' in source ? source : null
   })
-  const pendingCollect = computed(() => {
-    const source = pendingShape.value?.source
-    return isCollect(source) ? source.kind : null
+  const pendingCollect = computed(() =>
+    isCollect(pendingSource.value) ? pendingSource.value.kind : null,
+  )
+  const editableBox = computed(() => {
+    const source = pendingSource.value
+    return source && 'rect' in source ? source.rect : null
   })
   // A staged mask can be swapped for another one; a drawn shape is confirmed or discarded first.
-  const canSelectRegion = computed(() => {
-    const source = pendingShape.value?.source
-    return !hasUnconfirmedShape.value || (!!source && 'mask' in source)
-  })
+  const canSelectRegion = computed(
+    () => !hasUnconfirmedShape.value || (!!pendingSource.value && 'mask' in pendingSource.value),
+  )
   const hasDraft = computed(() => steps.entries.length > 0)
 
   const latestColor = computed(() => steps.latest.value?.color ?? null)
@@ -189,11 +192,6 @@ export function useRoiEditor(grid: Readonly<Ref<RegionGrid>>) {
       !hasPendingShape.value &&
       ((editingPath.value && contour.future.length > 0) || canRedoStep.value),
   )
-
-  const editableBox = computed(() => {
-    const source = pendingShape.value?.source
-    return source && 'rect' in source ? source.rect : null
-  })
 
   const type = computed<ConfirmedROI['type']>(() => {
     const source = steps.latest.value?.source
@@ -353,7 +351,6 @@ export function useRoiEditor(grid: Readonly<Ref<RegionGrid>>) {
     shapeMask,
     shapeColor,
     shapeFill,
-    latestColor,
     contourColor,
     nextColor,
     gestureColor,

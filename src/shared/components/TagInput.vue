@@ -109,7 +109,6 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { t } from '@/i18n'
-import SvgIcon from '@/shared/components/SvgIcon.vue'
 import { useAnchoredPosition } from '@/shared/composables/useAnchoredPosition'
 import { englishOnlyError, normalizeOtherInput } from '@/shared/utils/normalizeOtherInput'
 
@@ -175,7 +174,7 @@ const filtered = computed(() => {
 })
 
 const menuOpen = computed(() => open.value && filtered.value.length > 0)
-const { style: menuStyle } = useAnchoredPosition(boxRef, menuOpen)
+const menuStyle = useAnchoredPosition(boxRef, menuOpen)
 
 // 过滤结果变了，旧的高亮下标就不再指向同一项
 watch(filtered, () => (activeIndex.value = -1))

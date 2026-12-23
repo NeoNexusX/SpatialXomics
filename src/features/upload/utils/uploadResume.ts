@@ -1,5 +1,6 @@
 import type { DonePart } from './ossMultipart'
 import { OSS_UPLOAD } from '@/shared/config'
+import { readJson } from '@/shared/utils/jsonStorage'
 
 const STORAGE_KEY = 'oss_upload_session_v2'
 /** 迁移前版本的会话 key：字段是数字 fileId，无法推导出 publicId —— 只清理，不迁移 */
@@ -61,37 +62,27 @@ function purgeLegacySession(): void {
 
 export function loadUploadSession(): UploadSession | null {
   purgeLegacySession()
-  const raw = localStorage.getItem(STORAGE_KEY)
-  if (!raw) return null
-  try {
-    const data = JSON.parse(raw)
-    // `multipart` 是流式上传引入的字段；旧格式（OPFS 缓存 + checkpoint）缺少它，直接丢弃。
-    // 注意这里不能要求 uploadId 非空 —— 用户取消后 resetSessionForReupload() 会把它清空，
-    // 但会话本身仍然有效（保留 filePublicId 与 STS，下次续传重开一轮 multipart）。
-    if (!data.filePublicId || !data.ossPath || !data.fileHash) return null
-    if (!data.source || !Array.isArray(data.multipart?.doneParts)) return null
-    // zip 字节的产出参数变了，已上传的分片必然对不上 —— 在这里丢掉，
-    // 而不是让用户重压一遍才撞上 MD5 校验失败。
-    if (data.zipFormatVersion !== OSS_UPLOAD.zipFormatVersion) return null
-    if (data.compressIbd !== OSS_UPLOAD.compressIbd) return null
-    return data
-  } catch {
-    return null
-  }
+  const data = readJson<UploadSession>(STORAGE_KEY)
+  if (!data) return null
+  // `multipart` 是流式上传引入的字段；旧格式（OPFS 缓存 + checkpoint）缺少它，直接丢弃。
+  // 注意这里不能要求 uploadId 非空 —— 用户取消后 resetSessionForReupload() 会把它清空，
+  // 但会话本身仍然有效（保留 filePublicId 与 STS，下次续传重开一轮 multipart）。
+  if (!data.filePublicId || !data.ossPath || !data.fileHash) return null
+  if (!data.source || !Array.isArray(data.multipart?.doneParts)) return null
+  // zip 字节的产出参数变了，已上传的分片必然对不上 —— 在这里丢掉，
+  // 而不是让用户重压一遍才撞上 MD5 校验失败。
+  if (data.zipFormatVersion !== OSS_UPLOAD.zipFormatVersion) return null
+  if (data.compressIbd !== OSS_UPLOAD.compressIbd) return null
+  return data
 }
 
 function clearUploadSession(): void {
   localStorage.removeItem(STORAGE_KEY)
 }
 
-export function hasPendingUpload(): boolean {
-  const session = loadUploadSession()
-  if (!session) return false
-  if (new Date(session.stsExpiration).getTime() <= Date.now()) {
-    clearUploadSession()
-    return false
-  }
-  return true
+/** OSS 凭证过期后这一轮分片就传不了了 */
+export function isSessionExpired(session: UploadSession): boolean {
+  return new Date(session.stsExpiration).getTime() <= Date.now()
 }
 
 /**
@@ -115,7 +106,7 @@ export async function cleanupResumable(): Promise<void> {
   await deleteLegacyOpfsZip()
 }
 
-/** 重置分片进度，让续传重新开一轮 OSS multipart（保留 STS 凭证与 filePublicId） */
+/** 清空分片进度，下次续传重新开一轮 OSS multipart（保留 STS 凭证与 filePublicId） */
 export function resetSessionForReupload(): void {
   const session = loadUploadSession()
   if (!session) return

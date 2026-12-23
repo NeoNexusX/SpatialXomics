@@ -1,3 +1,4 @@
+import { FILE_FIELD_NAMES } from '@/features/datasets/utils/fileMetadataPatch'
 import type { CollectionMetadata } from '../types/collection'
 import { normalizeMetadataList } from './metadataPatch'
 
@@ -7,9 +8,8 @@ import { normalizeMetadataList } from './metadataPatch'
  * 集合的 list 字段语义是「该集合涵盖的取值集合」，所以这里取**去重并集**并按
  * 成员顺序保留首次出现的位置；成员取值不一致时数组会有多项，这是对的——不是取交集。
  *
- * 条目有两种：创建页选中的数据集（File）和集合详情里的成员（CollectionMember），
- * 它们在下面 9 个字段上同名。后端不会按成员自动汇总这些字段，所以创建时要由前端
- * 推导后随 POST 提交；之后增删成员，也由前端比对并提出更新（mergeDerivedMetadata）。
+ * 后端不会按成员自动汇总这些字段，所以创建时要由前端推导后随 POST 提交；
+ * 之后增删成员，也由前端比对并提出更新（mergeDerivedMetadata）。
  *
  * 只有这 9 个字段能从成员推导；citation 组的 doi 虽然也是 list，
  * 但属于人工著录，不在这里。数值型仪器字段（pixel_size_* / resolving_power /
@@ -31,54 +31,16 @@ export type DerivedMetadataKey = (typeof DERIVED_METADATA_KEYS)[number]
 
 export type DerivedMetadata = Record<DerivedMetadataKey, string[]>
 
-/**
- * 可供推导的条目：9 个取值字段都可选，未填写（null / undefined / 空串）时跳过。
- * File 与 CollectionMember 在这些字段上同名，都满足这个结构。
- */
-export interface MetadataSource {
-  organism?: unknown
-  organismPart?: unknown
-  sampleStabilization?: unknown
-  sampleGrowthConditions?: unknown
-  tissueModification?: unknown
-  polarity?: unknown
-  ionSource?: unknown
-  instrumentModel?: unknown
-  analyzer?: unknown
-}
-
-/** 集合字段 ← 条目字段（camelCase，由各自的 mapper 映射好） */
-const SOURCES: Record<DerivedMetadataKey, (source: MetadataSource) => unknown> = {
-  organism: (source) => source.organism,
-  organism_part: (source) => source.organismPart,
-  sample_stabilization: (source) => source.sampleStabilization,
-  sample_growth_conditions: (source) => source.sampleGrowthConditions,
-  tissue_modification: (source) => source.tissueModification,
-  polarity: (source) => source.polarity,
-  ionisation_source: (source) => source.ionSource,
-  instrument_model: (source) => source.instrumentModel,
-  analyzer: (source) => source.analyzer,
-}
-
-function normalize(value: unknown): string {
-  if (value == null) return ''
-  return String(value).trim()
-}
+/** 可供推导的条目，数据集（File）满足；未填写的字段跳过 */
+export type MetadataSource = Partial<Record<(typeof FILE_FIELD_NAMES)[DerivedMetadataKey], unknown>>
 
 export function deriveCollectionMetadata(sources: readonly MetadataSource[]): DerivedMetadata {
-  const result = {} as DerivedMetadata
-  for (const key of DERIVED_METADATA_KEYS) {
-    const seen = new Set<string>()
-    const values: string[] = []
-    for (const source of sources) {
-      const value = normalize(SOURCES[key](source))
-      if (!value || seen.has(value)) continue
-      seen.add(value)
-      values.push(value)
-    }
-    result[key] = values
-  }
-  return result
+  return Object.fromEntries(
+    DERIVED_METADATA_KEYS.map((key) => {
+      const values = sources.map((source) => String(source[FILE_FIELD_NAMES[key]] ?? '').trim())
+      return [key, [...new Set(values.filter(Boolean))]]
+    }),
+  ) as DerivedMetadata
 }
 
 /** 一项待确认的汇总字段变更：集合当前的取值 → 建议更新成的取值 */

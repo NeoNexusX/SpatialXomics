@@ -1,7 +1,8 @@
+import type { AxiosInstance } from 'axios'
 import { auth_api, api } from '@/shared/api/httpClient'
 import { toPage, unwrap, type Page } from '@/shared/api/response'
 import { authStorage } from '@/shared/auth/authStorage'
-import { getConfig } from '@/shared/config/runtimeConfig'
+import type { FileMetadataPatch } from '@/features/datasets/utils/fileMetadataPatch'
 import type {
   DownloadRawResponse,
   FilePublicId,
@@ -11,19 +12,15 @@ import type {
 } from '@/features/datasets/types/dataset'
 import { isDirectRun } from '@/shared/utils/processRun'
 
-// GET /files/{public_id}/metadata — 元数据：后端强制登录（匿名一律 401，不看 is_public），
-// 任意登录用户可看（含私有）。已登录走 auth_api（过期 token 401 由全局拦截处理）；
-// 匿名走 api + skipAuthRedirect，由调用方（useDatasetDetail）把 401 转成就地登录引导
-export async function getFileMetadata(publicId: FilePublicId, signal?: AbortSignal) {
+// GET /files/{public_id}/metadata — 后端强制登录，任意登录用户可看（含私有）。
+// 未登录时走匿名客户端并跳过全局 401 跳转，由调用方就地引导登录
+export async function getFileMetadata(
+  publicId: FilePublicId,
+  signal?: AbortSignal,
+): Promise<FilePublicResponse> {
   const authed = !!authStorage.getToken()
-  return unwrap(
-    authed
-      ? auth_api.get(`/files/${publicId}/metadata`, ...(signal ? [{ signal }] : []))
-      : api.get(`/files/${publicId}/metadata`, {
-          skipAuthRedirect: true,
-          ...(signal ? { signal } : {}),
-        } as any),
-  )
+  const config = { signal, ...(!authed && { skipAuthRedirect: true }) }
+  return unwrap((authed ? auth_api : api).get(`/files/${publicId}/metadata`, config))
 }
 
 // GET /files/{public_id}/download_raw — 需登录：后端校验权限与配额后即时返回 imzML + ibd 的
@@ -43,30 +40,7 @@ export async function setFilePublic(publicId: FilePublicId): Promise<{ public_id
   return unwrap(auth_api.put(`/files/${publicId}/set_public`))
 }
 
-// PATCH /files/{public_id} — 文件元数据部分更新（键为后端 snake_case）。
-// 可改：样本属性 9 个（含 solvent）+ 仪器参数 7 个；is_public/experiment_type/
-// filename 等系统字段禁改。spectrum_mode / storage_mode 已不可改（请求里带着会
-// 被后端静默忽略），不再声明。权限：任一文件持有者。响应为更新后的 FilePublic。
-export interface FileMetadataPatch {
-  organism?: string
-  organism_part?: string
-  condition?: string
-  sample_growth_conditions?: string
-  sample_stabilization?: string
-  tissue_modification?: string
-  maldi_matrix?: string
-  maldi_matrix_application?: string
-  solvent?: string // "N% Name, ..." 复合串，与上传表单同构
-  polarity?: string // e.g. Positive / Negative
-  ionisation_source?: string // e.g. MALDI / ESI / DESI
-  instrument_model?: string
-  analyzer?: string // e.g. TOF / Orbitrap / FTICR
-  pixel_size_horizontal?: number // μm，>= 0
-  pixel_size_vertical?: number // μm，>= 0
-  resolving_power?: number // >= 0，无单位
-  mz?: number // 质荷比，>= 0
-}
-
+// PATCH /files/{public_id} — 只更新请求里带的字段，仅文件持有者和管理员可改，返回更新后的文件
 export async function patchFileMetadata(
   publicId: FilePublicId,
   patch: FileMetadataPatch,
@@ -80,44 +54,32 @@ export interface FileListSort {
   order: 'asc' | 'desc'
 }
 
-// POST /files/list_files?page={page}&size={size}&sort_by={sort_by}&order={order}
-// Backend expects a JSON body of filter attributes; returns { data: [...], meta: {...} }.
-// 排序/分页参数走 query string，过滤条件仍在请求体；同值行按 public_id 倒序兜底。
-export async function listFiles(
-  filters: Record<string, any> = {},
-  page = 1,
-  size = getConfig().pagination.defaultPageSize,
-  isPublic = false,
+type FileListQuery = [
+  /** 键是后端字段名；空串和空数组等于不筛选 */
+  filters: Record<string, string | string[]>,
+  page: number,
+  size: number,
   sort?: FileListSort,
   signal?: AbortSignal,
-) {
-  const client = isPublic ? api : auth_api
-  const body = await unwrap(
-    client.post('/files/list_files', filters, {
-      ...(signal ? { signal } : {}),
-      params: { page, size, sort_by: sort?.sortBy, order: sort?.order },
-    }),
-  )
-  return toPage(body)
+]
+
+/** 筛选条件走请求体，分页和排序走 query；同值行由后端按 public_id 倒序兜底 */
+async function listFilePage(
+  client: AxiosInstance,
+  path: string,
+  [filters, page, size, sort, signal]: FileListQuery,
+): Promise<Page<FilePublicResponse>> {
+  const params = { page, size, sort_by: sort?.sortBy, order: sort?.order }
+  return toPage(await unwrap(client.post(path, filters, { params, signal })))
 }
 
-// List files for the current user (backend separates public vs user scope)
-// POST /files/list_user_files?page={page}&size={size}&sort_by={sort_by}&order={order}
-export async function listUserFiles(
-  filters: Record<string, any> = {},
-  page = 1,
-  size = getConfig().pagination.defaultPageSize,
-  sort?: FileListSort,
-  signal?: AbortSignal,
-) {
-  const body = await unwrap(
-    auth_api.post('/files/list_user_files', filters, {
-      ...(signal ? { signal } : {}),
-      params: { page, size, sort_by: sort?.sortBy, order: sort?.order },
-    }),
-  )
-  return toPage(body)
-}
+/** 公开数据集，免登录 */
+export const listPublicFiles = (...query: FileListQuery) =>
+  listFilePage(api, '/files/list_files', query)
+
+/** 当前用户的数据集 */
+export const listUserFiles = (...query: FileListQuery) =>
+  listFilePage(auth_api, '/files/list_user_files', query)
 
 /** 新建（或复用已有）处理任务的返回 */
 export interface CreatedProcess {
@@ -128,7 +90,7 @@ export interface CreatedProcess {
 // POST /processes - Create Process（源文件以 public_id 标识，禁止任何数字转换）
 export async function createProcess(payload: {
   file_public_id: FilePublicId
-  algorithms: Record<string, any>
+  algorithms: Record<string, unknown>
 }): Promise<CreatedProcess> {
   return unwrap(auth_api.post('/processes', payload))
 }
@@ -154,13 +116,8 @@ export async function listMyProcesses(
   filter: ProcessRunFilter = {},
   signal?: AbortSignal,
 ): Promise<Page<ProcessItem>> {
-  const body = await unwrap(
-    auth_api.post('/processes/mine', filter, {
-      params: { page, size },
-      ...(signal ? { signal } : {}),
-    }),
-  )
-  return toPage(body)
+  const params = { page, size }
+  return toPage(await unwrap(auth_api.post('/processes/mine', filter, { params, signal })))
 }
 
 // GET /stats/processing - Processing statistics for current user

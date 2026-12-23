@@ -1,70 +1,50 @@
-import { useCountdown } from '@/shared/composables/useCountdown'
+import { computed, reactive, ref } from 'vue'
+import { useCountdown, useSessionStorage } from '@vueuse/core'
 import { sendEmailCode } from '@/shared/auth/authApi'
 import { useToast } from '@/shared/composables/useToast'
 import { getConfig } from '@/shared/config/runtimeConfig'
+import { errorText } from '@/shared/utils/errorText'
 import { t } from '@/i18n'
 
-export interface UseSendEmailCodeOptions {
-  /** sessionStorage key used by useCountdown for attempt limiting */
+interface SendEmailCodeOptions {
+  /** 记录已发送次数的 sessionStorage 键，刷新页面后仍然有效 */
   sessionKey: string
-  /** `purpose` field sent to the backend ('register' | 'reset_password' | 'update' | ...) */
-  purpose: string
-  /**
-   * Toast text shown after a successful send. Pass a getter (e.g. `() => t('...')`) so the
-   * text is resolved at send time in the current UI language, not when the composable is created.
-   */
-  successMessage: string | (() => string)
+  purpose: 'register' | 'reset_password' | 'update'
+  successMessage: () => string
 }
 
-export interface SendEmailCodeCall {
-  /** Site-specific pre-validation; return true to proceed with the send. */
-  validate: () => boolean
-  /** Toggles the caller's loading flag around the request. */
-  setLoading: (loading: boolean) => void
-  /** Extra work after a successful send (e.g. advance to the next step). */
-  onSuccess?: () => void
-  /** Extra error handling (e.g. console logging) before the failure toast. */
-  onError?: (error: any) => void
-}
-
-/**
- * Shared "send email verification code" flow:
- * exhausted-check → caller pre-validation → sendEmailCode → success toast +
- * countdown start → failure toast. Each call site keeps its own session key,
- * purpose, messages and pre-validation.
- */
-export function useSendEmailCode({ sessionKey, purpose, successMessage }: UseSendEmailCodeOptions) {
+/** 发送邮箱验证码：发送状态、重发倒计时和每个会话的次数上限 */
+export function useSendEmailCode({ sessionKey, purpose, successMessage }: SendEmailCodeOptions) {
   const { showToast } = useToast()
-  const { count, isActive, isExhausted, start } = useCountdown(
-    getConfig().verification.countdownSeconds,
-    sessionKey,
-    getConfig().verification.maxAttempts,
-  )
+  const { countdownSeconds, maxAttempts } = getConfig().verification
+  const sending = ref(false)
+  const { remaining: secondsLeft, isActive: isCounting, start } = useCountdown(countdownSeconds)
+  const attempts = useSessionStorage(sessionKey, 0)
+  const isExhausted = computed(() => attempts.value >= maxAttempts)
 
-  const sendCode = async (
-    email: string,
-    { validate, setLoading, onSuccess, onError }: SendEmailCodeCall,
-  ): Promise<void> => {
+  /** 返回是否发送成功，失败原因已经提示过 */
+  async function send(email: string): Promise<boolean> {
     if (isExhausted.value) {
       showToast(t('auth.code.exhausted'), 'error')
-      return
+      return false
     }
-
-    if (!validate()) return
-
-    setLoading(true)
+    sending.value = true
     try {
       await sendEmailCode(email, purpose)
-      showToast(typeof successMessage === 'function' ? successMessage() : successMessage, 'success')
+      attempts.value++
       start()
-      onSuccess?.()
-    } catch (error: any) {
-      onError?.(error)
-      showToast(error?.message || t('auth.code.failed'), 'error')
+      showToast(successMessage(), 'success')
+      return true
+    } catch (error) {
+      console.error('Send code error:', errorText(error))
+      showToast(errorText(error) || t('auth.code.failed'), 'error')
+      return false
     } finally {
-      setLoading(false)
+      sending.value = false
     }
   }
 
-  return { count, isActive, isExhausted, sendCode }
+  return reactive({ sending, secondsLeft, isCounting, isExhausted, send })
 }
+
+export type EmailCodeSender = ReturnType<typeof useSendEmailCode>

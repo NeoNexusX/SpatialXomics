@@ -8,11 +8,11 @@
         <button
           class="join-item btn hover:bg-secondary/80 bg-base-100 border-base-content/20 h-[2em] min-h-[2em] px-[1em] kawaru-text-100 text-base-content/70"
           :class="{ 'pointer-events-none opacity-50': currentPage === 1 }"
-          @click="$emit('prev-page')"
+          @click="$emit('go-to-page', currentPage - 1)"
         >
           {{ $t('common.action.prev') }}
         </button>
-        <template v-for="(p, idx) in pageRange" :key="`pg-${idx}`">
+        <template v-for="(p, idx) in pages" :key="`pg-${idx}`">
           <button
             v-if="p !== '...'"
             class="join-item btn h-[2em] min-h-[2em] font-medium kawaru-text-100 bg-base-100 tabular-nums border-base-content/20"
@@ -30,7 +30,7 @@
         <button
           class="join-item btn hover:bg-secondary/80 bg-base-100 border-base-content/20 text-base-content/70 h-[2em] min-h-[2em] px-[1em] kawaru-text-100"
           :class="{ 'pointer-events-none opacity-50': currentPage === totalPages }"
-          @click="$emit('next-page')"
+          @click="$emit('go-to-page', currentPage + 1)"
         >
           {{ $t('common.action.next') }}
         </button>
@@ -59,19 +59,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { buildPageList } from '@/shared/utils/pagination'
 
-const props = defineProps<{
-  currentPage: number
-  totalPages: number
-  pageRange: (number | string)[]
-}>()
+const props = defineProps<{ currentPage: number; totalPages: number }>()
+const emit = defineEmits<{ (e: 'go-to-page', page: number): void }>()
 
-const emit = defineEmits<{
-  (e: 'prev-page'): void
-  (e: 'next-page'): void
-  (e: 'go-to-page', page: number): void
-}>()
+const pages = computed(() => buildPageList(props.currentPage, props.totalPages))
 
 const jumpInput = ref('')
 

@@ -8,6 +8,7 @@ vi.mock('../../api/collectionApi', () => ({ getPublicCollection: getPublicCollec
 
 import { useCollectionCovers } from '../useCollectionCovers'
 import type { CollectionSummary } from '../../types/collection'
+import { mapItemToDataset } from '@/features/datasets/mappers/datasetMapper'
 
 /** 造 16 位 public_id：pid + 13 位数字补齐，每个 n 对应唯一集合 */
 const PID = (n: number) => `pid${String(n).padStart(13, '0')}`
@@ -33,24 +34,9 @@ const summary = (over: Partial<CollectionSummary>): CollectionSummary =>
   }) as CollectionSummary
 
 const detailWith = (imagePaths: (string | null)[]) => ({
-  members: imagePaths.map((imagePath, i) => ({
-    publicId: `pub${i}abcdefghijk`,
-    imagePath,
-    filename: `f${i}.imzML`,
-    size: 0,
-    status: 'completed',
-    isPublic: true,
-    experimentType: 'imzML',
-    // 成员行没带的样本 / 采集元数据（封面只用到 imagePath）
-    organism: null,
-    organismPart: null,
-    sampleStabilization: null,
-    sampleGrowthConditions: null,
-    tissueModification: null,
-    polarity: null,
-    ionSource: null,
-    analyzer: null,
-  })),
+  members: imagePaths.map((image_path, i) =>
+    mapItemToDataset({ public_id: PID(100 + i), image_path }),
+  ),
 })
 
 function setup(initial: CollectionSummary[]) {

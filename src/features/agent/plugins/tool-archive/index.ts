@@ -4,7 +4,6 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { readBlobText } from '../attachments'
 import type { Session } from '../session'
 import { defineTool, TOOL_RESULT_CHARS_DEFAULT, TOOL_RESULT_CHARS_EVIDENCE } from '../tools'
 
@@ -17,7 +16,7 @@ export const inject = ['tools']
 async function readArchive(session: Session | undefined, id: string): Promise<string | null> {
   if (!session) return null
   try {
-    return await readBlobText(await session.storage.getArtifact(id))
+    return await (await session.storage.getArtifact(id)).text()
   } catch {
     return null
   }
@@ -72,7 +71,7 @@ export function apply(ctx: Context) {
       },
       async execute(args, exec) {
         const offset = Math.max(0, args.offset ?? 0)
-        const text = await readArchive(exec.session, args.archiveId!)
+        const text = await readArchive(exec.session, args.archiveId)
         if (text == null) {
           return `No archived result for id "${args.archiveId}" (archive expired, OPFS unavailable, or the id is wrong).`
         }

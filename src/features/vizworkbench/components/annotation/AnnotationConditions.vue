@@ -12,8 +12,9 @@ import {
   DropdownMenuRoot,
   DropdownMenuTrigger,
 } from 'reka-ui'
-import SvgIcon from '@/shared/components/SvgIcon.vue'
 import AdductMultiSelect, { type AdductOption } from './AdductMultiSelect.vue'
+import ConditionRow from './ConditionRow.vue'
+import IconButton from './IconButton.vue'
 import SectionHelp from '@/features/vizworkbench/components/SectionHelp.vue'
 import { ANNOTATION_KEY } from '@/features/vizworkbench/composables/useAnnotation'
 import { DATABASE_SOURCES } from '@/features/databases/sources'
@@ -29,11 +30,7 @@ import {
   adductReasonText,
   adductRequirementText,
 } from '@/features/vizworkbench/utils/annotation/adductRuleText'
-import type {
-  AdductId,
-  ResolvedAdduct,
-  ScoreWeights,
-} from '@/features/vizworkbench/types/annotation'
+import type { AdductId, ResolvedAdduct } from '@/features/vizworkbench/types/annotation'
 import { t } from '@/i18n'
 
 const emit = defineEmits<{ (e: 'import'): void }>()
@@ -104,16 +101,13 @@ const datasetParts = computed(() =>
   ].filter(Boolean),
 )
 
-const datasetLine = computed(() =>
-  [
-    ...datasetParts.value,
-    acquisition.value.solvent
-      ? `${t('vizworkbench.annotation.solvent')} ${acquisition.value.solvent}`
-      : '',
-  ]
-    .filter(Boolean)
-    .join(' · '),
-)
+const datasetLine = computed(() => {
+  const { solvent } = acquisition.value
+  const parts = solvent
+    ? [...datasetParts.value, `${t('vizworkbench.annotation.solvent')} ${solvent}`]
+    : datasetParts.value
+  return parts.join(' · ')
+})
 
 const dbLabel = computed(() => db.value?.label ?? '')
 
@@ -160,11 +154,7 @@ const adductOptions = computed<AdductOption[]>(() =>
     id: a.def.id,
     tone: a.enabled ? (a.origin === 'user' ? 'secondary' : 'primary') : 'muted',
     fit: a.fit,
-    title: a.enabled
-      ? reasonText(a)
-      : a.fit > 0
-        ? `${shiftText(a)}\n${t('vizworkbench.annotation.adductTurnedOff')}`
-        : requiresText(a),
+    title: adductTitle(a),
   })),
 )
 
@@ -199,18 +189,17 @@ const summaryLine = computed(() =>
     .join(' · '),
 )
 
-function reasonText(a: ResolvedAdduct): string {
-  return `${shiftText(a)}\n${adductReasonText(a)}`
-}
-
-function shiftText(a: ResolvedAdduct): string {
-  return t('vizworkbench.annotation.adductShift', {
+/** 质量位移，以及它启用或没启用的原因 */
+function adductTitle(a: ResolvedAdduct): string {
+  const shift = t('vizworkbench.annotation.adductShift', {
     shift: `${a.def.shift >= 0 ? '+' : ''}${a.def.shift.toFixed(6)}`,
   })
-}
-
-function requiresText(a: ResolvedAdduct): string {
-  return `${shiftText(a)}\n${adductRequirementText(a)}`
+  const reason = a.enabled
+    ? adductReasonText(a)
+    : a.fit > 0
+      ? t('vizworkbench.annotation.adductTurnedOff')
+      : adductRequirementText(a)
+  return `${shift}\n${reason}`
 }
 
 function onTolInput(e: Event) {
@@ -218,11 +207,12 @@ function onTolInput(e: Event) {
   tolValue.value = Number.isFinite(v) && v > 0 ? v : null
 }
 
-function onSpatialPctInput(e: Event): void {
+/** 数字框提交：清空 = 恢复默认，越界时不改；最后写回实际生效的值 */
+function commitNumber(e: Event, set: (value: number | null) => void, current: () => number): void {
   const input = e.target as HTMLInputElement
-  if (input.value === '') setSpatialPct(null)
-  else if (input.validity.valid) setSpatialPct(input.valueAsNumber)
-  input.value = String(spatialPct.value)
+  if (input.value === '') set(null)
+  else if (input.validity.valid) set(input.valueAsNumber)
+  input.value = String(current())
 }
 
 /** 评分权重的三个输入框，顺序即比例顺序；名称只放在悬停提示和无障碍标签里 */
@@ -238,14 +228,6 @@ const weightParts = computed(() =>
     inputLabel: t('vizworkbench.annotation.scoreWeightInput', { part }),
   })),
 )
-
-/** 清空 = 这一项恢复默认；超出 0.1–9.8 时保持原值。三项之和不为 10 时由 blockedReason 拦住开始 */
-function onScoreRatioInput(key: keyof ScoreWeights, e: Event): void {
-  const input = e.target as HTMLInputElement
-  if (input.value === '') setScoreRatio(key, null)
-  else if (input.validity.valid) setScoreRatio(key, input.valueAsNumber)
-  input.value = String(scoreRatio.value[key])
-}
 </script>
 
 <template>
@@ -275,298 +257,288 @@ function onScoreRatioInput(key: keyof ScoreWeights, e: Event): void {
 
     <div v-show="open" class="flex min-w-0 flex-col gap-3 border-t border-base-content/20 p-3">
       <!-- 数据集采集条件 -->
-      <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-2">
-        <span class="min-w-24 w-[28%] shrink-0 whitespace-nowrap text-base-content/50">{{
-          $t('vizworkbench.annotation.dataset')
-        }}</span>
-        <div class="flex min-w-0 flex-1 basis-40 flex-col gap-2">
-          <div v-if="datasetLine" class="min-w-0 truncate" :title="datasetLine">
-            {{ datasetLine }}
-          </div>
-          <!-- 元数据没有极性时让用户选 -->
-          <div v-if="metadataPolarityMissing" class="flex flex-wrap items-baseline gap-1.5">
-            <span class="text-warning">{{ $t('vizworkbench.annotation.polarityMissing') }}</span>
-            <select
-              v-model="polarityOverride"
-              class="select select-bordered select-sm max-w-full kawaru-text-62"
-            >
-              <option :value="null" disabled>{{ $t('vizworkbench.annotation.choose') }}</option>
-              <option value="positive">{{ $t('vizworkbench.annotation.positive') }}</option>
-              <option value="negative">{{ $t('vizworkbench.annotation.negative') }}</option>
-            </select>
-          </div>
+      <ConditionRow
+        :label="$t('vizworkbench.annotation.dataset')"
+        content-class="basis-40 flex-col"
+      >
+        <div v-if="datasetLine" class="min-w-0 truncate" :title="datasetLine">
+          {{ datasetLine }}
         </div>
-      </div>
+        <!-- 元数据没有极性时让用户选 -->
+        <div v-if="metadataPolarityMissing" class="flex flex-wrap items-baseline gap-1.5">
+          <span class="text-warning">{{ $t('vizworkbench.annotation.polarityMissing') }}</span>
+          <select
+            v-model="polarityOverride"
+            class="select select-bordered select-sm max-w-full kawaru-text-62"
+          >
+            <option :value="null" disabled>{{ $t('vizworkbench.annotation.choose') }}</option>
+            <option value="positive">{{ $t('vizworkbench.annotation.positive') }}</option>
+            <option value="negative">{{ $t('vizworkbench.annotation.negative') }}</option>
+          </select>
+        </div>
+      </ConditionRow>
 
       <!-- 注释库：被匹配的对象 -->
-      <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-2">
-        <span class="min-w-24 w-[28%] shrink-0 whitespace-nowrap text-base-content/50">{{
-          $t('vizworkbench.annotation.database')
-        }}</span>
-        <div class="flex min-w-0 flex-1 basis-40 flex-col gap-2">
-          <div class="flex min-w-0 items-center gap-2">
-            <span
-              class="min-w-0 flex-1 basis-16 truncate"
-              :title="dbState === 'ready' ? dbLabel : ''"
-            >
-              <template v-if="dbState === 'ready' && db">
-                {{ $t('vizworkbench.annotation.dbInfo', { label: dbLabel, count: db.count }) }}
-              </template>
-              <span v-else-if="dbState === 'loading'" class="kawaru-text-62 text-base-content/50">
-                {{ $t('vizworkbench.annotation.dbLoading') }}
-              </span>
-              <span v-else-if="dbState === 'idle'" class="kawaru-text-62 text-base-content/50">
-                {{ $t('vizworkbench.annotation.dbIdle') }}
-              </span>
-              <span v-else class="text-warning">{{ $t('vizworkbench.annotation.dbError') }}</span>
+      <ConditionRow
+        :label="$t('vizworkbench.annotation.database')"
+        content-class="basis-40 flex-col"
+      >
+        <div class="flex min-w-0 items-center gap-2">
+          <span
+            class="min-w-0 flex-1 basis-16 truncate"
+            :title="dbState === 'ready' ? dbLabel : ''"
+          >
+            <template v-if="dbState === 'ready' && db">
+              {{ $t('vizworkbench.annotation.dbInfo', { label: dbLabel, count: db.count }) }}
+            </template>
+            <span v-else-if="dbState === 'loading'" class="kawaru-text-62 text-base-content/50">
+              {{ $t('vizworkbench.annotation.dbLoading') }}
             </span>
-            <button
-              v-if="dbState === 'ready'"
-              class="btn btn-ghost btn-sm btn-square shrink-0 self-center"
-              :title="$t('vizworkbench.annotation.dbClear')"
-              @click="clearDb"
-            >
-              <SvgIcon type="close" class="h-4 w-4" />
-            </button>
-          </div>
-          <div class="flex min-w-0 flex-wrap items-center gap-2 self-start">
-            <button
-              class="btn btn-outline btn-sm min-w-0 max-w-full shrink-0 gap-1 px-2 kawaru-text-62"
-              :disabled="importingDb"
-              :title="`${$t('vizworkbench.annotation.importDb')}\n${$t('vizworkbench.annotation.dbFormat')}`"
-              @click="emit('import')"
-            >
-              <span
-                v-if="importingKind === 'file'"
-                class="loading loading-spinner loading-xs"
-                aria-hidden="true"
-              ></span>
-              <SvgIcon v-else type="upload" class="shrink-0" />
-              <span class="min-w-0 truncate">{{ $t('vizworkbench.annotation.importDb') }}</span>
-            </button>
-            <!-- 菜单挂到 body，避免侧栏 overflow-hidden 和滚动容器裁剪。 -->
-            <DropdownMenuRoot v-if="platformDbs.length" :modal="false">
-              <DropdownMenuTrigger
-                as="button"
-                class="btn btn-outline btn-sm min-w-0 shrink-0 gap-1 px-2 kawaru-text-62"
-                :disabled="importingDb"
-                :title="$t('vizworkbench.annotation.importFromPlatform')"
-                :aria-label="$t('vizworkbench.annotation.importFromPlatform')"
-              >
-                <span
-                  v-if="importingKind === 'platform'"
-                  class="loading loading-spinner loading-xs"
-                  aria-hidden="true"
-                ></span>
-                <SvgIcon v-else type="circle_stack" class="shrink-0" />
-                <span class="min-w-0 truncate">{{
-                  platformPct != null
-                    ? $t('vizworkbench.annotation.platformFetching', { pct: platformPct })
-                    : $t('vizworkbench.annotation.importFromPlatform')
-                }}</span>
-              </DropdownMenuTrigger>
-              <DropdownMenuPortal>
-                <DropdownMenuContent
-                  align="end"
-                  :side-offset="4"
-                  :collision-padding="8"
-                  hide-when-detached
-                  class="z-[1000] max-h-(--reka-dropdown-menu-content-available-height) w-60 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-box border border-base-content/20 bg-base-100 p-1 text-base-content shadow-lg outline-none kawaru-text-62"
-                >
-                  <DropdownMenuItem
-                    v-for="s in platformDbs"
-                    :key="s.id"
-                    as="button"
-                    type="button"
-                    class="flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left outline-none data-[highlighted]:bg-base-200"
-                    @select="pickPlatformDb(s.id)"
-                  >
-                    <SvgIcon type="circle_stack" class="h-4 w-4 shrink-0" />
-                    <span class="min-w-0 whitespace-normal break-words">{{ s.label() }}</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenuPortal>
-            </DropdownMenuRoot>
-          </div>
-        </div>
-      </div>
-
-      <!-- 峰：平均轴上参与匹配的点 -->
-      <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-2">
-        <span class="min-w-24 w-[28%] shrink-0 whitespace-nowrap text-base-content/50">{{
-          $t('vizworkbench.annotation.peaks')
-        }}</span>
-        <div class="flex min-w-0 flex-1 basis-40 flex-col gap-2">
-          <template v-if="meanState === 'ready'">
-            <div class="flex items-center gap-1">
-              {{
-                $t('vizworkbench.annotation.peaksKept', {
-                  kept: keptDraft,
-                  total: peakStats.nonZero,
-                })
-              }}
-              <SectionHelp :label="$t('vizworkbench.annotation.peaks')">
-                {{
-                  $t('vizworkbench.annotation.peaksHint', {
-                    axis: peakStats.axis,
-                    zero: peakStats.axis - peakStats.nonZero,
-                  })
-                }}
-              </SectionHelp>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <input
-                type="range"
-                min="0"
-                :max="MAX_CUT_PCT"
-                step="1"
-                :value="cutDraft"
-                class="range range-primary range-xs min-w-16 flex-1"
-                :aria-label="$t('vizworkbench.annotation.intensityCutLabel')"
-                :title="$t('vizworkbench.annotation.intensityCutLabel')"
-                @input="cutDraft = Number(($event.target as HTMLInputElement).value)"
-                @change="cutPct = cutDraft"
-              />
-              <span class="max-w-full break-words kawaru-text-62 text-base-content/60">{{
-                cutLabel
-              }}</span>
-            </div>
-          </template>
-          <span v-else-if="meanState === 'loading'" class="kawaru-text-62 text-base-content/50">
-            {{ $t('vizworkbench.annotation.meanLoading') }}
+            <span v-else-if="dbState === 'idle'" class="kawaru-text-62 text-base-content/50">
+              {{ $t('vizworkbench.annotation.dbIdle') }}
+            </span>
+            <span v-else class="text-warning">{{ $t('vizworkbench.annotation.dbError') }}</span>
           </span>
-          <span v-else class="text-warning">{{ $t('vizworkbench.annotation.meanMissing') }}</span>
-        </div>
-      </div>
-
-      <!-- 容差 -->
-      <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-2">
-        <span class="min-w-24 w-[28%] shrink-0 whitespace-nowrap text-base-content/50">{{
-          $t('vizworkbench.annotation.tolerance')
-        }}</span>
-        <div class="flex min-w-0 flex-1 basis-44 flex-col gap-2">
-          <div class="flex min-w-0 items-baseline gap-2">
-            <input
-              :value="tolValue ?? ''"
-              type="number"
-              min="0"
-              :step="tolUnit === 'ppm' ? 0.1 : 0.0001"
-              :placeholder="String(tolerance.value)"
-              class="input input-bordered input-sm min-w-12 w-0 flex-1 kawaru-text-62"
-              @change="onTolInput"
-            />
-            <select
-              v-model="tolUnit"
-              class="select select-bordered select-sm w-20 shrink-0 pr-8 kawaru-text-62"
-            >
-              <option value="ppm">ppm</option>
-              <option value="Da">Da</option>
-            </select>
-            <button
-              v-if="tolValue != null"
-              class="btn btn-ghost btn-sm btn-square shrink-0 self-center"
-              :title="$t('vizworkbench.annotation.toleranceReset')"
-              @click="tolValue = null"
-            >
-              <SvgIcon type="refresh" class="h-4 w-4" />
-            </button>
-          </div>
-          <div v-if="toleranceHint" class="w-full break-words kawaru-text-62 text-base-content/50">
-            {{ toleranceHint }}
-          </div>
-        </div>
-      </div>
-
-      <!-- 空间计算：100% 覆盖全部匹配项。说明按钮放在控件区开头而不是标签列里：
-           英文标签（Spatial scoring / Score weights）已占满 6rem 的标签列，再加图标会压到输入框 -->
-      <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-2">
-        <span class="min-w-24 w-[28%] shrink-0 whitespace-nowrap text-base-content/50">{{
-          $t('vizworkbench.annotation.spatialCalculation')
-        }}</span>
-        <div class="flex min-w-0 flex-1 basis-44 items-baseline gap-2">
-          <SectionHelp :label="$t('vizworkbench.annotation.spatialCalculation')">
-            <p>{{ $t('vizworkbench.annotation.spatialCalculationHelp') }}</p>
-          </SectionHelp>
-          <input
-            :value="spatialPct"
-            type="number"
-            min="0"
-            max="100"
-            step="0.1"
-            :aria-label="$t('vizworkbench.annotation.spatialCalculation')"
-            class="input input-bordered input-sm min-w-12 w-0 flex-1 kawaru-text-62"
-            @change="onSpatialPctInput"
+          <IconButton
+            v-if="dbState === 'ready'"
+            small
+            icon="close"
+            :title="$t('vizworkbench.annotation.dbClear')"
+            @click="clearDb"
           />
-          <span class="shrink-0 kawaru-text-62 text-base-content/60">%</span>
+        </div>
+        <div class="flex min-w-0 flex-wrap items-center gap-2 self-start">
           <button
-            v-if="spatialPct !== 100"
-            class="btn btn-ghost btn-sm btn-square shrink-0 self-center"
-            :title="$t('vizworkbench.annotation.spatialReset')"
-            @click="setSpatialPct(null)"
-          >
-            <SvgIcon type="refresh" class="h-4 w-4" />
-          </button>
-          <button
-            class="btn btn-primary btn-sm ml-auto shrink-0 self-center gap-1 px-2 kawaru-text-62"
-            :disabled="!canStart"
-            :title="$t('vizworkbench.annotation.start')"
-            :aria-label="$t('vizworkbench.annotation.start')"
-            @click="start"
+            class="btn btn-outline btn-sm min-w-0 max-w-full shrink-0 gap-1 px-2 kawaru-text-62"
+            :disabled="importingDb"
+            :title="`${$t('vizworkbench.annotation.importDb')}\n${$t('vizworkbench.annotation.dbFormat')}`"
+            @click="emit('import')"
           >
             <span
-              v-if="runState === 'running'"
+              v-if="importingKind === 'file'"
               class="loading loading-spinner loading-xs"
               aria-hidden="true"
             ></span>
-            {{ $t('vizworkbench.annotation.startShort') }}
+            <SvgIcon v-else type="upload" class="shrink-0" />
+            <span class="min-w-0 truncate">{{ $t('vizworkbench.annotation.importDb') }}</span>
           </button>
+          <!-- 菜单挂到 body，避免侧栏 overflow-hidden 和滚动容器裁剪。 -->
+          <DropdownMenuRoot v-if="platformDbs.length" :modal="false">
+            <DropdownMenuTrigger
+              as="button"
+              class="btn btn-outline btn-sm min-w-0 shrink-0 gap-1 px-2 kawaru-text-62"
+              :disabled="importingDb"
+              :title="$t('vizworkbench.annotation.importFromPlatform')"
+              :aria-label="$t('vizworkbench.annotation.importFromPlatform')"
+            >
+              <span
+                v-if="importingKind === 'platform'"
+                class="loading loading-spinner loading-xs"
+                aria-hidden="true"
+              ></span>
+              <SvgIcon v-else type="circle_stack" class="shrink-0" />
+              <span class="min-w-0 truncate">{{
+                platformPct != null
+                  ? $t('vizworkbench.annotation.platformFetching', { pct: platformPct })
+                  : $t('vizworkbench.annotation.importFromPlatform')
+              }}</span>
+            </DropdownMenuTrigger>
+            <DropdownMenuPortal>
+              <DropdownMenuContent
+                align="end"
+                :side-offset="4"
+                :collision-padding="8"
+                hide-when-detached
+                class="z-[1000] max-h-(--reka-dropdown-menu-content-available-height) w-60 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-box border border-base-content/20 bg-base-100 p-1 text-base-content shadow-lg outline-none kawaru-text-62"
+              >
+                <DropdownMenuItem
+                  v-for="s in platformDbs"
+                  :key="s.id"
+                  as="button"
+                  type="button"
+                  class="flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left outline-none data-[highlighted]:bg-base-200"
+                  @select="pickPlatformDb(s.id)"
+                >
+                  <SvgIcon type="circle_stack" class="h-4 w-4 shrink-0" />
+                  <span class="min-w-0 whitespace-normal break-words">{{ s.label() }}</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenuPortal>
+          </DropdownMenuRoot>
         </div>
-      </div>
+      </ConditionRow>
+
+      <!-- 峰：平均轴上参与匹配的点 -->
+      <ConditionRow :label="$t('vizworkbench.annotation.peaks')" content-class="basis-40 flex-col">
+        <template v-if="meanState === 'ready'">
+          <div class="flex items-center gap-1">
+            {{
+              $t('vizworkbench.annotation.peaksKept', {
+                kept: keptDraft,
+                total: peakStats.nonZero,
+              })
+            }}
+            <SectionHelp :label="$t('vizworkbench.annotation.peaks')">
+              {{
+                $t('vizworkbench.annotation.peaksHint', {
+                  axis: peakStats.axis,
+                  zero: peakStats.axis - peakStats.nonZero,
+                })
+              }}
+            </SectionHelp>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input
+              type="range"
+              min="0"
+              :max="MAX_CUT_PCT"
+              step="1"
+              :value="cutDraft"
+              class="range range-primary range-xs min-w-16 flex-1"
+              :aria-label="$t('vizworkbench.annotation.intensityCutLabel')"
+              :title="$t('vizworkbench.annotation.intensityCutLabel')"
+              @input="cutDraft = Number(($event.target as HTMLInputElement).value)"
+              @change="cutPct = cutDraft"
+            />
+            <span class="max-w-full break-words kawaru-text-62 text-base-content/60">{{
+              cutLabel
+            }}</span>
+          </div>
+        </template>
+        <span v-else-if="meanState === 'loading'" class="kawaru-text-62 text-base-content/50">
+          {{ $t('vizworkbench.annotation.meanLoading') }}
+        </span>
+        <span v-else class="text-warning">{{ $t('vizworkbench.annotation.meanMissing') }}</span>
+      </ConditionRow>
+
+      <!-- 容差 -->
+      <ConditionRow
+        :label="$t('vizworkbench.annotation.tolerance')"
+        content-class="basis-44 flex-col"
+      >
+        <div class="flex min-w-0 items-baseline gap-2">
+          <input
+            :value="tolValue ?? ''"
+            type="number"
+            min="0"
+            :step="tolUnit === 'ppm' ? 0.1 : 0.0001"
+            :placeholder="String(tolerance.value)"
+            class="input input-bordered input-sm min-w-12 w-0 flex-1 kawaru-text-62"
+            @change="onTolInput"
+          />
+          <select
+            v-model="tolUnit"
+            class="select select-bordered select-sm w-20 shrink-0 pr-8 kawaru-text-62"
+          >
+            <option value="ppm">ppm</option>
+            <option value="Da">Da</option>
+          </select>
+          <IconButton
+            v-if="tolValue != null"
+            small
+            icon="refresh"
+            class="self-center"
+            :title="$t('vizworkbench.annotation.toleranceReset')"
+            @click="tolValue = null"
+          />
+        </div>
+        <div v-if="toleranceHint" class="w-full break-words kawaru-text-62 text-base-content/50">
+          {{ toleranceHint }}
+        </div>
+      </ConditionRow>
+
+      <!-- 空间计算：100% 覆盖全部匹配项。说明按钮放在控件区开头而不是标签列里：
+           英文标签（Spatial scoring / Score weights）已占满 6rem 的标签列，再加图标会压到输入框 -->
+      <ConditionRow
+        :label="$t('vizworkbench.annotation.spatialCalculation')"
+        content-class="basis-44 items-baseline"
+      >
+        <SectionHelp :label="$t('vizworkbench.annotation.spatialCalculation')">
+          <p>{{ $t('vizworkbench.annotation.spatialCalculationHelp') }}</p>
+        </SectionHelp>
+        <input
+          :value="spatialPct"
+          type="number"
+          min="0"
+          max="100"
+          step="0.1"
+          :aria-label="$t('vizworkbench.annotation.spatialCalculation')"
+          class="input input-bordered input-sm min-w-12 w-0 flex-1 kawaru-text-62"
+          @change="commitNumber($event, setSpatialPct, () => spatialPct)"
+        />
+        <span class="shrink-0 kawaru-text-62 text-base-content/60">%</span>
+        <IconButton
+          v-if="spatialPct !== 100"
+          small
+          icon="refresh"
+          class="self-center"
+          :title="$t('vizworkbench.annotation.spatialReset')"
+          @click="setSpatialPct(null)"
+        />
+        <button
+          class="btn btn-primary btn-sm ml-auto shrink-0 self-center gap-1 px-2 kawaru-text-62"
+          :disabled="!canStart"
+          :title="$t('vizworkbench.annotation.start')"
+          :aria-label="$t('vizworkbench.annotation.start')"
+          @click="start"
+        >
+          <span
+            v-if="runState === 'running'"
+            class="loading loading-spinner loading-xs"
+            aria-hidden="true"
+          ></span>
+          {{ $t('vizworkbench.annotation.startShort') }}
+        </button>
+      </ConditionRow>
 
       <!-- 评分权重：质量 : 加合适配度 : 空间三个比例数（各不小于 0.1，和为 10），除以 10 即总分权重 -->
-      <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-2">
-        <span class="min-w-24 w-[28%] shrink-0 whitespace-nowrap text-base-content/50">{{
-          $t('vizworkbench.annotation.scoreWeights')
-        }}</span>
-        <div class="flex min-w-0 flex-1 basis-44 flex-col gap-2">
-          <div class="flex min-w-0 items-baseline gap-1">
-            <!-- mr-1 补足到与空间计算行相同的 0.5rem 间距，两行输入框左缘对齐 -->
-            <SectionHelp class="mr-1" :label="$t('vizworkbench.annotation.scoreWeights')">
-              <p>
-                {{ $t('vizworkbench.annotation.scoreWeightsHelp', { total: SCORE_RATIO_TOTAL }) }}
-              </p>
-            </SectionHelp>
-            <template v-for="(part, i) in weightParts" :key="part.key">
-              <span v-if="i > 0" class="shrink-0 text-base-content/40" aria-hidden="true">:</span>
-              <input
-                :value="scoreRatio[part.key]"
-                type="number"
-                :min="MIN_SCORE_RATIO"
-                :max="MAX_SCORE_RATIO"
-                step="any"
-                :aria-label="part.inputLabel"
-                :aria-invalid="!scoreRatioValid"
-                :title="part.inputLabel"
-                class="input input-bordered input-sm min-w-10 w-0 flex-1 kawaru-text-62"
-                :class="{ 'input-error': !scoreRatioValid }"
-                @change="onScoreRatioInput(part.key, $event)"
-              />
-            </template>
-            <button
-              v-if="hasCustomScoreRatio"
-              class="btn btn-ghost btn-sm btn-square shrink-0 self-center"
-              :title="
-                $t('vizworkbench.annotation.scoreWeightsReset', {
-                  ratio: fmtScoreRatio(DEFAULT_SCORE_RATIO),
-                })
+      <ConditionRow
+        :label="$t('vizworkbench.annotation.scoreWeights')"
+        content-class="basis-44 flex-col"
+      >
+        <div class="flex min-w-0 items-baseline gap-1">
+          <!-- mr-1 补足到与空间计算行相同的 0.5rem 间距，两行输入框左缘对齐 -->
+          <SectionHelp class="mr-1" :label="$t('vizworkbench.annotation.scoreWeights')">
+            <p>
+              {{ $t('vizworkbench.annotation.scoreWeightsHelp', { total: SCORE_RATIO_TOTAL }) }}
+            </p>
+          </SectionHelp>
+          <template v-for="(part, i) in weightParts" :key="part.key">
+            <span v-if="i > 0" class="shrink-0 text-base-content/40" aria-hidden="true">:</span>
+            <input
+              :value="scoreRatio[part.key]"
+              type="number"
+              :min="MIN_SCORE_RATIO"
+              :max="MAX_SCORE_RATIO"
+              step="any"
+              :aria-label="part.inputLabel"
+              :aria-invalid="!scoreRatioValid"
+              :title="part.inputLabel"
+              class="input input-bordered input-sm min-w-10 w-0 flex-1 kawaru-text-62"
+              :class="{ 'input-error': !scoreRatioValid }"
+              @change="
+                commitNumber(
+                  $event,
+                  (value) => setScoreRatio(part.key, value),
+                  () => scoreRatio[part.key],
+                )
               "
-              @click="resetScoreRatio"
-            >
-              <SvgIcon type="refresh" class="h-4 w-4" />
-            </button>
-          </div>
+            />
+          </template>
+          <IconButton
+            v-if="hasCustomScoreRatio"
+            small
+            icon="refresh"
+            class="self-center"
+            :title="
+              $t('vizworkbench.annotation.scoreWeightsReset', {
+                ratio: fmtScoreRatio(DEFAULT_SCORE_RATIO),
+              })
+            "
+            @click="resetScoreRatio"
+          />
         </div>
-      </div>
+      </ConditionRow>
 
       <!-- 加合物：栏宽够（≥19rem，列表不换行）时三者同行；否则下拉框换到第二行占满宽度，
            重置留在标题行。重置常驻显示，勾选时不会突然出现、挤窄下拉框。 -->
@@ -586,7 +558,6 @@ function onScoreRatioInput(key: keyof ScoreWeights, e: Event): void {
               class="col-span-full row-2 min-w-0 @min-[19rem]:col-2 @min-[19rem]:row-1"
               v-model="selectedAdducts"
               :options="adductOptions"
-              :label="$t('vizworkbench.annotation.adducts')"
               :empty-label="$t('vizworkbench.annotation.noAdductsSelected')"
             />
             <button

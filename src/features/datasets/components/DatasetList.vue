@@ -2,6 +2,7 @@
 import { defineAsyncComponent, shallowRef } from 'vue'
 import type { PageMeta } from '@/shared/api/response'
 import DatasetCard from '@/features/datasets/components/DatasetCard.vue'
+import LoadErrorAlert from '@/shared/components/LoadErrorAlert.vue'
 import PaginationFooter from '@/shared/components/PaginationFooter.vue'
 import type { File } from '@/features/datasets/types/dataset'
 
@@ -13,19 +14,20 @@ defineProps<{
   error: string
   meta: PageMeta
   size: number
-  pagination: (number | string)[]
   isMyDataset: boolean
   canEdit: boolean
-  deletingId?: string | null
-  packingIds?: Set<string>
+  /** 正在删除的数据集，卡片变灰且不能点 */
+  deletingIds?: Set<string>
+  packingId?: string | null
 }>()
 
 defineEmits<{
   (e: 'view-overview', publicId: string): void
   (e: 'download', publicId: string): void
   (e: 'delete', publicId: string): void
-  (e: 'explore', publicId: string): void
+  (e: 'explore', dataset: File): void
   (e: 'metadata-saved', file: File): void
+  (e: 'retry'): void
   (e: 'change-size', size: number): void
   (e: 'go-to-page', page: number): void
 }>()
@@ -41,20 +43,18 @@ const editingDataset = shallowRef<File | null>(null)
       <div class="skeleton h-40 rounded-xl"></div>
     </div>
 
-    <!-- Error state -->
-    <div
+    <LoadErrorAlert
       v-else-if="error"
-      class="p-4 bg-error/10 rounded mb-4 border border-error/20 text-error kawaru-text-100"
-    >
-      {{ error }}
-    </div>
+      :target="$t('datasets.list.target')"
+      @retry="$emit('retry')"
+    />
 
     <!-- Empty state -->
     <div
       v-else-if="!datasets.length"
       class="p-6 bg-base-100 dark:bg-slate-800 rounded-xl text-base-content mb-4 kawaru-text-100"
     >
-      <slot name="empty">{{ $t('datasets.list.empty') }}</slot>
+      <slot name="empty" />
     </div>
 
     <!-- Data list -->
@@ -63,17 +63,17 @@ const editingDataset = shallowRef<File | null>(null)
         v-for="dataset in datasets"
         :key="dataset.publicId"
         class="w-full md:w-[calc(50%-12px)] flex-shrink-0"
-        :class="{ 'opacity-50 pointer-events-none': deletingId === dataset.publicId }"
+        :class="{ 'opacity-50 pointer-events-none': deletingIds?.has(dataset.publicId) }"
       >
         <DatasetCard
           :dataset="dataset"
           :is-my-dataset="isMyDataset"
           :can-edit="canEdit"
-          :packing="packingIds?.has(dataset.publicId)"
+          :packing="packingId === dataset.publicId"
           @view-overview="$emit('view-overview', $event)"
           @download="$emit('download', $event)"
           @delete="$emit('delete', $event)"
-          @explore="$emit('explore', $event)"
+          @explore="$emit('explore', dataset)"
           @edit="editingDataset = dataset"
         />
       </div>
@@ -91,11 +91,8 @@ const editingDataset = shallowRef<File | null>(null)
     <!-- Pagination -->
     <PaginationFooter
       v-if="datasets.length"
-      :current-page="meta.current_page"
-      :total-pages="meta.total_pages"
-      :total-items="meta.total_records"
+      :meta="meta"
       :size="size"
-      :page-range="pagination"
       @go-to-page="$emit('go-to-page', $event)"
       @change-size="$emit('change-size', $event)"
     />

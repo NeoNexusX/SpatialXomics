@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
+import { defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DatasetFilterBar from '@/features/datasets/components/DatasetFilterBar.vue'
 import DatasetList from '@/features/datasets/components/DatasetList.vue'
@@ -10,47 +10,34 @@ import {
 } from '@/features/datasets/composables/useDatasetListPage'
 import { useDownloadProgress } from '@/features/datasets/composables/useDownloadProgress'
 import { useExploreDataset } from '@/features/datasets/composables/useExploreDataset'
-import { t } from '@/i18n'
 import ConfirmDialog from '@/shared/components/ConfirmDialog.vue'
 import { useRequireAuth } from '@/shared/composables/useRequireAuth'
 
 const props = defineProps<{ source: DatasetSource }>()
 const route = useRoute()
 const router = useRouter()
-const { requireAuth } = useRequireAuth(() => route.path)
-const { handleDownloadRaw, packingIds } = useDownloadProgress()
-const { showExploreConfirm, isConverting, handleExplore, confirmExplore, cancelExplore } =
+const { requireAuth } = useRequireAuth()
+const { handleDownloadRaw, packingId } = useDownloadProgress()
+const { pendingDataset, isConverting, handleExplore, confirmExplore, cancelExplore } =
   useExploreDataset()
 const {
   isMine,
   canEdit,
-  quota,
+  quotaItems,
   deleteConfirm,
   datasets,
   loading,
   error,
   meta,
   size,
-  pagination,
-  handleSort,
-  handleSearch,
-  handleApplyFilters,
+  applyFilters,
+  applySort,
   goToPage,
   changeSize,
   refreshCurrentPage,
   handleMetadataSaved,
   viewOverview,
 } = useDatasetListPage(props.source)
-
-const quotaItems = computed(() => {
-  const q = quota.value
-  return [
-    { label: t('datasets.my.storage'), used: q.uploadUsed, limit: q.uploadMax },
-    { label: t('common.stat.files'), used: q.fileCount, limit: q.maxFiles },
-    { label: t('common.stat.processing'), used: q.procUsed, limit: q.procMax },
-    { label: t('common.stat.downloads'), used: q.downloadUsed, limit: q.downloadMax },
-  ]
-})
 
 // 首次打开才加载，关闭后保留上传组件的续传状态。
 const UploadModal = defineAsyncComponent(
@@ -101,16 +88,13 @@ onMounted(() => {
       </div>
 
       <DatasetFilterBar
-        show-add-filter
-        show-upload
-        show-collections-link
         :search-placeholder="
           isMine ? $t('datasets.my.searchPlaceholder') : $t('common.input.searchDatasets')
         "
         @upload="openUpload"
-        @search="handleSearch"
-        @apply-filters="handleApplyFilters"
-        @sort="handleSort"
+        @search="applyFilters({ filename: $event })"
+        @apply-filters="applyFilters"
+        @sort="applySort"
       />
 
       <DatasetList
@@ -119,16 +103,16 @@ onMounted(() => {
         :error="error"
         :meta="meta"
         :size="size"
-        :pagination="pagination"
         :is-my-dataset="isMine"
         :can-edit="canEdit"
-        :deleting-id="deleteConfirm?.deletingId"
-        :packing-ids="packingIds"
+        :deleting-ids="deleteConfirm?.deletingIds"
+        :packing-id="packingId"
         @view-overview="viewOverview"
         @download="requireAuth() && handleDownloadRaw($event)"
-        @explore="requireAuth() && handleExplore($event, datasets)"
+        @explore="requireAuth() && handleExplore($event)"
         @delete="deleteConfirm?.open($event)"
         @metadata-saved="handleMetadataSaved"
+        @retry="refreshCurrentPage"
         @change-size="changeSize"
         @go-to-page="goToPage"
       >
@@ -151,13 +135,12 @@ onMounted(() => {
         :message="$t('datasets.my.deleteMessage')"
         :confirm-label="$t('common.action.delete')"
         danger
-        :loading="deleteConfirm.deleting"
         @confirm="deleteConfirm.confirm"
         @cancel="deleteConfirm.cancel"
       />
 
       <ExploreConfirmDialog
-        :open="showExploreConfirm"
+        :open="!!pendingDataset"
         :loading="isConverting"
         @confirm="confirmExplore"
         @cancel="cancelExplore"

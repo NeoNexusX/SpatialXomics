@@ -44,7 +44,7 @@
              scrollIntoView，不用 <a href="#slideN"> 锚点：锚点会写进 history，还要求全页
              id 唯一。帧常驻 DOM，img 各自 lazy。 -->
         <div
-          v-else-if="slideCount"
+          v-else
           ref="carouselEl"
           class="carousel overscroll-x-contain w-full h-full"
           role="group"
@@ -55,31 +55,33 @@
             <DatasetThumb :image-path="imagePath" :alt="`${collection.name} preview`" />
           </div>
         </div>
-        <div
-          v-else
-          class="w-full h-full text-base-content"
-          aria-hidden="true"
-          v-html="placeholderSvg"
-        />
 
         <!-- 箭头 + 帧计数。箭头为半透明深色圆钮（黑底白箭头）：
            浅色 TIC / 深色 UMAP 封面上都稳定可见 -->
         <template v-if="slideCount > 1">
           <button
+            v-for="arrow in [
+              {
+                delta: -1,
+                icon: 'chevron_left',
+                side: 'left-1',
+                label: $t('collections.card.prev'),
+              },
+              {
+                delta: 1,
+                icon: 'chevron_right',
+                side: 'right-1',
+                label: $t('collections.card.next'),
+              },
+            ] as const"
+            :key="arrow.icon"
             type="button"
-            class="absolute left-1 top-1/2 -translate-y-1/2 btn btn-xs btn-circle bg-black/50 hover:bg-black/70 text-white border-none shadow-sm kawaru-text-68"
-            :aria-label="$t('collections.card.prev')"
-            @click.stop="goPrev"
+            class="absolute top-1/2 -translate-y-1/2 btn btn-xs btn-circle bg-black/50 hover:bg-black/70 text-white border-none shadow-sm kawaru-text-68"
+            :class="arrow.side"
+            :aria-label="arrow.label"
+            @click.stop="step(arrow.delta)"
           >
-            <SvgIcon type="chevron_left" class="w-[1em] h-[1em]" />
-          </button>
-          <button
-            type="button"
-            class="absolute right-1 top-1/2 -translate-y-1/2 btn btn-xs btn-circle bg-black/50 hover:bg-black/70 text-white border-none shadow-sm kawaru-text-68"
-            :aria-label="$t('collections.card.next')"
-            @click.stop="goNext"
-          >
-            <SvgIcon type="chevron_right" class="w-[1em] h-[1em]" />
+            <SvgIcon :type="arrow.icon" class="w-[1em] h-[1em]" />
           </button>
           <span
             class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded kawaru-text-68 font-medium bg-base-100/85 dark:bg-slate-800/85 text-base-content/70 border border-base-300"
@@ -156,14 +158,14 @@
                 v-if="field.values.length"
                 class="flex flex-nowrap items-center gap-1.5 mt-1 min-w-0"
               >
-                <span
+                <MetaChip
                   v-for="value in field.visibleValues"
                   :key="value"
-                  class="min-w-0 inline-flex items-center rounded-full px-2.5 py-0.5 kawaru-text-81 font-medium bg-base-200/80 text-base-content/70 border border-base-300 dark:bg-slate-700 dark:text-slate-300 dark:border-slate-600"
+                  class="min-w-0"
                   :title="vocabLabel(value)"
                 >
                   <span class="truncate">{{ vocabLabel(value) }}</span>
-                </span>
+                </MetaChip>
 
                 <!-- 行尾「…」：该字段还有未常显的值，点开下方悬浮窗查看。
                  shrink-0 让它在与截断 chip 挤一行时始终留在可视区末尾 -->
@@ -196,14 +198,14 @@
                     {{ field.label }}
                   </div>
                   <div class="flex flex-wrap gap-1.5 mt-1">
-                    <span
+                    <MetaChip
                       v-for="value in field.hiddenValues"
                       :key="value"
-                      class="max-w-full inline-flex items-center rounded-full px-2.5 py-0.5 kawaru-text-81 font-medium bg-base-200/80 text-base-content/70 border border-base-300 dark:bg-slate-700 dark:text-slate-300 dark:border-slate-600"
+                      class="max-w-full"
                       :title="vocabLabel(value)"
                     >
                       <span class="truncate">{{ vocabLabel(value) }}</span>
-                    </span>
+                    </MetaChip>
                   </div>
                 </div>
               </div>
@@ -214,101 +216,43 @@
           <!-- 中缝：<xl 横线、xl 竖线（通高）；留空不写字 -->
           <div class="divider xl:divider-horizontal my-2 xl:my-0 xl:mx-2"></div>
 
-          <!-- 右列（学术）：Title / DOI / Access / Journal / Published 标签左置行 -->
+          <!-- 右列（学术）：标签左置，没有值显示「—」 -->
           <div class="xl:flex-1 min-w-0 flex flex-col gap-3">
-            <div class="flex items-baseline gap-2 min-w-0">
+            <div
+              v-for="row in detailRows"
+              :key="row.label"
+              class="flex items-baseline gap-2 min-w-0"
+            >
               <span class="w-[5.5em] shrink-0 kawaru-text-81 font-medium text-base-content/45">{{
-                $t('collections.meta.title')
+                row.label
               }}</span>
-              <p
-                v-if="collection.title"
-                class="flex-1 min-w-0 truncate kawaru-text-81 text-base-content/80"
-                :title="collection.title"
-              >
-                {{ collection.title }}
-              </p>
-              <span v-else class="kawaru-text-81 text-base-content/40">—</span>
-            </div>
-
-            <div class="flex items-baseline gap-2 min-w-0">
-              <span class="w-[5.5em] shrink-0 kawaru-text-81 font-medium text-base-content/45">{{
-                $t('collections.meta.doi')
-              }}</span>
-              <div v-if="collection.doi.length" class="flex-1 min-w-0 flex flex-col gap-0.5">
+              <div v-if="row.links?.length" class="flex-1 min-w-0 flex flex-col gap-0.5">
                 <a
-                  v-for="doi in collection.doi"
-                  :key="doi"
-                  :href="doiHref(doi)"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="flex items-center gap-1.5 min-w-0 kawaru-text-81 text-primary hover:underline"
-                  :title="doi"
-                  @click.stop
-                >
-                  <SvgIcon type="link" class="w-[1em] h-[1em] shrink-0" />
-                  <span class="truncate">{{ doi }}</span>
-                </a>
-              </div>
-              <span v-else class="kawaru-text-81 text-base-content/40">—</span>
-            </div>
-
-            <!-- 后端 access 为 list[str]，逐项原样透传：每项可能是 URL 也可能是标签文本（与 DOI 行同构） -->
-            <div class="flex items-baseline gap-2 min-w-0">
-              <span class="w-[5.5em] shrink-0 kawaru-text-81 font-medium text-base-content/45">{{
-                $t('collections.meta.access')
-              }}</span>
-              <div v-if="collection.access.length" class="flex-1 min-w-0 flex flex-col gap-0.5">
-                <a
-                  v-for="entry in collection.access"
-                  :key="entry"
-                  :href="isUrl(entry) ? entry : undefined"
-                  :target="isUrl(entry) ? '_blank' : undefined"
-                  :rel="isUrl(entry) ? 'noopener noreferrer' : undefined"
+                  v-for="link in row.links"
+                  :key="link.text"
+                  :href="link.href"
+                  :target="link.href && '_blank'"
+                  :rel="link.href && 'noopener noreferrer'"
                   class="flex items-center gap-1.5 min-w-0 kawaru-text-81"
                   :class="
-                    isUrl(entry)
+                    link.href
                       ? 'text-primary hover:underline'
                       : 'cursor-default text-base-content/70'
                   "
-                  :title="entry"
+                  :title="link.text"
                   @click.stop
                 >
                   <SvgIcon type="link" class="w-[1em] h-[1em] shrink-0" />
-                  <span class="truncate">{{ entry }}</span>
+                  <span class="truncate">{{ link.text }}</span>
                 </a>
               </div>
-              <span v-else class="kawaru-text-81 text-base-content/40">—</span>
-            </div>
-
-            <div class="flex items-baseline gap-2 min-w-0">
-              <span class="w-[5.5em] shrink-0 kawaru-text-81 font-medium text-base-content/45">{{
-                $t('collections.meta.journal')
-              }}</span>
-              <!-- 期刊名斜体加粗：Poppins 只下载了 italic 400 字面（无 700 斜体），
-                 全局 font-synthesis:none 会吃掉合成粗体导致看不出加粗，
-                 这里单独放开 weight 合成（与 zh-CN 全局放开的做法一致） -->
               <p
-                v-if="collection.journalName"
-                class="flex-1 min-w-0 truncate kawaru-text-81 text-base-content/80 italic font-bold [font-synthesis:weight]"
-                :title="collection.journalName"
-              >
-                {{ collection.journalName }}
-              </p>
-              <span v-else class="kawaru-text-81 text-base-content/40">—</span>
-            </div>
-
-            <!-- 发表时间：跟在 Journal 行下，框多占一行，Creator 行与框之间的
-               弹性空隙（mt-auto）随之收窄；label 列宽与上面各行对齐 -->
-            <div class="flex items-baseline gap-2 min-w-0">
-              <span class="w-[5.5em] shrink-0 kawaru-text-81 font-medium text-base-content/45">{{
-                $t('collections.meta.publishTime')
-              }}</span>
-              <p
-                v-if="collection.publishTime"
+                v-else-if="row.text"
                 class="flex-1 min-w-0 truncate kawaru-text-81 text-base-content/80"
-                :title="formattedPublishTime"
+                :class="row.class"
+                :title="row.text"
               >
-                {{ formattedPublishTime }}
+                {{ row.text }}
               </p>
               <span v-else class="kawaru-text-81 text-base-content/40">—</span>
             </div>
@@ -333,7 +277,7 @@
         v-if="collection.publicId"
         class="btn btn-outline btn-secondary kawaru-text-81 h-[2.3em] min-h-[2.3em] flex-1 min-w-0 lg:flex-none lg:w-full"
         :title="$t('collections.card.copyShareLink')"
-        @click.stop="copyShareLink"
+        @click.stop="copyLink(collectionShareUrl(collection.publicId))"
       >
         <SvgIcon type="share" class="w-[1em] h-[1em] shrink-0" />
         <span class="truncate">{{ $t('common.action.share') }}</span>
@@ -380,12 +324,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { CollectionSummary } from '@/features/collections/types/collection'
-import DatasetThumb from '@/features/collections/components/DatasetThumb.vue'
-import { getDatasetPlaceholderSvg } from '@/features/datasets/utils/datasetPlaceholder'
+import DatasetThumb from '@/features/datasets/components/DatasetThumb.vue'
+import MetaChip from './MetaChip.vue'
 import { vocabLabel } from '@/features/datasets/constants/vocabLabels'
 import { formatDate } from '@/shared/utils/format'
-import { useToast } from '@/shared/composables/useToast'
 import { useCopyToClipboard } from '@/shared/composables/useCopyToClipboard'
+import { collectionShareUrl } from '../utils/shareUrl'
 import { t } from '@/i18n'
 
 const props = defineProps<{
@@ -405,41 +349,30 @@ defineEmits<{
   (e: 'delete', publicId: string): void
 }>()
 
-const { showToast } = useToast()
-const { copy } = useCopyToClipboard()
-
-// 占位图只生成一次（随机配色，与数据集页回退同策略）
-const placeholderSvg = getDatasetPlaceholderSvg()
+const { copyLink } = useCopyToClipboard()
 
 // ---- 封面轮播：一卡一帧，箭头切到下一个成员 ----
-// 只挂前 5 帧：列表页预览够用，同时封顶一次加载的图片请求数
+// 只挂前 5 帧：列表页预览够用，同时封顶一次加载的图片请求数。没有成员时放一帧占位图
 const MAX_FRAMES = 5
-const slides = computed(() => (props.imagePaths ?? []).slice(0, MAX_FRAMES))
+const slides = computed(() =>
+  props.imagePaths?.length ? props.imagePaths.slice(0, MAX_FRAMES) : [null],
+)
 const slideCount = computed(() => slides.value.length)
 
 // 帧常驻 DOM，游标由实际滚动位置驱动（手动滑动也同步）
 const carouselEl = ref<HTMLElement | null>(null)
 const scrollIndex = ref(0)
 
-function goPrev() {
-  step(-1)
-}
-function goNext() {
-  step(1)
-}
-function step(delta: number) {
-  if (slideCount.value < 2) return
-  scrollToSlide(scrollIndex.value + delta)
-}
-
-// 翻到目标帧（负数/越界自动回绕）。inline:'start' 与 carousel-item 的
-// snap-align:start 对齐；block:'nearest' 防止联动滚动整页（卡片已在视口内）
-function scrollToSlide(target: number) {
-  const el = carouselEl.value
-  if (!el) return
-  const i = ((target % slideCount.value) + slideCount.value) % slideCount.value
+// 前后翻一帧，首尾回绕。inline:'start' 与 carousel-item 的 snap-align:start 对齐；
+// block:'nearest' 防止联动滚动整页（卡片已在视口内）
+function step(delta: 1 | -1) {
+  const i = (scrollIndex.value + delta + slideCount.value) % slideCount.value
   scrollIndex.value = i // 计数即时反馈；回绕时平滑滚动会掠过中间帧
-  el.children[i]?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' })
+  carouselEl.value?.children[i]?.scrollIntoView({
+    behavior: 'smooth',
+    inline: 'start',
+    block: 'nearest',
+  })
 }
 
 // 手动滑动（触摸/触控板）后同步计数；箭头触发的平滑滚动结束时也收敛到同一值
@@ -514,20 +447,32 @@ function doiHref(doi: string): string {
   return isUrl(value) ? value : `https://doi.org/${value}`
 }
 
-// ---- 分享链接：复制免登录公开页 URL（与 overview 页 copyShareLink 同一方案）----
-async function copyShareLink() {
-  if (!props.collection.publicId) return
-  const url = `${location.origin}/collections/${props.collection.publicId}`
-  await copy(url, {
-    onError: () => showToast(t('collections.overview.shareLink', { url }), 'info'),
-  })
-}
+const detailRows = computed(() => {
+  const { title, doi, access, journalName, publishTime } = props.collection
+  return [
+    { label: t('collections.meta.title'), text: title },
+    {
+      label: t('collections.meta.doi'),
+      links: doi.map((text) => ({ text, href: doiHref(text) })),
+    },
+    {
+      // 每项可能是 URL，也可能只是一句说明
+      label: t('collections.meta.access'),
+      links: access.map((text) => ({ text, href: isUrl(text) ? text : undefined })),
+    },
+    {
+      label: t('collections.meta.journal'),
+      text: journalName,
+      // 字体只有 400 的斜体，全站又关了合成粗体，这里单独放开才能加粗
+      class: 'italic font-bold [font-synthesis:weight]',
+    },
+    { label: t('collections.meta.publishTime'), text: formatDate(publishTime) },
+  ]
+})
 
 const unitLabel = computed(() => t('collections.unit.dataset', props.collection.memberCount))
 
 // formatDate 空值返回 ''，这里统一补「—」（与其他元数据行的占位一致）
 const formattedCreated = computed(() => formatDate(props.collection.createdAt) || '—')
 const formattedUpdated = computed(() => formatDate(props.collection.updatedAt) || '—')
-// 发表时间：模板里 v-if 已挡空值，这里只负责格式化（title 悬停同款文本）
-const formattedPublishTime = computed(() => formatDate(props.collection.publishTime))
 </script>

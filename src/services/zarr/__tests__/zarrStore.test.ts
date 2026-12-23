@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   MissingTicError,
-  RegionScanDeclinedError,
   RegionStatsUnavailableError,
   ZarrIncompatibleError,
   ZarrStore,
@@ -75,9 +74,10 @@ async function putContinuous(options: { spectra?: boolean; spectraOffsets?: numb
   await fixture.array('spectra/offsets', 'int64', [offsets.length], [2], int64(offsets))
 }
 
-/** v1.1 processed：只有 spectra（像素主序，每个点自带 m/z），没有 ion_image、axes/mz、平均谱 */
+/** v1.1 processed：spectra（像素主序，每个点自带 m/z）和 stats/tic，没有 ion_image、axes/mz、平均谱 */
 async function putProcessed() {
   await putCommon()
+  await fixture.array('stats/tic', 'float64', [N_PIXELS], [2], Float64Array.of(6, 9, 0, 13, 0))
   await fixture.group('spectra', { row_axis: 'pixel', encoding: 'processed' })
   await fixture.array(
     'spectra/intensity',
@@ -108,9 +108,6 @@ describe('ZarrStore', () => {
   beforeEach(() => {
     fixture = new ZarrFixture()
     fixture.install()
-    // DEV 模式下 init 会打印结构表，测试里静音
-    vi.spyOn(console, 'table').mockImplementation(() => {})
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
 
   afterEach(() => {
@@ -134,7 +131,7 @@ describe('ZarrStore', () => {
     })
     const store = new ZarrStore(fixture.url)
     stores.push(store)
-    await store.init({ priority: 'critical' }, true)
+    await store.init({ priority: 'critical' })
     expect(Array.from(await store.getSummedIonImageByMzIndices([2]))).toEqual([
       10, 11, 12, 13, 14, 0,
     ])
@@ -147,7 +144,6 @@ describe('ZarrStore', () => {
 
   it('surfaces coordinate failure while TIC hangs, cancels its siblings and permits retry', async () => {
     await putProcessed()
-    await fixture.array('stats/tic', 'float64', [N_PIXELS], [2], Float64Array.of(6, 9, 0, 13, 0))
     const serve = globalThis.fetch
     let ticSignal: AbortSignal | undefined
     let failCoordinates: (() => void) | undefined
@@ -167,13 +163,13 @@ describe('ZarrStore', () => {
     })
     const store = new ZarrStore(fixture.url)
     stores.push(store)
-    const pending = store.init({ priority: 'critical' }, true)
+    const pending = store.init({ priority: 'critical' })
     await vi.waitFor(() => expect(ticSignal && failCoordinates).toBeDefined())
     failCoordinates!()
     await expect(pending).rejects.toMatchObject({ code: 'forbidden' })
     expect(ticSignal!.aborted).toBe(true)
     vi.stubGlobal('fetch', serve)
-    await store.init({ priority: 'critical' }, true)
+    await store.init({ priority: 'critical' })
     expect(Array.from(await store.loadTIC())).toEqual([6, 9, 0, 13, 0, 0])
   })
 
@@ -236,16 +232,7 @@ describe('ZarrStore', () => {
 
   it('opens a processed TIC without requesting ion, mean or pixel data', async () => {
     await putProcessed()
-    await fixture.array(
-      'stats/tic',
-      'float64',
-      [N_PIXELS],
-      [2],
-      Float64Array.from([6, 9, 0, 13, 0]),
-    )
-    const store = new ZarrStore(fixture.url)
-    stores.push(store)
-    await store.init({ priority: 'critical' }, true)
+    const store = await openStore()
     expect(Array.from(await store.loadTIC())).toEqual([6, 9, 0, 13, 0, 0])
     expect(fixture.requests('spectra/')).toEqual(['spectra/zarr.json'])
     expect(fixture.requests('ion_image/')).toEqual([])
@@ -298,7 +285,6 @@ describe('ZarrStore', () => {
     await putContinuous()
     const store = await openStore()
     expect(store.dataMode).toBe('continuous')
-    expect(store.hasSpectra).toBe(true)
 
     const second = await store.getPixelSpectrum(1)
     expect(Array.from(second!.intensity)).toEqual([10, 11, 12, 13])
@@ -365,7 +351,6 @@ describe('ZarrStore', () => {
   it('requires the spectra group for continuous pixel spectra', async () => {
     await putContinuous({ spectra: false })
     const store = await openStore()
-    expect(store.hasSpectra).toBe(false)
     await expect(store.getPixelSpectrum(0)).rejects.toThrow(/spectra group/)
   })
 
@@ -407,11 +392,10 @@ describe('ZarrStore', () => {
     expect(fixture.requests('spectra/zarr.json')).toHaveLength(1)
   })
 
-  it('reads each group zarr.json once when opening continuous data', async () => {
+  it('reads each group zarr.json of continuous data once', async () => {
     await putContinuous()
     const store = await openStore()
-
-    expect(store.hasSpectra).toBe(true)
+    await store.getPixelSpectrum(0)
     expect(fixture.requests('spectra/zarr.json')).toHaveLength(1)
     expect(fixture.requests('ion_image/zarr.json')).toHaveLength(1)
   })
@@ -422,7 +406,7 @@ describe('ZarrStore', () => {
 
     const store = await openStore()
     expect(store.dataMode).toBe('continuous')
-    expect(store.hasSpectra).toBe(false)
+    await expect(store.getPixelSpectrum(0)).rejects.toMatchObject({ code: 'forbidden' })
   })
 
   it('fails when spectra/ would be the main data group but cannot be read', async () => {
@@ -433,39 +417,33 @@ describe('ZarrStore', () => {
   })
 
   describe('TIC', () => {
-    it('maps the pre-computed stats/tic onto the grid', async () => {
-      await putProcessed()
-      await fixture.array(
-        'stats/tic',
-        'float64',
-        [N_PIXELS],
-        [2],
-        Float64Array.from([6, 9, 0, 13, 0]),
-      )
+    it('reads the TIC of continuous data on demand', async () => {
+      await putContinuous()
+      await fixture.array('stats/tic', 'float64', [N_PIXELS], [2], Float64Array.of(6, 9, 0, 13, 0))
       const store = await openStore()
-      expect(store.hasTIC).toBe(true)
+      expect(fixture.requests('stats/')).toEqual([])
       expect(Array.from(await store.loadTIC())).toEqual([6, 9, 0, 13, 0, 0])
     })
 
     it('reports a missing stats/tic instead of computing it', async () => {
       await putProcessed()
-      const store = await openStore()
-      expect(store.hasTIC).toBe(false)
-      const error = await store.loadTIC().catch((e: unknown) => e)
-      expect(error).toBeInstanceOf(MissingTicError)
-      expect(error).toMatchObject({ reason: 'missing' })
+      fixture.remove('stats/tic/zarr.json')
+      await expect(openStore()).rejects.toBeInstanceOf(MissingTicError)
       // 不会去扫 intensity
       expect(fixture.requests('spectra/intensity/c/')).toEqual([])
+
+      fixture = new ZarrFixture()
+      fixture.install()
+      await putContinuous()
+      const store = await openStore()
+      await expect(store.loadTIC()).rejects.toBeInstanceOf(MissingTicError)
     })
 
     it('reports a stats/tic shorter than the pixel count', async () => {
       await putProcessed()
       await fixture.array('stats/tic', 'float64', [3], [3], Float64Array.from([1, 2, 3]))
       const store = await openStore()
-      await expect(store.loadTIC()).rejects.toMatchObject({
-        name: 'MissingTicError',
-        reason: 'length',
-      })
+      await expect(store.loadTIC()).rejects.toBeInstanceOf(MissingTicError)
     })
   })
 })
@@ -562,6 +540,8 @@ function referenceStats(spectra: Spectrum[], keyOf: (mz: number, k: number) => n
 
 async function putRegionProcessed(spectra: Spectrum[]) {
   await putCommon(REGION_COORDS, REGION_SHAPE)
+  const pixels = REGION_COORDS.length
+  await fixture.array('stats/tic', 'float64', [pixels], [pixels], new Float64Array(pixels))
   await fixture.group('spectra', { row_axis: 'pixel', encoding: 'processed' })
   const intensity = spectra.flatMap((s) => s.intensity)
   const offsets = [0]
@@ -604,7 +584,6 @@ describe('ZarrStore.compareRegions', () => {
   beforeEach(() => {
     fixture = new ZarrFixture()
     fixture.install()
-    vi.spyOn(console, 'table').mockImplementation(() => {})
   })
 
   afterEach(() => {
@@ -693,20 +672,26 @@ describe('ZarrStore.compareRegions', () => {
     })
   })
 
+  /** Aborts the scan as soon as its download is known, as a user who declines it does. */
+  async function estimateOnly(store: ZarrStore) {
+    const estimates: ScanEstimate[] = []
+    const controller = new AbortController()
+    const run = store.compareRegions([raster(REGION_A), raster(REGION_B)], {
+      binWidth: BIN,
+      signal: controller.signal,
+      confirm: (estimate) => {
+        estimates.push(estimate)
+        controller.abort()
+      },
+    })
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' })
+    return estimates
+  }
+
   it('estimates the download first and stops when the user declines', async () => {
     const offsets = await putRegionProcessed(regionSpectra())
     const store = await openStore()
-    const estimates: ScanEstimate[] = []
-
-    const run = store.compareRegions([raster(REGION_A), raster(REGION_B)], {
-      binWidth: BIN,
-      confirm: (estimate) => {
-        estimates.push(estimate)
-        return false
-      },
-    })
-
-    await expect(run).rejects.toBeInstanceOf(RegionScanDeclinedError)
+    const estimates = await estimateOnly(store)
     const chunks = neededChunks(offsets, 4).data.size
     // 未压缩的 chunk：intensity 4×4 字节，mz 4×8 字节；估算前各读一块作样本
     expect(estimates).toEqual([{ chunks, requests: chunks * 2, bytes: (16 + 32) * chunks }])
@@ -721,18 +706,9 @@ describe('ZarrStore.compareRegions', () => {
     fixture.remove(`spectra/intensity/c/${first}`)
     fixture.remove(`spectra/mz/c/${first}`)
     const store = await openStore()
-    const confirm = vi.fn(() => false)
-    await expect(
-      store.compareRegions([raster(REGION_A), raster(REGION_B)], {
-        binWidth: BIN,
-        confirm,
-      }),
-    ).rejects.toBeInstanceOf(RegionScanDeclinedError)
-    expect(confirm).toHaveBeenCalledWith({
-      chunks: chunks.size,
-      requests: chunks.size * 2,
-      bytes: (16 + 32) * chunks.size,
-    })
+    expect(await estimateOnly(store)).toEqual([
+      { chunks: chunks.size, requests: chunks.size * 2, bytes: (16 + 32) * chunks.size },
+    ])
   })
 
   it('stops scanning when aborted', async () => {

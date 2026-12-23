@@ -26,7 +26,7 @@ npm run dev
 | HTTP | Axios |
 | i18n | `vue-i18n` (Composition mode); locale messages split into per-namespace JSON files and lazy-loaded with routes; `@intlify/unplugin-vue-i18n` build optimization; `@intlify/eslint-plugin-vue-i18n` for missing/unused key checks |
 | Upload | `hash-wasm` for MD5, `@zip.js/zip.js` for ZIP64, and `ali-oss` multipart upload |
-| Zarr | In-repository Zarr v3/OSS reader (whole objects, no Range requests) with `zstddec`; supports MassFlow layouts 1.0 and 1.1 |
+| Zarr | `zarrita` parses Zarr v3, `zstddec` decompresses, and `p-queue` limits concurrency; whole objects are read from the CDN without Range requests; supports MassFlow layouts 1.0 and 1.1 |
 | PubChem | Compound lookup for annotation rows |
 | Clustering | Backend-generated UMAP; browser-side KMeans using `ml-kmeans` over the UMAP embedding |
 | Annotation | No third-party dependencies: element and adduct mass tables live in `src/shared/chem`; feature matching, scoring (mass / adduct fit / spatial: METASPACE chaos plus same-molecule co-localization) and target-decoy FDR run in the browser (worker) |
@@ -35,7 +35,7 @@ npm run dev
 | Quality | ESLint 9 flat config, Prettier |
 | SXO-Harness | `@deepseek-ai/cordis` plugin runtime (tool loop, skills, connection and model management); model access: Anthropic TypeScript SDK (`@anthropic-ai/sdk`) over `/v1/messages`, using only models that pass a multimodal test; conversations and images persist in browser OPFS and export as ZIP (`fflate` loaded on demand); web search supports endpoint server-side `web_search` and Exa's hosted MCP (`exa_web_search`); UI: shadcn-vue AI Elements (`reka-ui`, `@comark/vue`, `shiki`; formulas load `katex` on demand) |
 
-The project does not use `zarrita` or `crypto-js`. Password form values are sent over HTTPS; access-token storage and session state live under `src/shared/auth` and use `localStorage`.
+Password form values are sent over HTTPS; access-token storage and session state live under `src/shared/auth` and use `localStorage`.
 
 Use root `package.json` and `package-lock.json` for exact versions.
 

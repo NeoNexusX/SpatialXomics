@@ -2,8 +2,7 @@
   "databases": {
     "title": "Database",
     "table": {
-      "empty": "No records found.",
-      "downloadFailed": "Failed to start the download."
+      "empty": "No records found."
     },
     "hmdb": {
       "label": "HMDB 4.0 Metabolites",

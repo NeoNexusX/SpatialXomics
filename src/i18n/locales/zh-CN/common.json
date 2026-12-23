@@ -52,8 +52,7 @@
     "state": {
       "loading": "加载中…",
       "empty": "暂无数据",
-      "error": "出错了",
-      "sessionLost": "页面状态已丢失"
+      "error": "出错了"
     },
     "feedback": {
       "updated": "已更新",
@@ -67,6 +66,7 @@
       "removeFailed": "移除失败",
       "copied": "已复制到剪贴板",
       "copyFailed": "复制失败",
+      "shareLink": "分享链接：{url}",
       "fileMissing": "文件不存在或正在删除",
       "exported": "已导出",
       "exportFailed": "导出失败",
@@ -82,6 +82,7 @@
       "inactive": "已停用"
     },
     "stat": {
+      "storage": "存储",
       "files": "文件数",
       "processing": "处理量",
       "downloads": "下载次数",
@@ -109,6 +110,7 @@
       "analyzer": "质量分析器",
       "condition": "实验条件",
       "maldiMatrix": "MALDI 基质",
+      "matrixApplication": "基质涂布方式",
       "pixelSize": "像素尺寸",
       "resolvingPower": "分辨率",
       "solvent": "溶剂",
@@ -123,7 +125,7 @@
       "labelColon": "{label}："
     },
     "input": {
-      "selectPlaceholder": "请选择",
+      "selectPlaceholder": "请选择...",
       "tagPlaceholder": "输入后按回车添加",
       "tagSelectPlaceholder": "从列表中选择，或输入自定义值后按回车",
       "addTag": "添加标签",
@@ -134,11 +136,11 @@
       "charSeparator": "、",
       "searchDatasets": "搜索数据集",
       "specifyOther": "请填写具体内容...",
-      "selectShort": "请选择...",
       "all": "全部",
       "other": "其他",
       "example": "例如 {value}",
-      "patternMismatch": "“{value}” 格式不正确"
+      "patternMismatch": "“{value}” 格式不正确",
+      "sortOrder": "排序方式"
     },
     "agent": {
       "citation": {
@@ -337,6 +339,10 @@
       "myDatasets": "我的数据集",
       "publicDatasets": "公开数据集",
       "collections": "数据集合"
+    },
+    "filter": {
+      "add": "添加筛选",
+      "any": "不限"
     }
   }
 }

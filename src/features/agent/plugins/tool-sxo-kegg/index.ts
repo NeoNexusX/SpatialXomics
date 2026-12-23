@@ -1,21 +1,20 @@
 /** SXO KEGG snapshot tools. These are independent of the live official tool-kegg client. */
 import type { Context } from '@deepseek-ai/cordis'
 import {
-  defineTool, excerpt, isPng, pngDataUrl, pngDimensions, TOOL_RESULT_CHARS_EVIDENCE,
+  defineTool, excerpt, pngToolImage, TOOL_RESULT_CHARS_EVIDENCE,
   renderBatch, EVIDENCE_BATCH_BUDGET,
 } from '../tools'
-export { refdbUrl, refdbXml } from './refdb'
-import { adductShiftTable } from '@/shared/chem/adducts'
+import { massShifts, neutralMassRange, PathwayMemberIndex, rankMassHits } from '../tool-kegg'
 import { getAnnotationRows, type TurnPage } from '../../bridge/analysisContext'
-import type { AnnotationRow } from '../../bridge/analysisTypes'
+import { rankWindowMeta } from '../../bridge/analysisTypes'
 import {
   mapBounded, normalizeEntryId, SxoKeggClient, sourceLink,
   type BriteNode, type SxoCollection, type SxoCompound, type SxoEntry, type SxoMatch, type SxoPathway,
 } from './client'
+import { errorText } from '@/shared/utils/errorText'
 
-const massShifts = adductShiftTable([
-  'M+H', 'M+Na', 'M+K', 'M+NH4', 'M+Li', 'M-H', 'M+Cl', 'M+HCOO', 'M+CH3COO', 'M-2H+Na', 'M-2H+K',
-])
+export { refdbUrl, refdbXml } from './refdb'
+
 const collection = { type: 'string', required: true, enum: ['compounds', 'reactions', 'pathways', 'brite'] } as const
 const id = { type: 'string', required: true, description: 'One entry id, e.g. C00031, R00001, map00010 or br08001.' } as const
 const resultWindow = {
@@ -23,8 +22,8 @@ const resultWindow = {
   limit: { type: 'integer', description: 'Page size (default 50, max 200).' },
 } as const
 
-function pageWindow(offset?: number, limit?: number): { offset: number; limit: number } {
-  return { offset: Math.max(0, Math.floor(offset ?? 0)), limit: Math.min(200, Math.max(1, Math.floor(limit ?? 50))) }
+function pageWindow(offset = 0, limit = 50): { offset: number; limit: number } {
+  return { offset: Math.max(0, offset), limit: Math.min(200, Math.max(1, limit)) }
 }
 
 function pageResult(data: Awaited<ReturnType<SxoKeggClient['search']>>, query?: string, match?: SxoMatch): string {
@@ -42,8 +41,10 @@ function refLines(refs: { id: string; name: string }[], collection: SxoCollectio
   return refs.map((ref) => `- ${ref.name} (${ref.id}) | ${sourceLink(collection, ref.id)}`)
 }
 
-export function formatSxoEntry(entry: SxoEntry): string {
-  const lines = [`entry: ${entry.id}`, `refdb: ${sourceLink(`${entry.database === 'compound' ? 'compounds' : entry.database === 'pathway' ? 'pathways' : entry.database === 'reaction' ? 'reactions' : 'brite'}`, entry.id)}`]
+const entryCollections = { compound: 'compounds', pathway: 'pathways', reaction: 'reactions', brite: 'brite' } as const
+
+function formatSxoEntry(entry: SxoEntry): string {
+  const lines = [`entry: ${entry.id}`, `refdb: ${sourceLink(entryCollections[entry.database], entry.id)}`]
   if (entry.database === 'brite') {
     lines.push(`name: ${entry.name}`, `title: ${entry.title}`, `category: ${entry.category}`, `node_count: ${entry.node_count}`)
     return lines.join('\n')
@@ -93,16 +94,10 @@ async function batchEntries(
 export async function sxoKeggMassSearch(
   mz: number, adduct: string, ppm: number, offset: number, limit: number, signal?: AbortSignal,
 ): Promise<string> {
-  const shift = massShifts[adduct]
-  if (typeof shift !== 'number') throw new Error(`Unknown adduct "${adduct}"`)
-  if (!Number.isFinite(mz) || mz <= 0 || !Number.isFinite(ppm) || ppm <= 0) throw new Error('Provide positive m/z and ppm')
-  const neutralMass = mz - shift
-  const tolerance = mz * ppm / 1e6
-  const lo = Math.max(1e-6, neutralMass - tolerance)
-  const hi = neutralMass + tolerance
-  if (hi < lo) throw new Error('The selected adduct gives no positive neutral-mass range')
+  const query = { mz, adduct, ppm }
+  const { neutralMass, lo, hi } = neutralMassRange(query)
   const client = new SxoKeggClient(signal)
-  const matches: { id: string; adduct: string; exactMass: number; deltaPpm: number }[] = []
+  const hits: { id: string; exactMass: number }[] = []
   let queryOffset = 0
   let complete = false
   const queryLimit = 200
@@ -110,18 +105,16 @@ export async function sxoKeggMassSearch(
   while (queryOffset < maxScanned) {
     const data = await client.search('compounds', `${lo.toFixed(6)}-${hi.toFixed(6)}`, 'exact_mass', queryOffset, queryLimit)
     for (const entry of data.entries) {
-      if (typeof entry.exact_mass !== 'number') continue
-      const deltaPpm = (entry.exact_mass - neutralMass) / mz * 1e6
-      if (Math.abs(deltaPpm) <= ppm) matches.push({ id: entry.id, adduct, exactMass: entry.exact_mass, deltaPpm })
+      if (typeof entry.exact_mass === 'number') hits.push({ id: entry.id, exactMass: entry.exact_mass })
     }
     queryOffset += data.entries.length
     if (data.entries.length < data.limit) { complete = true; break }
   }
-  matches.sort((a, b) => Math.abs(a.deltaPpm) - Math.abs(b.deltaPpm) || a.id.localeCompare(b.id))
+  const matches = rankMassHits(hits, query, neutralMass)
   const selected = matches.slice(offset, offset + limit)
   return JSON.stringify({
     queryMz: mz, adduct, ppm, neutralMass, exactMassRange: [lo, hi],
-    window: { offset, limit, returned: selected.length, hasMore: selected.length < matches.length, ...(selected.length < matches.length ? { nextOffset: offset + selected.length } : {}) },
+    window: rankWindowMeta(matches.length, offset, limit, selected.length),
     scanned: queryOffset, complete, matches: selected,
     note: complete ? 'Candidates only, not identity confirmation.' : `Search stopped at ${maxScanned} snapshot entries; this result is incomplete. Narrow the mass range before reporting a total.`,
   }, null, 2) + `\n${await client.source()}`
@@ -144,51 +137,6 @@ export function summarizeBrite(root: BriteNode): BriteSummary {
   return { nodeCount, entryCount, entries, preview: [tree], truncated: remaining < 0 }
 }
 
-type Identity = 'id' | 'name' | 'formula'
-const identityRank: Record<Identity, number> = { formula: 0, name: 1, id: 2 }
-interface MemberIndex { ids: Set<string>; names: Map<string, string[]>; formulas: Map<string, string[]> }
-function addIndex(map: Map<string, string[]>, key: string, id: string): void {
-  if (!key) return
-  const ids = map.get(key) ?? []
-  if (!ids.includes(id)) ids.push(id)
-  map.set(key, ids)
-}
-function indexMember(entry: SxoCompound, index: MemberIndex): void {
-  index.ids.add(entry.id)
-  for (const name of entry.names) addIndex(index.names, name.trim().toLocaleLowerCase(), entry.id)
-  addIndex(index.formulas, entry.formula.replace(/\s+/g, ''), entry.id)
-}
-function matchAnnotation(row: AnnotationRow, index: MemberIndex) {
-  const evidence = new Map<string, Identity>()
-  const types = new Set<string>()
-  const names = new Set<string>()
-  const add = (ids: string[] | undefined, type: string, identity: Identity) => {
-    if (!ids?.length) return
-    types.add(type)
-    for (const id of ids) {
-      const previous = evidence.get(id)
-      if (previous === undefined || identityRank[identity] > identityRank[previous]) evidence.set(id, identity)
-    }
-  }
-  for (const candidate of row.candidates) {
-    const id = candidate.id.trim().replace(/^cpd:/i, '').toUpperCase()
-    if (index.ids.has(id)) { add([id], 'kegg-id', 'id'); names.add(candidate.name) }
-    const hits = index.names.get(candidate.name.trim().toLocaleLowerCase())
-    if (hits) { add(hits, 'exact-name', 'name'); names.add(candidate.name) }
-  }
-  const primary = index.names.get(row.name.trim().toLocaleLowerCase())
-  if (primary) { add(primary, 'exact-name', 'name'); names.add(row.name) }
-  add(index.formulas.get(row.formula.replace(/\s+/g, '')), 'formula', 'formula')
-  if (!evidence.size) return undefined
-  const keggIds = [...evidence.keys()].sort()
-  return {
-    rank: row.rank, primaryName: row.name, matchedNames: [...names], formula: row.formula,
-    adduct: row.adduct, obsMz: row.obsMz, keggIds,
-    idEvidence: Object.fromEntries(keggIds.map((id) => [id, evidence.get(id)])),
-    matchTypes: [...types], identity: keggIds.reduce<Identity>((best, id) => identityRank[evidence.get(id)!] > identityRank[best] ? evidence.get(id)! : best, 'formula'),
-  }
-}
-
 /** One bounded continuation; never pretend a page's counts cover an unscanned pathway. */
 export async function sxoKeggPathwayAnnotations(pathwayId: string, signal: AbortSignal, memberOffset = 0, turn?: TurnPage): Promise<string> {
   const map = normalizeEntryId(pathwayId, 'pathways')
@@ -202,7 +150,7 @@ export async function sxoKeggPathwayAnnotations(pathwayId: string, signal: Abort
   const deadline = Date.now() + 145_000
   const pageSize = 100
   const selected = members.slice(memberOffset, memberOffset + pageSize)
-  const index: MemberIndex = { ids: new Set(), names: new Map(), formulas: new Map() }
+  const index = new PathwayMemberIndex()
   const missing: string[] = []
   const failed: { id: string; error: string }[] = []
   let scanned = 0
@@ -210,34 +158,34 @@ export async function sxoKeggPathwayAnnotations(pathwayId: string, signal: Abort
     if (scanned > 0 && Date.now() > deadline) return
     try {
       const entry = await client.entry<SxoCompound>('compounds', id, true)
-      if (entry) indexMember(entry, index)
+      if (entry) index.add(entry)
       else missing.push(id)
     } catch (error) {
       signal.throwIfAborted()
-      failed.push({ id, error: error instanceof Error ? error.message : String(error) })
+      failed.push({ id, error: errorText(error) })
     }
     scanned++
   }, signal)
-  const matches = rows.map((row) => matchAnnotation(row, index)).filter((row): row is NonNullable<typeof row> => row !== undefined).sort((a, b) => a.rank - b.rank)
-  const confirmed = new Set<string>()
-  const formulaOnly = new Set<string>()
-  // Formula-only candidates stay visible per row, even when another row confirms
-  // the same compound by id/name. This avoids hiding isomer ambiguity in totals.
-  for (const match of matches) for (const [id, evidence] of Object.entries(match.idEvidence)) {
-    if (evidence === 'formula') formulaOnly.add(id)
-    else confirmed.add(id)
-  }
+  // Formula-only candidates stay in the total even when another row confirms the same
+  // compound by id/name. This avoids hiding isomer ambiguity.
+  const { matches, confirmed, formulaOnly } = index.matchRows(rows)
   const nextOffset = memberOffset + scanned
-  const complete = nextOffset === members.length && !failed.length && !missing.length
+  const more = nextOffset < members.length
+  const paged = more || memberOffset > 0
+  const unresolved = missing.length + failed.length > 0
+  const notes = [
+    'This SXO snapshot does not expose KEGG DBLINKS/HMDB cross-references; matching uses KEGG ids, exact names and formulas. Formula-only matches are ambiguous isomer candidates. Descriptive co-membership, not enrichment, activity or biological absence.',
+  ]
+  if (paged) notes.push(`PARTIAL SCAN: counts cover memberWindow only and are lower bounds. ${more ? 'Continue with memberOffset=nextMemberOffset' : 'This is the last page'}; union member ids across pages before reporting a total.`)
+  if (unresolved) notes.push('Members in missingMemberIds/failedMembers were not matched, so counts are lower bounds.')
   return JSON.stringify({
     pathway: { id: map, name: pathway!.name, refdb: sourceLink('pathways', map) },
-    memberCount: members.length, memberWindow: { from: memberOffset, scanned, nextOffset },
-    resolvedMemberCount: index.ids.size, missingMemberIds: missing.sort(), failedMembers: failed,
+    memberCount: members.length, memberWindow: { from: memberOffset, scanned },
+    resolvedMemberCount: index.keggIds.size, missingMemberIds: missing.sort(), failedMembers: failed,
     annotationRowsScanned: rows.length, matchedRowCount: matches.length,
     matchedMoleculeCount: confirmed.size, formulaOnlyCandidateCount: formulaOnly.size,
-    scanComplete: complete, nextMemberOffset: nextOffset, matches,
-    note: 'This SXO snapshot does not expose KEGG DBLINKS/HMDB cross-references; matching uses KEGG ids, exact names and formulas. Formula-only matches are ambiguous isomer candidates. Descriptive co-membership, not enrichment, activity or biological absence.' +
-      (complete ? '' : ' PARTIAL SCAN: counts are lower bounds; continue with nextMemberOffset and union member ids before reporting a total.'),
+    scanComplete: !paged && !unresolved, nextMemberOffset: more ? nextOffset : null, matches,
+    note: notes.join(' '),
   }, null, 2) + `\n${await client.source()}`
 }
 
@@ -260,8 +208,7 @@ export function apply(ctx: Context) {
     },
   }))
 
-  for (const [tool, collection] of [['sxo_kegg_compound', 'compounds'], ['sxo_kegg_pathway', 'pathways'], ['sxo_kegg_reaction', 'reactions']] as const) {
-    if (collection === 'pathways') continue
+  for (const [tool, collection] of [['sxo_kegg_compound', 'compounds'], ['sxo_kegg_reaction', 'reactions']] as const) {
     ctx.tools.register(defineTool({
       name: tool, category: 'biology', timeoutMs: 60_000, maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       description: `DEFAULT ${collection} DETAIL SOURCE: use the SXO RefDB KEGG snapshot before live official KEGG. JSON-derived names, annotations and associations; each id is fetched individually (no official 10-id get batching). Supports prefix forms where appropriate. ${collection === 'compounds' ? 'Includes formula, exact/molecular mass, comments, pathway/reaction links and BRITE paths; no DBLINKS/HMDB cross-reference field is available.' : 'Includes names, definition, equation, remark, comment and linked compounds/pathways.'} Batch with ids (at most 25); a missing item does not discard other results. Fall back to the corresponding live official tool only on a snapshot miss/unavailability or when current official data is specifically required.`,
@@ -280,10 +227,7 @@ export function apply(ctx: Context) {
       if (!args.withImage) return text
       const map = normalizeEntryId(args.ids[0]!, 'pathways')
       const bytes = await new SxoKeggClient(exec.signal).pathwayImage(map)
-      if (!isPng(bytes)) throw new Error('SXO RefDB pathway image response is not PNG')
-      if (bytes.length > 2 * 1024 * 1024) throw new Error('SXO RefDB pathway image exceeds the 2 MB limit; use the text entry instead')
-      const { width, height } = pngDimensions(bytes)
-      return { text, images: [{ dataUrl: pngDataUrl(bytes), mime: 'image/png' as const, width, height, label: `SXO RefDB KEGG pathway ${map}` }] }
+      return { text, images: [pngToolImage(bytes, `SXO RefDB KEGG pathway ${map}`)] }
     },
     output: { render: (_args, value) => typeof value === 'string' ? value : value.text, images: (_args, value) => typeof value === 'string' ? undefined : value.images },
   }))
@@ -330,8 +274,8 @@ export function apply(ctx: Context) {
 
   ctx.tools.register(defineTool({
     name: 'sxo_kegg_pathway_reverse_search', category: 'biology', timeoutMs: 180_000, maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
-    description: 'DEFAULT PATHWAY REVERSE SEARCH: given one SXO RefDB reference pathway, reverse-search EVERY loaded MassVision annotation row for members. This is not just pathway detail/membership lookup. Fetches its compounds and individual compound details (up to 100 members per call), then grades evidence per KEGG id: id > exact name > formula. Formula-only hits are isomer candidates. No DBLINKS/HMDB cross-references exist in this snapshot, so no HMDB-id matching is claimed. Continue with nextMemberOffset; until scanComplete=true, all counts are lower bounds. A completed zero-match result is a result, not a reason to repeat with live KEGG. Descriptive co-membership, not enrichment, activity or biological absence.',
-    parameters: { pathwayId: { type: 'string', required: true, description: 'Reference map id, e.g. map00010 or path:map00010.' }, memberOffset: { type: 'integer', description: 'Sorted member start (default 0); continue with nextMemberOffset.' } },
+    description: 'DEFAULT PATHWAY REVERSE SEARCH: given one SXO RefDB reference pathway, reverse-search EVERY loaded annotation row for members. This is not just pathway detail/membership lookup. Fetches its compounds and individual compound details (up to 100 members per call), then grades evidence per KEGG id: id > exact name > formula. Formula-only hits are isomer candidates. No DBLINKS/HMDB cross-references exist in this snapshot, so no HMDB-id matching is claimed. While nextMemberOffset is not null, continue with memberOffset=nextMemberOffset and union member ids across pages; counts of a page with scanComplete=false are lower bounds. A completed zero-match result is a result, not a reason to repeat with live KEGG. Descriptive co-membership, not enrichment, activity or biological absence.',
+    parameters: { pathwayId: { type: 'string', required: true, description: 'Reference map id, e.g. map00010 or path:map00010.' }, memberOffset: { type: 'integer', description: 'Sorted member start (default 0); continue with the returned nextMemberOffset.' } },
     execute: (args, exec) => sxoKeggPathwayAnnotations(args.pathwayId, exec.signal, args.memberOffset ?? 0, exec.turnPage),
   }))
 }

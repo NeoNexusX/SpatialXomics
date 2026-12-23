@@ -19,7 +19,7 @@
       class="range-label kawaru-text-75"
       :title="disabled ? undefined : String(display.displayMax)"
     >
-      {{ formatIonValue(display.displayMax) }}
+      {{ formatIntensity(display.displayMax) }}
     </span>
     <div
       ref="strip"
@@ -35,7 +35,7 @@
         :data-testid="`display-range-${handle}`"
         class="absolute left-0 right-0 h-3 cursor-ns-resize z-10 flex items-center justify-center"
         :style="{ top: handleTop(handle) + '%', transform: 'translateY(-50%)' }"
-        @mousedown.prevent.stop="startDrag(handle)"
+        @mousedown.stop="dragHandle($event, handle)"
       >
         <div class="w-full h-[3px] bg-base-100 rounded shadow-[0_0_0_1px_rgba(0,0,0,0.5)]"></div>
       </div>
@@ -44,19 +44,16 @@
       class="range-label kawaru-text-75"
       :title="disabled ? undefined : String(display.displayMin)"
     >
-      {{ formatIonValue(display.displayMin) }}
+      {{ formatIntensity(display.displayMin) }}
     </span>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, useTemplateRef } from 'vue'
-import { useEventListener } from '@vueuse/core'
-import SvgIcon from '@/shared/components/SvgIcon.vue'
-import {
-  formatIonValue,
-  type IonImageDisplay,
-} from '@/features/vizworkbench/composables/useIonImageDisplay'
+import { computed, useTemplateRef } from 'vue'
+import type { IonImageDisplay } from '@/features/vizworkbench/composables/useIonImageDisplay'
+import { formatIntensity } from '@/features/vizworkbench/utils/formatIntensity'
+import { useMouseDrag } from '@/shared/composables/useMouseDrag'
 
 const props = defineProps<{
   display: IonImageDisplay
@@ -94,33 +91,17 @@ function onStripMouseDown(event: MouseEvent) {
   else props.display.setDisplayMax(value)
 }
 
-let stopDrag: (() => void) | null = null
+const startDrag = useMouseDrag()
 
-/** Drag one handle; it stays inside the data range and on its own side of the other handle. */
-function startDrag(handle: 'min' | 'max') {
+/** Drag one handle; it stays inside the data range. */
+function dragHandle(start: MouseEvent, handle: 'min' | 'max') {
   const element = strip.value
   if (!element) return
-  stopDrag?.()
   const rect = element.getBoundingClientRect()
-  const onMove = (event: MouseEvent) => {
-    const value = valueAt(event.clientY, rect)
-    const { displayMin, displayMax, globalMin, globalMax } = props.display
-    if (handle === 'min')
-      props.display.setDisplayMin(Math.max(globalMin, Math.min(value, displayMax)))
-    else props.display.setDisplayMax(Math.min(globalMax, Math.max(value, displayMin)))
-  }
-  const listeners = [
-    useEventListener(document, 'mousemove', onMove),
-    useEventListener(document, 'mouseup', () => stopDrag?.()),
-  ]
-  stopDrag = () => {
-    for (const stop of listeners) stop()
-    stopDrag = null
-  }
+  const { setDisplayMin, setDisplayMax } = props.display
+  const set = handle === 'min' ? setDisplayMin : setDisplayMax
+  startDrag(start, (_dx, _dy, event) => set(valueAt(event.clientY, rect)))
 }
-
-// Remove the drag listeners if the strip unmounts mid-drag.
-onBeforeUnmount(() => stopDrag?.())
 </script>
 
 <style scoped>

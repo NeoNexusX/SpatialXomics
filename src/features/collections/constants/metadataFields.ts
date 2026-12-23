@@ -1,14 +1,10 @@
-import { INSTRUMENT_FIELDS } from '@/features/datasets/constants/fileMetadataFields'
+import {
+  INSTRUMENT_FIELDS,
+  POLARITY_FIELD,
+  SAMPLE_FIELDS,
+} from '@/features/datasets/constants/fileMetadataFields'
 import type { CollectionMetadata } from '../types/collection'
 import { t } from '@/i18n'
-import {
-  ORGANISM_PARTS,
-  ORGANISMS,
-  POLARITIES,
-  SAMPLE_GROWTH_CONDITIONS,
-  SAMPLE_STABILIZATIONS,
-  TISSUE_MODIFICATIONS,
-} from '@/features/datasets/constants/datasetMetadata'
 import { COLLECTION_TYPES, MEMBER_TYPES } from './collectionVocab'
 
 /**
@@ -160,56 +156,14 @@ export const METADATA_FIELDS: MetadataFieldDef[] = [
     maxLength: 16000,
     collapsible: true,
   },
-  // Sample
-  {
-    key: 'organism',
-    label: () => t('common.meta.organism'),
-    type: 'list',
-    group: 'sample',
-    options: ORGANISMS,
-    required: true,
-  },
-  {
-    key: 'organism_part',
-    label: () => t('common.meta.organismPart'),
-    type: 'list',
-    group: 'sample',
-    options: ORGANISM_PARTS,
-    required: true,
-  },
-  {
-    key: 'sample_stabilization',
-    label: () => t('common.meta.sampleStabilization'),
-    type: 'list',
-    group: 'sample',
-    options: SAMPLE_STABILIZATIONS,
-    required: true,
-  },
-  {
-    key: 'sample_growth_conditions',
-    label: () => t('common.meta.growthConditions'),
-    type: 'list',
-    group: 'sample',
-    options: SAMPLE_GROWTH_CONDITIONS,
-  },
-  {
-    key: 'tissue_modification',
-    label: () => t('common.meta.tissueModification'),
-    type: 'list',
-    group: 'sample',
-    options: TISSUE_MODIFICATIONS,
-  },
+  // Sample（condition 只在文件上有，集合没有）
+  ...SAMPLE_FIELDS.filter((field) => field.key !== 'condition').map((field) => ({
+    ...field,
+    type: 'list' as const,
+    group: 'sample' as const,
+  })),
   // Acquisition
-  // （resolving_power / mz / pixel_size_* 已随集合级数值字段下线；文件级同名字段不受影响）
-  {
-    key: 'polarity',
-    label: () => t('common.meta.polarity'),
-    type: 'list',
-    group: 'acquisition',
-    options: POLARITIES,
-    required: true,
-  },
-  ...INSTRUMENT_FIELDS.map((field) => ({
+  ...[POLARITY_FIELD, ...INSTRUMENT_FIELDS].map((field) => ({
     ...field,
     type: 'list' as const,
     group: 'acquisition' as const,

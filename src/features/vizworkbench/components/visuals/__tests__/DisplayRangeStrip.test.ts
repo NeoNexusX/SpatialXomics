@@ -14,8 +14,6 @@ function mountStrip() {
   const zarr = reactive({
     imageMatrix: Float32Array.of(10, 20, 30, 40),
     normalizationFactors: null,
-    isProcessed: false,
-    hasTic: false,
     ionCols: 4,
     ionRows: 1,
     loadNormalization: vi.fn(),
@@ -24,7 +22,7 @@ function mountStrip() {
   const display = useIonImageDisplay(zarr as unknown as ZarrSession)
   const wrapper = mount(DisplayRangeStrip, {
     props: { display },
-    global: { plugins: [i18n] },
+    global: { plugins: [i18n], stubs: { SvgIcon: true } },
   })
   const strip = wrapper.get('[data-testid="display-range-strip"]')
   // jsdom has no layout: the strip is 100px tall from the top of the page.

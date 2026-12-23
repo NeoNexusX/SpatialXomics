@@ -59,7 +59,7 @@ Click **Add filter**, choose your criteria, then click **Apply**.
 | **Organism Part** | Multi-select | Brain, Heart, Liver, Tumor, Whole organism… |
 | **Condition** | Multi-select | Control, Disease, Cancer, Drug-treated, Genetic modification… |
 | **Sample Stabilization** | Multi-select | Fresh, Fresh frozen, Snap frozen, FFPE, Ethanol fixed… |
-| **Sample Growth Conditions** | Multi-select | In vivo, Ex vivo, In vitro, Cell culture, Organoid… |
+| **Growth Conditions** | Multi-select | In vivo, Ex vivo, In vitro, Cell culture, Organoid… |
 | **Tissue Modification** | Multi-select | None, Cryosectioned, Washed, Stained, Chemical derivatization… |
 | **MALDI Matrix** | Multi-select | CHCA, DHB, NEDC, Sinapinic acid, 9-AA… |
 | **Matrix Application** | Multi-select | Spraying, Sublimation, Spotting, Inkjet printing… |

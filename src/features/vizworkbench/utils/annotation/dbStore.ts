@@ -18,11 +18,9 @@ export interface StoredDbCsv {
   text: string
 }
 
-export interface StoredPlatformFile {
+interface StoredPlatformFile {
   /** File System Access API 的文件句柄（结构化克隆，可存 IndexedDB） */
   handle: FileSystemFileHandle
-  /** 最近一次写入/确认时的文件字节数，与后端轻量探测的 size 比对判断是否过期 */
-  size: number
 }
 
 function openDb(): Promise<IDBDatabase | null> {
@@ -89,10 +87,17 @@ export async function clearStoredDb(): Promise<void> {
 }
 
 /** 平台库已保存的文件句柄（按数据源 id）；没有返回 null */
-export function loadPlatformFile(sourceId: string): Promise<StoredPlatformFile | null> {
-  return withStore<StoredPlatformFile>(PLATFORM_STORE, 'readonly', (s) => s.get(sourceId))
+export async function loadPlatformHandle(sourceId: string): Promise<FileSystemFileHandle | null> {
+  const stored = await withStore<StoredPlatformFile>(PLATFORM_STORE, 'readonly', (s) =>
+    s.get(sourceId),
+  )
+  return stored?.handle ?? null
 }
 
-export async function savePlatformFile(sourceId: string, value: StoredPlatformFile): Promise<void> {
+export async function savePlatformHandle(
+  sourceId: string,
+  handle: FileSystemFileHandle,
+): Promise<void> {
+  const value: StoredPlatformFile = { handle }
   await withStore(PLATFORM_STORE, 'readwrite', (s) => s.put(value, sourceId))
 }

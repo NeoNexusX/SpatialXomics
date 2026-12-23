@@ -35,33 +35,30 @@ import {
 } from './csv'
 import { originRank, parseOrigin } from './origin'
 
-export interface DbEntryInput {
+interface DbEntry {
   formula: string
-  /** 单同位素中性质量；缺省或无效时按分子式计算 */
-  mass?: number | null
-  candidates?: Candidate[]
+  /** 单同位素中性质量；NaN 时按分子式计算 */
+  mass: number
+  candidates: Candidate[]
 }
 
 /**
  * 按分子式合并、补算质量、按质量排序；分子式为空、质量也算不出的条目丢弃。
  * 同一分子式的候选按来源等级稳定排序：没有来源标签时都算 unknown，顺序不变
  */
-export function buildAnnotationDb(
-  meta: { id: string; label: string; version: string },
-  entries: Iterable<DbEntryInput>,
-): AnnotationDb {
+function buildAnnotationDb(label: string, entries: Iterable<DbEntry>): AnnotationDb {
   const byFormula = new Map<string, { mass: number; candidates: Candidate[]; seen: Set<string> }>()
   for (const e of entries) {
     const formula = e.formula.replace(/\s+/g, '')
     if (!formula) continue
     let acc = byFormula.get(formula)
     if (!acc) {
-      const mass = e.mass != null && e.mass > 0 ? e.mass : formulaMass(formula)
+      const mass = e.mass > 0 ? e.mass : formulaMass(formula)
       if (mass == null || !(mass > 0)) continue
       acc = { mass, candidates: [], seen: new Set() }
       byFormula.set(formula, acc)
     }
-    for (const c of e.candidates ?? []) {
+    for (const c of e.candidates) {
       // 有编号按编号去重，没有按名称
       const key = c.id || c.name
       if (key && !acc.seen.has(key)) {
@@ -72,7 +69,7 @@ export function buildAnnotationDb(
   }
   const rows = [...byFormula.entries()].sort((a, b) => a[1].mass - b[1].mass)
   return {
-    ...meta,
+    label,
     mass: Float64Array.from(rows, (r) => r[1].mass),
     formula: rows.map((r) => r[0]),
     candidates: rows.map((r) =>
@@ -122,10 +119,8 @@ function isBlank(v: string): boolean {
   return !v || v === '-' || v.toLowerCase() === 'nan'
 }
 
-export function parseAnnotationDbCsv(
-  text: string,
-  meta: { id: string; label: string; version: string },
-): AnnotationDb {
+/** 解析库 CSV，label 为库名（本地文件用文件名，平台库用显示名） */
+export function parseAnnotationDbCsv(label: string, text: string): AnnotationDb {
   const lines = csvLines(text)
   if (lines.length < 2) throw new AnnotationDbCsvError('Annotation database CSV is empty.', 'empty')
   const delimiter = detectDelimiter(lines[0]!)
@@ -149,7 +144,7 @@ export function parseAnnotationDbCsv(
     .sort((a, b) => Number(a.n) - Number(b.n))
     .map((c) => c.i)
 
-  function* entries(): Generator<DbEntryInput> {
+  function* entries(): Generator<DbEntry> {
     for (let li = 1; li < lines.length; li++) {
       const f = splitCsvLine(lines[li]!, delimiter)
       const cell = (i: number) => (i >= 0 ? (f[i] ?? '') : '')
@@ -161,7 +156,7 @@ export function parseAnnotationDbCsv(
       if (names.length === 0 && id) names.push(id)
       yield {
         formula: cell(formulaCol),
-        mass: massCol >= 0 ? parseNumberCell(f[massCol]) : null,
+        mass: parseNumberCell(cell(massCol)),
         // 编号、InChI 和来源属于这一行的第一个名称；旧格式里其余候选名只有名称
         candidates: names.map((name, k): Candidate => {
           if (k > 0) return { id: '', name, inchi: '' }
@@ -170,16 +165,11 @@ export function parseAnnotationDbCsv(
       }
     }
   }
-  const db = buildAnnotationDb(meta, entries())
+  const db = buildAnnotationDb(label, entries())
   if (db.formula.length === 0) {
     throw new AnnotationDbCsvError('Annotation database CSV has no usable formulas.', 'noRows')
   }
   return db
-}
-
-/** 用户选择的本地库 CSV：库名取文件名 */
-export function parseUserDbCsv(fileName: string, text: string): AnnotationDb {
-  return parseAnnotationDbCsv(text, { id: 'custom', label: fileName, version: '' })
 }
 
 export function dbInfoOf(db: AnnotationDb): AnnotationDbInfo {

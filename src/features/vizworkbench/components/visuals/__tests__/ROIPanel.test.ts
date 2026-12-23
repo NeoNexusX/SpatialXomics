@@ -35,7 +35,7 @@ function collectFrom(
 function mountPanel(state: RoiState, collect = collectFrom(state.editor, ref(null), null)) {
   const panel = mount(ROIPanel, {
     props: { state, collect, regions: [...state.confirmedROIs] },
-    global: { plugins: [i18n] },
+    global: { plugins: [i18n], stubs: { SvgIcon: true } },
   })
   const button = (label: string) => panel.findAll('button').find((item) => item.text() === label)!
   return { panel, button }

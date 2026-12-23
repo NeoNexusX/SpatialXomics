@@ -1,56 +1,56 @@
-import { useLatestRequest } from '@/shared/composables/useLatestRequest'
-import { usePagination } from '@/shared/composables/usePagination'
 import { onMounted, reactive, ref, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/shared/auth/authStore'
-import { useToast } from '@/shared/composables/useToast'
 import { useConfirmDelete } from '@/shared/composables/useConfirmDelete'
+import { usePagedList } from '@/shared/composables/usePagedList'
+import { useToast } from '@/shared/composables/useToast'
+import { errorText } from '@/shared/utils/errorText'
 import {
   deleteAdminUser,
+  getUsersClassification,
   listAdminUsers,
   updateUserQuota,
-  getUsersClassification,
 } from '@/features/users/api/userAdminApi'
 import type { AdminUser, UserListFilters, UserQuotaLimits } from '@/features/users/types/user'
 import { t } from '@/i18n'
 
+const defaultFilters = (): UserListFilters => ({
+  username: '',
+  status: 'Active',
+  institution: '',
+  region: '',
+})
+
+const quotaOf = (source: Partial<UserQuotaLimits>): UserQuotaLimits => ({
+  max_total_file_size: source.max_total_file_size ?? 0,
+  max_file_count: source.max_file_count ?? 0,
+  max_processing_count: source.max_processing_count ?? 0,
+  max_download_count: source.max_download_count ?? 0,
+})
+
+/** 用户管理页（路由只放行管理员）：统计、用户列表、配额和删除 */
 export function useUserManagement() {
-  const requests = useLatestRequest()
-  // External composables
   const authStore = useAuthStore()
   const router = useRouter()
   const { showToast } = useToast()
 
-  const pager = usePagination(() => fetchUsers())
-  const { page: currentPage, size: pageSize } = pager
+  const filters = ref(defaultFilters())
+  const {
+    rows: users,
+    fetchPage,
+    ...list
+  } = usePagedList<AdminUser>((page, size) => listAdminUsers(filters.value, page, size))
 
-  // State
-  const users = ref<AdminUser[]>([])
-  const loading = ref(true)
-  const error = ref('')
+  const handleSearch = () => fetchPage(1)
 
-  const filters = ref<UserListFilters>({
-    username: '',
-    status: 'Active',
-    institution: '',
-    region: '',
-  })
+  const resetFilters = () => {
+    filters.value = defaultFilters()
+    return fetchPage(1)
+  }
 
-  const selectedUser = ref<AdminUser | null>(null)
-
-  // Quota state
-  const quotaLimits = ref<UserQuotaLimits>({
-    max_total_file_size: 0,
-    max_file_count: 0,
-    max_processing_count: 0,
-    max_download_count: 0,
-  })
-  const quotaLoading = ref(false)
-
-  // Stats — driven by GET /stats/users/classification
+  // GET /stats/users/classification
   const stats = reactive({ total: 0, admin: 0, regularUsers: 0, instCount: 0 })
 
-  // Methods
   const fetchStats = async () => {
     try {
       const [identityData, institutionData] = await Promise.all([
@@ -66,44 +66,13 @@ export function useUserManagement() {
     }
   }
 
-  const fetchUsers = async () => {
-    const isCurrent = requests.begin()
-    loading.value = true
-    error.value = ''
-    try {
-      const res = await listAdminUsers(filters.value, currentPage.value, pageSize.value)
-      if (!isCurrent()) return
-      users.value = res.data
-      pager.setMeta(res.meta)
-    } catch (err: any) {
-      if (!isCurrent()) return
-      console.error('Failed to load users:', err)
-      error.value =
-        err.message || t('common.feedback.loadFailed', { target: t('users.management.target') })
-    } finally {
-      if (isCurrent()) loading.value = false
-    }
-  }
-
-  const resetFilters = () => {
-    filters.value = { username: '', status: 'Active', institution: '', region: '' }
-    currentPage.value = 1
-    fetchUsers()
-  }
-
-  const handleSearch = () => {
-    currentPage.value = 1
-    fetchUsers()
-  }
+  const selectedUser = ref<AdminUser | null>(null)
+  const quotaLimits = ref(quotaOf({}))
+  const quotaLoading = ref(false)
 
   const openDrawer = (user: AdminUser) => {
     selectedUser.value = user
-    quotaLimits.value = {
-      max_total_file_size: user.max_total_file_size ?? 0,
-      max_file_count: user.max_file_count ?? 0,
-      max_processing_count: user.max_processing_count ?? 0,
-      max_download_count: user.max_download_count ?? 0,
-    }
+    quotaLimits.value = quotaOf(user)
   }
 
   const closeDrawer = () => {
@@ -111,19 +80,17 @@ export function useUserManagement() {
   }
 
   const saveUserQuota = async () => {
-    if (!selectedUser.value) return
+    const user = selectedUser.value
+    if (!user) return
     quotaLoading.value = true
     try {
-      const data = (await updateUserQuota(selectedUser.value.id, { ...quotaLimits.value })) || {}
-      quotaLimits.value = {
-        max_total_file_size: data.max_total_file_size ?? quotaLimits.value.max_total_file_size,
-        max_file_count: data.max_file_count ?? quotaLimits.value.max_file_count,
-        max_processing_count: data.max_processing_count ?? quotaLimits.value.max_processing_count,
-        max_download_count: data.max_download_count ?? quotaLimits.value.max_download_count,
-      }
+      const saved = await updateUserQuota(user.id, quotaLimits.value)
+      quotaLimits.value = quotaOf({ ...quotaLimits.value, ...saved })
+      // 列表行也更新，否则再次打开抽屉看到的还是旧配额
+      Object.assign(user, quotaLimits.value)
       showToast(t('common.feedback.updated'), 'success')
-    } catch (err: any) {
-      showToast(err.message || t('common.feedback.updateFailed'), 'error')
+    } catch (err) {
+      showToast(errorText(err) || t('common.feedback.updateFailed'), 'error')
     } finally {
       quotaLoading.value = false
     }
@@ -134,7 +101,7 @@ export function useUserManagement() {
       await deleteAdminUser(id)
       closeDrawer()
       fetchStats()
-      fetchUsers()
+      fetchPage()
     },
   })
 
@@ -142,54 +109,27 @@ export function useUserManagement() {
     if (selectedUser.value) deleteConfirm.open(selectedUser.value.id)
   }
 
-  // Watchers
+  // 停留期间在别的标签页换成了非管理员账号
   watchEffect(() => {
-    if (authStore.user !== null && !authStore.isAdmin) {
-      router.replace('/')
-    }
+    if (authStore.user && !authStore.isAdmin) router.replace('/')
   })
 
-  // Lifecycle
-  onMounted(async () => {
-    if (authStore.user) {
-      if (authStore.isAdmin) {
-        fetchStats()
-        fetchUsers()
-      }
-      return
-    }
-
-    if (authStore.token) {
-      try {
-        await authStore.fetchUser()
-        if (authStore.isAdmin) {
-          fetchStats()
-          fetchUsers()
-        }
-      } catch {
-        /* fetchUser handles invalid auth */
-      }
-    }
+  onMounted(() => {
+    fetchStats()
+    fetchPage()
   })
 
   return {
+    ...list,
     users,
-    loading,
-    error,
     authStore,
     deleteConfirm,
     filters,
     selectedUser,
     stats,
-    currentPage,
-    pageSize,
-    meta: pager.meta,
-    pageRange: pager.pageRange,
-    fetchUsers,
+    fetchPage,
     resetFilters,
     handleSearch,
-    goToPage: pager.goToPage,
-    changeSize: pager.changeSize,
     openDrawer,
     closeDrawer,
     promptDeleteUser,

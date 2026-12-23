@@ -1,5 +1,6 @@
 /** HMDB metabolite XML from the SXO RefDB snapshot. */
 import { refdbUrl, refdbXml } from '../tool-sxo-kegg'
+import { errorText } from '@/shared/utils/errorText'
 
 /** Chemical taxonomy as recorded under <taxonomy>. */
 export interface HmdbTaxonomy {
@@ -430,7 +431,7 @@ export async function hmdbLookupById(value: string, signal?: AbortSignal): Promi
     return formatHmdbProfile(parseHmdbXml(await refdbXml(path, signal)))
   } catch (error) {
     signal?.throwIfAborted()
-    const detail = error instanceof Error ? error.message : String(error)
+    const detail = errorText(error)
     return [
       `accession: ${id}`,
       'HMDB content could not be retrieved from SXO RefDB; no HMDB profile was retrieved.',

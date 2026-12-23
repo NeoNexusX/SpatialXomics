@@ -1,32 +1,22 @@
 <script setup lang="ts">
 import IconInput from '@/shared/components/IconInput.vue'
 import { getAppName } from '@/shared/config/appName'
+import { useLoginForm } from '../composables/useLoginForm'
 
-defineProps<{
-  username: string
-  password: string
-  isLoading: boolean
-}>()
-
-const emit = defineEmits<{
-  (e: 'update:username', value: string): void
-  (e: 'update:password', value: string): void
-  (e: 'submit'): void
-}>()
+const { username, password, isLoading, login } = useLoginForm()
 </script>
 
 <template>
   <form
     class="card max-w-md w-full flex flex-col gap-6 bg-base-100 shadow-xl p-5 sm:p-8 rounded-box border border-base-200"
-    @submit.prevent="emit('submit')"
+    @submit.prevent="login"
   >
     <div class="text-center">
       <h2 class="kawaru-text-150 font-bold">{{ $t('auth.login.title') }}</h2>
     </div>
 
     <IconInput
-      :model-value="username"
-      @update:model-value="emit('update:username', String($event))"
+      v-model="username"
       icon-type="user"
       type="text"
       autocomplete="username"
@@ -35,8 +25,7 @@ const emit = defineEmits<{
     />
 
     <IconInput
-      :model-value="password"
-      @update:model-value="emit('update:password', String($event))"
+      v-model="password"
       icon-type="password"
       type="password"
       autocomplete="current-password"
@@ -53,12 +42,15 @@ const emit = defineEmits<{
 
     <div class="text-center">
       <!-- 原先的间隔来自链接内文字开头的空白，改成插值后会被 Vue 的空白压缩吞掉，这里显式补回 -->
-      <span class="kawaru-text-100">{{ $t('auth.login.newTo', { app: getAppName() }) }}</span>{{ ' ' }}<router-link to="/register" class="link link-hover text-secondary kawaru-text-100 font-semibold">
+      <span class="kawaru-text-100">{{ $t('auth.login.newTo', { app: getAppName() }) }}</span>{{ ' ' }}<router-link
+        :to="{ path: '/register', query: $route.query }"
+        class="link link-hover text-secondary kawaru-text-100 font-semibold"
+      >
         {{ $t('auth.login.createAccount') }}
       </router-link>
       <br />
       <router-link
-        to="/forgotpassword"
+        :to="{ path: '/forgotpassword', query: $route.query }"
         class="link link-hover kawaru-text-100 text-base-content/70"
       >
         {{ $t('auth.login.forgotPassword') }}

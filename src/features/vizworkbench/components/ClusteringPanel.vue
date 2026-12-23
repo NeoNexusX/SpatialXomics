@@ -5,11 +5,15 @@
  * an optional ROI scope) with its cluster picker.
  */
 import { computed, ref, shallowRef, watch } from 'vue'
-import SvgIcon from '@/shared/components/SvgIcon.vue'
 import ConfirmDialog from '@/shared/components/ConfirmDialog.vue'
 import SectionHelp from '@/features/vizworkbench/components/SectionHelp.vue'
-import type { ClusteringState } from '@/features/vizworkbench/composables/useOverlayData'
+import type {
+  ClusteringState,
+  OverlayKind,
+} from '@/features/vizworkbench/composables/useOverlayData'
 import type { ConfirmedROI } from '@/features/vizworkbench/composables/useROI'
+import { rgbCss } from '@/features/vizworkbench/utils/regionPalette'
+import { isSelected } from '@/features/vizworkbench/utils/selection'
 
 const props = defineProps<{
   /** UMAP task status, overlays and local KMeans. */
@@ -18,11 +22,33 @@ const props = defineProps<{
   rois: ConfirmedROI[]
 }>()
 
+const OVERLAYS: { kind: OverlayKind; name: string; on: string; off: string; range: string }[] = [
+  {
+    kind: 'umap',
+    name: 'UMAP',
+    on: 'bg-teal-500 text-white border-teal-500',
+    off: 'bg-teal-100 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800 hover:bg-teal-200 dark:hover:bg-teal-900',
+    range: 'text-teal-500',
+  },
+  {
+    kind: 'kmeans',
+    name: 'KMeans',
+    on: 'bg-rose-500 text-white border-rose-500',
+    off: 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800 hover:bg-rose-200 dark:hover:bg-rose-900',
+    range: 'text-rose-500',
+  },
+]
+const shown = computed(() => OVERLAYS.find(({ kind }) => kind === props.clustering.shownOverlay))
+const shownKmeans = computed(() =>
+  shown.value?.kind === 'kmeans' ? props.clustering.kmeans : null,
+)
+
 // UMAP/KMeans overlays are opt-in: buttons stay grayed out until the user
 // flips this switch. First-time enabling asks for confirmation (it starts a
 // backend clustering task); re-enabling an existing task does not.
 const computationEnabled = ref(false)
 const showConfirm = ref(false)
+const overlaysEnabled = computed(() => computationEnabled.value && props.clustering.clusteringReady)
 const toggleRef = ref<HTMLInputElement | null>(null)
 
 // KMeans is computed locally with the k from the inline stepper: the KMeans
@@ -43,7 +69,9 @@ function clampK(k: number): number {
  *  while the field is empty. */
 const kTarget = computed(() => {
   const raw = kDraft.value
-  return raw === '' || !Number.isFinite(raw) ? (props.clustering.kmeansK ?? K_DEFAULT) : clampK(raw)
+  return raw === '' || !Number.isFinite(raw)
+    ? (props.clustering.kmeans?.k ?? K_DEFAULT)
+    : clampK(raw)
 })
 
 /** ROI that the next run clusters inside; null (the default) clusters every pixel. */
@@ -64,10 +92,9 @@ watch(
 // would only reset the region comparison and the cluster selection.
 const canRunKmeans = computed(
   () =>
-    (kTarget.value !== props.clustering.kmeansK ||
-      (kmeansScopeRoi.value?.mask ?? null) !== (props.clustering.kmeansScope?.mask ?? null)) &&
     !props.clustering.kmeansComputing &&
-    !props.clustering.overlayLoading,
+    (kTarget.value !== props.clustering.kmeans?.k ||
+      kmeansScopeRoi.value?.mask !== props.clustering.kmeans?.scope?.mask),
 )
 
 const kmeansRunClass = computed(() => {
@@ -94,13 +121,9 @@ function runKmeans() {
   if (canRunKmeans.value) props.clustering.runKmeans(kTarget.value, kmeansScopeRoi.value)
 }
 
-function onKmeansClick() {
-  if (props.clustering.kmeansVisible || props.clustering.kmeansK !== null) {
-    // A result already exists (or is showing) - plain toggle.
-    props.clustering.toggleOverlay('kmeans')
-    return
-  }
-  runKmeans()
+function onOverlayClick(kind: OverlayKind) {
+  if (kind === 'kmeans' && !props.clustering.kmeans) runKmeans()
+  else props.clustering.toggleOverlay(kind)
 }
 
 // Recover the enable state when the task turns out ready - either from the
@@ -111,16 +134,6 @@ watch(
   (ready) => {
     if (ready) computationEnabled.value = true
   },
-)
-
-function isClusterSelected(id: number): boolean {
-  return props.clustering.selectedKmeansIds === null || props.clustering.selectedKmeansIds.has(id)
-}
-
-const selectedClusterCount = computed(() =>
-  props.clustering.selectedKmeansIds === null
-    ? props.clustering.kmeansClusters.length
-    : props.clustering.selectedKmeansIds.size,
 )
 
 async function onToggleComputation(e: Event) {
@@ -138,9 +151,8 @@ async function onToggleComputation(e: Event) {
     }
   } else {
     computationEnabled.value = false
-    // Clear any active overlays when the user opts out.
-    if (props.clustering.umapVisible) props.clustering.toggleOverlay('umap')
-    if (props.clustering.kmeansVisible) props.clustering.toggleOverlay('kmeans')
+    // Hide the active overlay when the user opts out.
+    if (shown.value) props.clustering.toggleOverlay(shown.value.kind)
   }
 }
 
@@ -177,50 +189,31 @@ function cancelEnable() {
           type="checkbox"
           class="toggle toggle-sm toggle-primary"
           :checked="computationEnabled"
-          :disabled="clustering.clusteringCreating || clustering.overlayLoading"
+          :disabled="
+            clustering.clusteringCreating || clustering.overlayLoading || clustering.kmeansComputing
+          "
           @change="onToggleComputation"
         />
       </label>
 
       <div class="flex gap-2">
         <button
+          v-for="overlay in OVERLAYS"
+          :key="overlay.kind"
+          type="button"
           class="btn btn-sm flex-1 kawaru-text-68 rounded-lg transition-colors"
           :class="
-            !computationEnabled || !clustering.clusteringReady
+            !overlaysEnabled
               ? 'bg-base-200 dark:bg-base-300 text-base-content/40 border-base-300 dark:border-base-400 cursor-not-allowed'
-              : clustering.umapVisible
-                ? 'bg-teal-500 text-white border-teal-500'
-                : 'bg-teal-100 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800 hover:bg-teal-200 dark:hover:bg-teal-900'
+              : overlay === shown
+                ? overlay.on
+                : overlay.off
           "
-          :disabled="
-            !computationEnabled ||
-            !clustering.clusteringReady ||
-            clustering.overlayLoading ||
-            clustering.clusteringCreating
-          "
-          @click="clustering.toggleOverlay('umap')"
+          :disabled="!overlaysEnabled || (overlay.kind === 'kmeans' && clustering.kmeansComputing)"
+          :aria-pressed="overlay === shown"
+          @click="onOverlayClick(overlay.kind)"
         >
-          UMAP
-        </button>
-        <button
-          class="btn btn-sm flex-1 kawaru-text-68 rounded-lg transition-colors"
-          :class="
-            !computationEnabled || !clustering.clusteringReady
-              ? 'bg-base-200 dark:bg-base-300 text-base-content/40 border-base-300 dark:border-base-400 cursor-not-allowed'
-              : clustering.kmeansVisible
-                ? 'bg-rose-500 text-white border-rose-500'
-                : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800 hover:bg-rose-200 dark:hover:bg-rose-900'
-          "
-          :disabled="
-            !computationEnabled ||
-            !clustering.clusteringReady ||
-            clustering.overlayLoading ||
-            clustering.clusteringCreating ||
-            clustering.kmeansComputing
-          "
-          @click="onKmeansClick"
-        >
-          KMeans
+          {{ overlay.name }}
         </button>
       </div>
 
@@ -255,7 +248,7 @@ function cancelEnable() {
       </div>
       <!-- KMeans k and scope: rose like the KMeans button -->
       <div
-        v-else-if="computationEnabled && clustering.clusteringReady"
+        v-else-if="overlaysEnabled"
         class="flex flex-col gap-1.5 rounded-lg px-2.5 py-1.5 bg-rose-50 dark:bg-rose-950/40"
       >
         <div class="flex items-center gap-2">
@@ -358,92 +351,72 @@ function cancelEnable() {
       </div>
     </div>
 
-    <!-- Overlay opacity: one slider per active overlay -->
-    <div v-if="clustering.umapVisible" class="mt-3">
-      <div class="flex items-center justify-between font-semibold text-base-content mb-1">
-        <span>{{ $t('vizworkbench.overlay.umapOpacity') }}</span>
-        <span class="font-mono font-normal">{{ Math.round(clustering.umapAlpha / 2.55) }}%</span>
-      </div>
-      <input
-        type="range"
-        :min="0"
-        :max="255"
-        :value="clustering.umapAlpha"
-        class="range range-sm w-full [--range-fill:0] [--range-thumb:bg-teal-400] [--range-bg:theme(colors.teal.100)] dark:[--range-bg:theme(colors.teal.900)]"
-        @input="clustering.setOverlayAlpha('umap', +($event.target as HTMLInputElement).value)"
-      />
-      <button
-        class="btn btn-sm btn-ghost gap-1 mt-1.5 w-full kawaru-text-62"
-        :title="$t('vizworkbench.overlay.exportUmapHint')"
-        @click="clustering.exportUmapPng()"
-      >
-        <SvgIcon type="download" />
-        {{ $t('vizworkbench.overlay.exportUmap') }}
-      </button>
-    </div>
-    <div v-if="clustering.kmeansVisible" class="mt-3">
+    <!-- Opacity and PNG export of the shown overlay -->
+    <div v-if="shown" class="mt-3">
       <div class="flex items-center justify-between font-semibold text-base-content mb-1">
         <span>
-          {{ $t('vizworkbench.overlay.kmeansOpacity') }}
-          <span
-            v-if="clustering.kmeansK !== null"
-            class="ml-1.5 font-mono font-normal text-base-content/60"
-            >(k={{ clustering.kmeansK }})</span
+          {{ $t('vizworkbench.overlay.opacity', { name: shown.name }) }}
+          <span v-if="shownKmeans" class="ml-1.5 font-mono font-normal text-base-content/60"
+            >(k={{ shownKmeans.k }})</span
           >
         </span>
-        <span class="font-mono font-normal">{{ Math.round(clustering.kmeansAlpha / 2.55) }}%</span>
+        <span class="font-mono font-normal"
+          >{{ Math.round(clustering.overlayAlpha[shown.kind] / 2.55) }}%</span
+        >
       </div>
       <p
-        v-if="clustering.kmeansScope"
+        v-if="shownKmeans?.scope"
         data-testid="kmeans-scope"
         class="-mt-0.5 mb-1 truncate text-base-content/60"
-        :title="clustering.kmeansScope.label"
+        :title="shownKmeans.scope.label"
       >
-        {{ $t('vizworkbench.overlay.kmeansScope') }} · {{ clustering.kmeansScope.label }}
+        {{ $t('vizworkbench.overlay.kmeansScope') }} · {{ shownKmeans.scope.label }}
       </p>
       <input
         type="range"
-        :min="0"
-        :max="255"
-        :value="clustering.kmeansAlpha"
-        class="range range-sm w-full [--range-fill:0] [--range-thumb:bg-rose-400] [--range-bg:theme(colors.rose.100)] dark:[--range-bg:theme(colors.rose.900)]"
-        @input="clustering.setOverlayAlpha('kmeans', +($event.target as HTMLInputElement).value)"
+        min="0"
+        max="255"
+        :value="clustering.overlayAlpha[shown.kind]"
+        class="range range-sm w-full [--range-fill:0]"
+        :class="shown.range"
+        :aria-label="$t('vizworkbench.overlay.opacity', { name: shown.name })"
+        @input="clustering.setOverlayAlpha(shown.kind, +($event.target as HTMLInputElement).value)"
       />
       <button
+        type="button"
         class="btn btn-sm btn-ghost gap-1 mt-1.5 w-full kawaru-text-62"
-        :title="$t('vizworkbench.overlay.exportKmeansHint')"
-        @click="clustering.exportKmeansPng()"
+        :title="$t('vizworkbench.overlay.exportHint', { name: shown.name })"
+        @click="clustering.exportOverlay(shown.kind)"
       >
         <SvgIcon type="download" />
-        {{ $t('vizworkbench.overlay.exportKmeans') }}
+        {{ $t('vizworkbench.overlay.exportPng', { name: shown.name }) }}
       </button>
 
       <!-- Cluster picker: also drives the export mask -->
-      <div
-        v-if="clustering.kmeansClusters.length"
-        class="mt-2 pt-2 border-t border-base-content/15"
-      >
+      <div v-if="shownKmeans" class="mt-2 pt-2 border-t border-base-content/15">
         <h3 class="kawaru-text-75 font-semibold text-base-content mb-1">
           {{ $t('vizworkbench.overlay.clusters') }}
           <span class="font-mono font-normal text-base-content/60">
-            {{ selectedClusterCount }}/{{ clustering.kmeansClusters.length }}
+            {{ clustering.selectedKmeansIds?.size ?? shownKmeans.clusters.length }}/{{
+              shownKmeans.clusters.length
+            }}
           </span>
         </h3>
         <div class="grid grid-cols-2 gap-x-3 gap-y-0.5 max-h-48 overflow-y-auto">
           <label
-            v-for="c in clustering.kmeansClusters"
+            v-for="c in shownKmeans.clusters"
             :key="c.id"
             class="flex items-center gap-1.5 py-1 cursor-pointer select-none kawaru-text-75"
           >
             <input
               type="checkbox"
               class="checkbox checkbox-xs checkbox-primary"
-              :checked="isClusterSelected(c.id)"
+              :checked="isSelected(clustering.selectedKmeansIds, c.id)"
               @change="clustering.toggleKmeansCluster(c.id)"
             />
             <span
               class="w-3 h-3 rounded-sm border border-base-content/30 shrink-0"
-              :style="{ backgroundColor: `rgb(${c.color[0]},${c.color[1]},${c.color[2]})` }"
+              :style="{ backgroundColor: rgbCss(c.color) }"
             ></span>
             <span class="text-base-content truncate">{{
               $t('vizworkbench.kmeans.cluster', { id: c.id })
@@ -452,24 +425,20 @@ function cancelEnable() {
         </div>
         <div class="flex gap-2 mt-2">
           <button
+            type="button"
             class="btn btn-ghost btn-sm flex-1 kawaru-text-62"
             @click="clustering.selectAllKmeansClusters()"
           >
             {{ $t('vizworkbench.mask.all') }}
           </button>
           <button
+            type="button"
             class="btn btn-ghost btn-sm flex-1 kawaru-text-62"
             @click="clustering.clearKmeansClusters()"
           >
             {{ $t('common.action.clear') }}
           </button>
         </div>
-      </div>
-      <div
-        v-else-if="!clustering.kmeansLabelsAvailable"
-        class="mt-2 pt-2 border-t border-base-content/15 text-base-content/50"
-      >
-        {{ $t('vizworkbench.overlay.runHint') }}
       </div>
     </div>
 

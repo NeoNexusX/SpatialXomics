@@ -5,6 +5,7 @@
  */
 import { computed, shallowRef } from 'vue'
 import { ChevronUpIcon, Minimize2Icon } from '@lucide/vue'
+import { formatNumber } from '@/shared/utils/format'
 import type { UsageSummary } from '../../plugins/llm'
 import { Button } from '../ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
@@ -32,9 +33,9 @@ const percent = computed(() => {
 })
 
 const formattedUsed = computed(
-  () => `${props.estimated === false ? '' : '≈ '}${props.used.toLocaleString()}`,
+  () => `${props.estimated === false ? '' : '≈ '}${formatNumber(props.used)}`,
 )
-const formattedLimit = computed(() => props.limit.toLocaleString())
+const formattedLimit = computed(() => formatNumber(props.limit))
 /** 压缩期间面板没有可看的东西，点完直接收起，进度由消息列表反馈 */
 function onCompact(): void {
   open.value = false

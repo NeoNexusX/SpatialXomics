@@ -9,8 +9,10 @@
 常用业务图标优先使用全局组件 `SvgIcon`。`type` 是 `src/shared/components/svgIcons.ts` 中 `ICON_MAP` 的键，会经过 TypeScript 校验。
 
 ```vue
-<SvgIcon type="warning" class="h-5 w-5 text-warning" />
+<SvgIcon type="warning" class="text-warning" />
 ```
+
+图标跟随所在位置的字号，默认 1.125em。这条规则在 `src/style.css` 里，不属于任何 `@layer`，优先级高于 Tailwind 工具类，所以直接写 `h-*`、`w-*`、`size-*` 不生效；需要固定尺寸时加 `!`，如 `size-5!`。
 
 如果一个图标在多处使用，或业务语义不应绑定具体图标名，就把它加入 `ICON_MAP`。
 

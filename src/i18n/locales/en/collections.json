@@ -47,24 +47,17 @@
       "create": "Create Collection",
       "noResultsTitle": "No collections found",
       "noResultsDesc": "No collections match “{query}”. Try a different keyword.",
+      "noFilterMatchDesc": "No collections match the current filters.",
       "clearSearch": "Clear Search",
       "target": "collections"
     },
     "toolbar": {
       "searchPlaceholder": "Search collections",
       "mineOnly": "My collections only",
-      "sortAria": "Sort order",
       "sortUpdated": "Sort by updated time"
     },
     "filter": {
-      "addFilter": "Add filter",
-      "any": "Any",
-      "placeholder": {
-        "name": "Collection name",
-        "title": "Title",
-        "journal": "Journal name",
-        "owner": "Owner username"
-      }
+      "ownerPlaceholder": "Owner username"
     },
     "form": {
       "step3": "Step 3: Collection Details",
@@ -91,9 +84,6 @@
       "removeTitle": "Remove from collection",
       "removeAria": "Remove {name}",
       "empty": "No datasets selected yet — pick datasets from the list above."
-    },
-    "thumb": {
-      "defaultAlt": "Dataset preview"
     },
     "metaForm": {
       "editedByHand": "Edited by hand.",
@@ -146,13 +136,11 @@
       "leaveMessage": "Your dataset selection and collection details will be lost."
     },
     "overview": {
-      "sessionLostDesc": "Please navigate from Collections to view details.",
       "backToCollections": "Back to Collections",
       "notFound": "Collection not found",
       "target": "collection",
       "addMembers": "Add Members",
       "addButton": "Add datasets | Add {count} dataset | Add {count} datasets",
-      "shareLink": "Share link: {url}",
       "memberLimitHint": "This collection already holds the maximum of {max} datasets, so no more can be added."
     },
     "public": {

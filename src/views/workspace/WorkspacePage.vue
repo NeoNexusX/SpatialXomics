@@ -22,7 +22,7 @@
           type="button"
           class="btn btn-primary btn-md sm:btn-lg w-full sm:w-auto kawaru-text-87"
           :disabled="checking"
-          @click="onNewTask"
+          @click="router.push({ name: 'NewAnalysis' })"
         >
           <span v-if="checking" class="loading loading-spinner loading-sm"></span>
           {{ $t('workspace.dashboard.newTask') }}
@@ -67,59 +67,56 @@
             v-model="searchQuery"
             :placeholder="$t('common.input.searchDatasets')"
             class="flex-1 sm:w-72 sm:flex-none"
-            @update:model-value="onQueryInput"
-            @search="onSearch"
+            @update:model-value="!$event && applySearch('')"
+            @search="applySearch(searchQuery)"
           />
-          <button class="btn btn-primary shrink-0 kawaru-text-100" @click="onSearch">
+          <button
+            class="btn btn-primary shrink-0 kawaru-text-100"
+            @click="applySearch(searchQuery)"
+          >
             {{ $t('common.action.search') }}
           </button>
         </div>
       </div>
+      <LoadErrorAlert
+        v-if="error"
+        class="mb-4"
+        :target="$t('workspace.dashboard.recentResults')"
+        :message="error"
+        @retry="fetchPage()"
+      />
       <WorkspaceTable
+        v-if="!error || recentResults.length"
         :rows="recentResults"
         :loading="loading"
-        @delete="onDeleteClick"
-        @view-error="showErrorModal"
+        @delete="deleteConfirm.open"
+        @view-error="errorMessage = $event"
       />
     </section>
 
-    <!-- Pagination -->
-    <PaginationFooter
-      :current-page="meta.current_page"
-      :total-pages="meta.total_pages"
-      :total-items="meta.total_records"
-      :size="size"
-      :page-range="pagination"
-      @go-to-page="goToPage"
-      @change-size="changeSize"
-    />
-
-    <!-- Delete Confirmation Modal -->
+    <PaginationFooter :meta="meta" :size="size" @go-to-page="goToPage" @change-size="changeSize" />
 
     <ConfirmDialog
       :open="deleteConfirm.isOpen"
       :title="$t('workspace.dashboard.deleteTitle')"
       :message="$t('workspace.dashboard.deleteMessage')"
       :confirm-label="$t('common.action.delete')"
-      :danger="true"
-      :loading="deleteConfirm.deleting"
+      danger
       @confirm="deleteConfirm.confirm"
       @cancel="deleteConfirm.cancel"
     />
 
-    <!-- Error Modal for failed processes -->
+    <!-- 失败任务的错误详情 -->
     <ConfirmDialog
-      :open="isErrorModalOpen"
+      :open="!!errorMessage"
       :title="$t('workspace.dashboard.failedTitle')"
       hide-confirm
-      @cancel="isErrorModalOpen = false"
+      @cancel="errorMessage = ''"
     >
-      <div>
-        <p class="font-medium">{{ $t('workspace.dashboard.errorDetails') }}</p>
-        <p class="mt-2 kawaru-text-87 text-base-content/70 whitespace-pre-wrap break-all">
-          {{ errorModalMessage }}
-        </p>
-      </div>
+      <p class="font-medium">{{ $t('workspace.dashboard.errorDetails') }}</p>
+      <p class="mt-2 kawaru-text-87 text-base-content/70 whitespace-pre-wrap break-all">
+        {{ errorMessage }}
+      </p>
     </ConfirmDialog>
   </div>
 </template>
@@ -130,6 +127,7 @@ import { useRouter } from 'vue-router'
 import SummaryCard from '@/features/workspace/dashboard/components/SummaryCard.vue'
 import WorkspaceTable from '@/features/workspace/dashboard/components/WorkspaceTable.vue'
 import ConfirmDialog from '@/shared/components/ConfirmDialog.vue'
+import LoadErrorAlert from '@/shared/components/LoadErrorAlert.vue'
 import PaginationFooter from '@/shared/components/PaginationFooter.vue'
 import SearchInput from '@/shared/components/SearchInput.vue'
 import { useWorkspaceDashboard } from '@/features/workspace/dashboard/composables/useWorkspaceDashboard'
@@ -142,55 +140,23 @@ const {
   recentResults,
   summary,
   loading,
+  error,
   size,
   meta,
-  pagination,
+  fetchPage,
   goToPage,
   changeSize,
   deleteResult,
   applySearch,
 } = useWorkspaceDashboard()
 
-// ---- 结果列表搜索（服务端按源文件名模糊匹配） ----
-// 输入框内容先落在 searchQuery，回车或点 Search 才提交给 composable，
-// 因此只在提交后触发请求；清空输入框（✕）立即取消筛选。
 const searchQuery = ref('')
 
-function onSearch() {
-  applySearch(searchQuery.value)
-}
+const deleteConfirm = useConfirmDelete({ onDelete: deleteResult })
 
-function onQueryInput(v: string) {
-  searchQuery.value = v
-  if (!v) applySearch('')
-}
+/** 要查看详情的失败任务的错误信息，空串表示没打开 */
+const errorMessage = ref('')
 
-// Delete — shared composable
-const deleteConfirm = useConfirmDelete({
-  onDelete: async (id) => {
-    await deleteResult(id)
-  },
-})
-
-// Error modal for failed processes
-const isErrorModalOpen = ref(false)
-const errorModalMessage = ref('')
-
-function showErrorModal(message: string) {
-  errorModalMessage.value = message
-  isErrorModalOpen.value = true
-}
-
-function onDeleteClick(id: string) {
-  deleteConfirm.open(id)
-}
-
-// ---- 新建分析前的数量检查 ----
-// 检查在 /workspace/new 的路由守卫里，工作台按钮和导航栏入口共用；
-// 这里只反映检查中的 loading 状态，达到数量时的提醒框挂在全局（App.vue）。
+// 新建分析前的数量检查在 /workspace/new 的路由守卫里，这里只反映检查中的状态
 const { checking } = useAnalysisQuota()
-
-function onNewTask() {
-  void router.push({ name: 'NewAnalysis' })
-}
 </script>

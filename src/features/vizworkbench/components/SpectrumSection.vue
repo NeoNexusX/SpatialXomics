@@ -2,26 +2,25 @@
 import { computed } from 'vue'
 import AverageSpectrum from '@/features/vizworkbench/components/visuals/AverageSpectrum.vue'
 import {
-  mzAxisRef,
-  meanChartData,
-  spectrumLoading,
-  spectrumError,
-  findClosestMzIndex,
   loadMeanSpectrum,
-  isProfileSpectrum,
-  pixelSpectrum,
-  pixelSpectrumLoading,
-  pixelSpectrumError,
-  requestedPixelIndex,
   loadPixelSpectrum,
-  spectrumView,
-  setSpectrumView,
 } from '@/features/vizworkbench/composables/useZarrIonImage'
-import {
-  buildSpectrumChartData,
-  formatSpectrumIntensity,
-} from '@/features/vizworkbench/utils/spectrumChartData'
+import { formatIntensity } from '@/features/vizworkbench/utils/formatIntensity'
+import { buildSpectrumChartData } from '@/features/vizworkbench/utils/spectrumChartData'
+import { findClosestMzIndex } from '@/services/zarr/ionRead'
 import type { DataMode } from '@/services/zarr/types/zarr'
+import {
+  meanSpectrumRef,
+  mzAxisRef,
+  pixelSpectrum,
+  pixelSpectrumError,
+  pixelSpectrumLoading,
+  requestedPixelIndex,
+  setSpectrumView,
+  spectrumError,
+  spectrumLoading,
+  spectrumView,
+} from '@/services/zarr/zarrSharedState'
 import { formatNumber } from '@/shared/utils/format'
 import { t } from '@/i18n'
 
@@ -50,10 +49,6 @@ function onSelectMz(mz: number) {
   if (idx >= 0) emit('select-mz-index', idx)
 }
 
-async function onRetryMeanSpectrum() {
-  await loadMeanSpectrum()
-}
-
 // ---- 像素谱：processed 只有像素谱；continuous 在平均谱 / 像素谱之间切换 ----
 
 const isContinuous = computed(() => props.dataMode === 'continuous')
@@ -64,13 +59,20 @@ const showingPixel = computed(
 )
 
 /**
- * 像素谱 chartData。processed 的逐像素谱只存实测点，一律过滤零值；
- * continuous 的像素谱是共享 m/z 轴上的稠密行，零值规则与平均谱一致（profile 保留）。
+ * 折线图（profile）要保留零值，见 buildSpectrumChartData。processed 的逐像素谱只存
+ * 实测点，一律过滤零值。
  */
-const pixelChartData = computed<[number, number][]>(() => {
+const keepZeros = computed(() => isContinuous.value && props.spectrumMode === 'profile')
+
+const meanChartData = computed(() => {
+  const axis = mzAxisRef.value
+  const mean = meanSpectrumRef.value
+  return axis && mean ? buildSpectrumChartData(axis, mean, keepZeros.value) : []
+})
+
+const pixelChartData = computed(() => {
   const spec = pixelSpectrum.value
-  if (!spec) return []
-  return buildSpectrumChartData(spec.mz, spec.intensity, isContinuous.value && isProfileSpectrum())
+  return spec ? buildSpectrumChartData(spec.mz, spec.intensity, keepZeros.value) : []
 })
 
 /** 当前谱图数据（根据模式与视图选择） */
@@ -104,13 +106,9 @@ const emptyText = computed(() =>
 )
 
 /** 当前谱图重试 */
-async function onRetry() {
-  if (showingPixel.value) {
-    const idx = requestedPixelIndex.value
-    if (idx !== null) await loadPixelSpectrum(idx)
-  } else {
-    await onRetryMeanSpectrum()
-  }
+function onRetry() {
+  if (!showingPixel.value) return loadMeanSpectrum()
+  if (requestedPixelIndex.value !== null) return loadPixelSpectrum(requestedPixelIndex.value)
 }
 
 // ---- 底部统计信息 ----
@@ -123,7 +121,7 @@ const pixelIntensityRange = computed(() => {
     min = Math.min(min, intensity)
     max = Math.max(max, intensity)
   }
-  return `${formatSpectrumIntensity(min)} – ${formatSpectrumIntensity(max)}`
+  return `${formatIntensity(min)} – ${formatIntensity(max)}`
 })
 
 /** continuous 模式的底部统计 */

@@ -2,32 +2,19 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import CollectionMemberList from '../CollectionMemberList.vue'
-import type { CollectionMember } from '../../types/collection'
+import { mapItemToDataset } from '@/features/datasets/mappers/datasetMapper'
 import { i18n, loadCoreMessages, loadFeatureMessages } from '@/i18n'
 
-// 成员行没带的样本 / 采集元数据一律归一成 null；成员列表只用 publicId / filename / imagePath
-const NO_METADATA = {
-  organism: null,
-  organismPart: null,
-  sampleStabilization: null,
-  sampleGrowthConditions: null,
-  tissueModification: null,
-  polarity: null,
-  ionSource: null,
-  analyzer: null,
-}
-
-const members = (n: number): CollectionMember[] =>
-  Array.from({ length: n }, (_, i) => ({
-    publicId: `pub-${i}`,
-    imagePath: `images/file_${i}/`,
-    filename: `file-${i}.imzML`,
-    size: 1024,
-    status: 'completed',
-    isPublic: true,
-    experimentType: 'MALDI',
-    ...NO_METADATA,
-  }))
+const members = (n: number) =>
+  Array.from({ length: n }, (_, i) =>
+    mapItemToDataset({
+      public_id: `pid${String(i).padStart(13, '0')}`,
+      filename: `file-${i}.imzML`,
+      size: 2048,
+      status: 'completed',
+      experiment_type: 'imzML',
+    }),
+  )
 
 const mountList = (props: Record<string, unknown> = {}) =>
   mount(CollectionMemberList, {
@@ -40,6 +27,13 @@ const mountList = (props: Record<string, unknown> = {}) =>
 beforeAll(() =>
   Promise.all([loadCoreMessages('en'), loadFeatureMessages('collections')]),
 )
+
+it('shows the full file name, type, status and size of each member', () => {
+  const text = mountList().text()
+  expect(text).toContain('file-0.imzML')
+  expect(text).toContain('imzML · Completed')
+  expect(text).toContain('2.0 KB')
+})
 
 describe('CollectionMemberList 调序控件门控', () => {
   it('manageMode 下浏览态（未开 Edit）不显示调序控件，但显示多选框', () => {

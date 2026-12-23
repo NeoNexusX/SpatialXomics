@@ -56,6 +56,29 @@ describe('server tools in ctx.tools', () => {
     expect(() => ctx.tools.registerServer(SERVER)).toThrow('already registered')
   })
 
+  it("drops a plugin's tools when that plugin is unloaded, so the names are free again", async () => {
+    const ctx = await setup()
+    const client = defineTool({
+      name: 'client',
+      description: 'x',
+      parameters: {},
+      execute: async () => 'x',
+    })
+    const plugin = {
+      inject: ['tools'],
+      apply(scope: Context) {
+        scope.tools.register(client)
+        scope.tools.registerServer(SERVER)
+      },
+    }
+    const fiber = await ctx.plugin(plugin)
+    expect(ctx.tools.schemas()).toHaveLength(2)
+    await fiber.dispose()
+    expect(ctx.tools.schemas()).toEqual([])
+    await ctx.plugin(plugin)
+    expect(ctx.tools.schemas()).toHaveLength(2)
+  })
+
   it('rejects a non-positive search budget', async () => {
     const ctx = await setup()
     expect(() =>

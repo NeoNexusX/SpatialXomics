@@ -7,9 +7,9 @@
  * 服务不可用时上抛本地化错误（页面错误态 + 重试），不回退样本。
  */
 import { t } from '@/i18n'
-import { compoundUrl } from '@/features/vizworkbench/utils/annotation/format'
+import { compoundUrl } from '@/shared/chem/compoundUrl'
 import { downloadSiDbCsv, listSiDbPage } from '../api/siDb'
-import { fetchSiDbCsv, probeSiDbCsv } from '../api/siDbApi'
+import { fetchSiDbCsv, probeSiDbSize } from '../api/siDbApi'
 import type { DatabaseSource } from '../types/database'
 
 /** Origin 词表显示文字；key 是数据里的英文原值，表里没有的原样显示（vocabLabels.ts 同款约定） */
@@ -81,13 +81,19 @@ export const hmdbSource: DatabaseSource = {
       kind: 'number-range',
       key: 'mass',
       label: () => t('databases.hmdb.filter.mass'),
-      minPlaceholder: () => t('databases.hmdb.filter.massMin'),
-      maxPlaceholder: () => t('databases.hmdb.filter.massMax'),
+      placeholder: {
+        min: () => t('databases.hmdb.filter.massMin'),
+        max: () => t('databases.hmdb.filter.massMax'),
+      },
     },
   ],
   download: { label: () => t('databases.hmdb.download'), run: downloadSiDbCsv },
   // 注释面板「平台库」导入：整库 CSV 先按文件保存（Chromium，默认下载文件夹）再
-  // 解析，之后可复用已保存的文件；probe 只换元信息、用于判断本地副本是否过期
-  csvImport: { suggestedFileName: 'SI_DB.csv', fetch: fetchSiDbCsv, probe: probeSiDbCsv },
+  // 解析，之后可复用已保存的文件；probeSize 用于判断本地副本是否过期
+  csvImport: {
+    suggestedFileName: 'SI_DB.csv',
+    fetch: fetchSiDbCsv,
+    probeSize: probeSiDbSize,
+  },
   fetcher: listSiDbPage,
 }

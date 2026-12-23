@@ -87,23 +87,14 @@ export const REGION_PALETTE: readonly RGB[] = ALL.map(([r, g, b]) => ({ r, g, b 
 export const KMEANS_COLOR_COUNT = TAB20.length // 20
 
 /**
- * Fixed identity colors for comparison groups A/B. Chosen as a colorblind-safe
- * blue/orange pair (the conventional A/B contrast in MSI tools), deliberately
- * outside the tab20-derived palette hues used by clusters/ROIs so the compared
- * groups never read as "just another region".
+ * Fixed identity colors of the comparison groups: a colorblind-safe blue/orange
+ * pair, deliberately outside the tab20-derived hues of clusters and ROIs so a
+ * group never reads as "just another region".
  */
-export const COMPARISON_A_RGB: RGB = { r: 37, g: 99, b: 235 } // #2563eb blue-600
-export const COMPARISON_B_RGB: RGB = { r: 234, g: 88, b: 12 } // #ea580c orange-600
-
-/**
- * Fill alpha per group in the region preview thumbnail. B is painted second
- * with lower alpha so A/B overlap shows through instead of reading as B-only.
- */
-export const COMPARISON_A_ALPHA = 0.75
-export const COMPARISON_B_ALPHA = 0.45
-
-/** First palette index available to ROIs (kmeans never reaches this far). */
-export const ROI_COLOR_OFFSET = KMEANS_COLOR_COUNT
+export const COMPARISON_RGB: Record<'a' | 'b', RGB> = {
+  a: { r: 37, g: 99, b: 235 }, // #2563eb blue-600
+  b: { r: 234, g: 88, b: 12 }, // #ea580c orange-600
+}
 
 /** Color for a KMeans cluster id (wraps if k somehow exceeds the table). */
 export function kmeansColor(id: number): RGB {
@@ -111,13 +102,13 @@ export function kmeansColor(id: number): RGB {
 }
 
 /**
- * Color for the n-th ROI (0-based). Starts at ROI_COLOR_OFFSET so ROIs never
- * share a color with any KMeans cluster (k <= 20); wraps inside the ROI block
- * only after 30 ROIs.
+ * Color for the n-th ROI (0-based). Starts after the KMeans slots so ROIs never
+ * share a color with any cluster (k <= 20); wraps inside the ROI block only after
+ * 30 ROIs.
  */
 export function roiColorAt(index: number): RGB {
-  const span = REGION_PALETTE.length - ROI_COLOR_OFFSET
-  return REGION_PALETTE[ROI_COLOR_OFFSET + (index % span)]!
+  const span = REGION_PALETTE.length - KMEANS_COLOR_COUNT
+  return REGION_PALETTE[KMEANS_COLOR_COUNT + (index % span)]!
 }
 
 /** "rgb(r,g,b)" CSS string - usable anywhere a CSS color is accepted,
@@ -128,6 +119,11 @@ export function rgbCss(c: RGB): string {
 
 /** Contrasting colors used in order for individual shapes in an ROI draft. */
 export const ROI_SHAPE_COLORS = [0, 2, 25, 5, 19, 23].map((index) => rgbCss(roiColorAt(index)))
+
+/** "#rrggbb", the only format `<input type="color">` accepts. */
+export function rgbToHex({ r, g, b }: RGB): string {
+  return `#${[r, g, b].map((value) => value.toString(16).padStart(2, '0')).join('')}`
+}
 
 /** Parse a hex or CSS rgb(...) color string back to RGB. */
 export function hexToRgb(color: string): RGB | null {

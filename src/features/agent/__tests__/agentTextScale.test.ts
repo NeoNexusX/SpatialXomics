@@ -12,7 +12,6 @@ beforeAll(() => loadCoreMessages('en'))
 
 beforeEach(() => {
   localStorage.clear()
-  useAgentTextScale().reset()
   document.documentElement.style.removeProperty('--agent-text-scale')
 })
 afterEach(() => localStorage.clear())

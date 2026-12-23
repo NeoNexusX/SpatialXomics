@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
-import SvgIcon from '@/shared/components/SvgIcon.vue'
 
 const props = defineProps<{
   side: 'left' | 'right'

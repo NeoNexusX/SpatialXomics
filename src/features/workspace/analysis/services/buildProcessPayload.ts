@@ -1,10 +1,15 @@
-import { buildParamKey } from '@/features/workspace/analysis/composables/usePreprocessingMethods'
+import type { FilePublicId } from '@/features/datasets/types/dataset'
+import {
+  buildParamKey,
+  type MethodGroup,
+  type MethodItem,
+} from '@/features/workspace/analysis/composables/usePreprocessingMethods'
 
 interface BuildProcessPayloadOptions {
-  selectedDataset: any
+  filePublicId: FilePublicId
   selectedMethods: Record<string, string>
   methodParams: Record<string, string | number>
-  methodGroups: any[]
+  methodGroups: MethodGroup[]
 }
 
 const BACKEND_ALGORITHM_KEYS: Record<string, string> = {
@@ -15,78 +20,42 @@ const BACKEND_ALGORITHM_KEYS: Record<string, string> = {
   align: 'peak_align',
 }
 
-/**
- * 读取某方法的参数写入 params：text/float 类型的空值（'' / undefined / 'none'）跳过，
- * 其余取用户输入，缺省回落到参数默认值。align 与通用分支共用。
- */
-function collectParams(
-  options: BuildProcessPayloadOptions,
-  groupKey: string,
-  methodId: string,
-  method: any,
-  params: Record<string, any>,
-) {
-  if (!method?.params) return
-  for (const param of method.params) {
-    const raw = options.methodParams[buildParamKey(groupKey, methodId, param.key)]
-    // 文本参数去掉首尾空格再判断：只敲了空格的输入框看起来是空的，不该原样提交
-    const value = param.type === 'text' && typeof raw === 'string' ? raw.trim() : raw
-    if (
-      (param.type === 'text' || param.type === 'float') &&
-      (value === '' || value === undefined || value === 'none')
-    ) {
-      continue
-    }
-    params[param.key] = value ?? param.default
-  }
+/** 界面上不提供、固定带上的参数 */
+const FIXED_PARAMS: Record<string, Record<string, unknown>> = {
+  pick: { backend: 'python' },
+  align: { units: 'ppm', binratio: 2 },
 }
 
+/** 方法的参数表：text / float 留空表示用后端默认值，不提交 */
+function collectParams(
+  groupKey: string,
+  method: MethodItem,
+  methodParams: Record<string, string | number>,
+): Record<string, unknown> {
+  const params: Record<string, unknown> = {}
+  for (const { key, type, default: fallback } of method.params ?? []) {
+    const raw = methodParams[buildParamKey(groupKey, method.id, key)]
+    // 只敲了空格的输入框看起来是空的，不该原样提交
+    const value = type === 'text' && typeof raw === 'string' ? raw.trim() : raw
+    if ((type === 'text' || type === 'float') && (value === '' || value === undefined)) continue
+    params[key] = value ?? fallback
+  }
+  return params
+}
+
+/** POST /processes 的请求体 */
 export function buildProcessPayload(options: BuildProcessPayloadOptions) {
-  const algorithms: Record<string, any> = {}
-
+  const algorithms: Record<string, Record<string, unknown>> = {}
   for (const group of options.methodGroups) {
-    const methodId = options.selectedMethods[group.key]
-    if (!methodId) continue
-
     const backendKey = BACKEND_ALGORITHM_KEYS[group.key]
-    if (!backendKey) continue
-
-    if (group.key === 'align') {
-      // peak_align has no "method" field in backend spec
-      const method = group.methods.find((item: any) => item.id === methodId)
-      const params: Record<string, any> = {}
-
-      collectParams(options, group.key, methodId, method, params)
-
-      params.units = 'ppm'
-      params.binratio = 2
-
-      algorithms[backendKey] = params
-      continue
+    const method = group.methods.find((item) => item.id === options.selectedMethods[group.key])
+    if (!backendKey || !method) continue
+    algorithms[backendKey] = {
+      // 后端的 peak_align 只有一种算法，没有 method 字段
+      ...(group.key !== 'align' && { method: method.id }),
+      ...collectParams(group.key, method, options.methodParams),
+      ...FIXED_PARAMS[group.key],
     }
-
-    if (group.key === 'baseline') {
-      algorithms[backendKey] = { method: methodId }
-      continue
-    }
-
-    const method = group.methods.find((item: any) => item.id === methodId)
-    if (!method) continue
-
-    const params: Record<string, any> = { method: methodId }
-
-    collectParams(options, group.key, methodId, method, params)
-
-    if (backendKey === 'peak_pick') {
-      params.backend = 'python'
-    }
-
-    algorithms[backendKey] = params
   }
-
-  return {
-    // 源文件以 public_id 标识（16 位字符串），禁止任何 Number() 转换
-    file_public_id: options.selectedDataset?.publicId ?? '',
-    algorithms,
-  }
+  return { file_public_id: options.filePublicId, algorithms }
 }

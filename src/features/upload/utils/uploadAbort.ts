@@ -12,6 +12,8 @@
  * 触发等）`abortIntentOf` 返回 null，落到保守分支：保留会话。
  */
 
+import { isAbortError } from '@/shared/utils/abortError'
+
 export type AbortIntent = 'user-cancel' | 'component-unmount'
 
 export interface UploadAbortReason {
@@ -37,21 +39,5 @@ export function abortIntentOf(err: unknown): AbortIntent | null {
  * 判错会让「用户已经点了取消」还继续退避重试十几秒。
  */
 export function isAbortLike(err: unknown): boolean {
-  const name = (err as { name?: unknown } | null)?.name
-  return name === 'AbortError' || name === 'cancel'
-}
-
-/** 拿信号自带的 reason；没有就退化成一个普通的 AbortError */
-export function reasonOf(signal?: AbortSignal): unknown {
-  return signal?.reason ?? new DOMException('Aborted by user', 'AbortError')
-}
-
-/**
- * 从任意抛出物里取文案。整个上传链路统一用它，不要用 `String(err)` ——
- * 上面那些 reason 是普通对象字面量而不是 Error，`String()` 会把它们
- * 变成 `"[object Object]"`。
- */
-export function messageOf(err: unknown): string {
-  const message = (err as { message?: unknown } | null)?.message
-  return typeof message === 'string' ? message : String(err)
+  return isAbortError(err) || (err as { name?: unknown } | null)?.name === 'cancel'
 }

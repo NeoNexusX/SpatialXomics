@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { useAnnotationSpatial } from '../useAnnotationSpatial'
 import type { SpatialJob } from '@/features/vizworkbench/types/annotation'
+import { ionDims, mzAxisRef, resetZarrSharedState } from '@/services/zarr/zarrSharedState'
 
 const { reads, failures } = vi.hoisted(() => ({
   /** 读过的峰，按发起读取的顺序 */
@@ -11,23 +12,17 @@ const { reads, failures } = vi.hoisted(() => ({
   failures: new Map<number, number>(),
 }))
 
-vi.mock('../useZarrIonImage', async () => {
-  const { ref } = await import('vue')
-  return {
-    mzAxisRef: ref(Float64Array.from({ length: 500 }, (_, i) => 100 + i)),
-    // 2×2 的小图：在途上限取最大的 256 张
-    getSharedZarrContext: () => ({ ionShape: { width: 2, height: 2 } }),
-    loadIonMatrixByIndex: async (idx: number) => {
-      reads.push(idx)
-      const left = failures.get(idx) ?? 0
-      if (left > 0) {
-        failures.set(idx, left - 1)
-        throw new Error('read failed')
-      }
-      return Float32Array.of(idx, idx, idx, idx)
-    },
-  }
-})
+vi.mock('@/services/zarr/ionRead', () => ({
+  loadIonMatrixByIndex: async (idx: number) => {
+    reads.push(idx)
+    const left = failures.get(idx) ?? 0
+    if (left > 0) {
+      failures.set(idx, left - 1)
+      throw new Error('read failed')
+    }
+    return Float32Array.of(idx, idx, idx, idx)
+  },
+}))
 
 interface Sent {
   axis: number
@@ -67,9 +62,16 @@ async function drain(sent: Sent[]) {
   }
 }
 
+beforeEach(() => {
+  mzAxisRef.value = Float64Array.from({ length: 500 }, (_, i) => 100 + i)
+  // 2×2 的小图：在途上限取最大的 256 张
+  ionDims.value = { width: 2, height: 2 }
+})
+
 afterEach(() => {
   reads.length = 0
   failures.clear()
+  resetZarrSharedState()
 })
 
 describe('useAnnotationSpatial', () => {

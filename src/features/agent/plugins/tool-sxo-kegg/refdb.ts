@@ -1,4 +1,6 @@
 /** Same-origin access to the SXO reference snapshot, never the live KEGG API. */
+import { isPng } from '../tools'
+
 export const REFDB_SOURCE = 'SXO RefDB (Kawaru reference snapshot)'
 
 export function refdbUrl(path: string): string {
@@ -56,5 +58,7 @@ export async function refdbXml(path: string, signal?: AbortSignal): Promise<stri
 
 export async function refdbPng(path: string, signal?: AbortSignal): Promise<Uint8Array> {
   const response = await refdbFetch(path, 'image/png', signal)
-  return new Uint8Array(await response.arrayBuffer())
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  if (!isPng(bytes)) throw new Error('SXO RefDB returned a non-PNG image; check the /sxo-refdb/ proxy')
+  return bytes
 }

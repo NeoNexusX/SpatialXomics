@@ -201,8 +201,7 @@ export default defineConfigWithVueTs(
     // 整条链确定、只有一级，不属于要消灭的叠乘。
     name: 'app/typography-scale-exceptions',
     files: [
-      'src/app/components/PageNavbar.vue',
-      'src/app/components/NavDrawer.vue',
+      'src/app/components/BrandName.vue',
       // 助手面板的 ui / ai-elements 组件：text-sm 等已在 agent-scope 内
       // 接到全局档位（见 features/agent/assets/shadcn-bridge.css）。
       'src/features/agent/components/ui/**/*.vue',

@@ -136,6 +136,21 @@ describe('annotation engine client (worker)', () => {
     await expect(pending).resolves.toEqual([])
   })
 
+  it('starts no worker once disposed, even for a file that was still being read', async () => {
+    const { engine, handlers } = setup()
+    engine.dispose()
+    let settled = false
+    const done = () => (settled = true)
+    engine.loadDb('late.csv', dbCsv).then(done, done)
+    engine.run(request(1))
+    await expect(engine.spatial(1, 0, new Float32Array(16), 4, 4)).resolves.toEqual([])
+    await flushPromises()
+    expect(harness.worker).toBeNull()
+    expect(settled).toBe(false)
+    expect(handlers.onResult).not.toHaveBeenCalled()
+    expect(handlers.onError).not.toHaveBeenCalled()
+  })
+
   it('re-runs the request in progress on the main thread with the worker’s database', async () => {
     const { engine, handlers } = setup()
     const loading = engine.loadDb('lib.csv', dbCsv)

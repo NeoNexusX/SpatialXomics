@@ -82,9 +82,7 @@ export interface Candidate {
  * 按单同位素中性质量升序
  */
 export interface AnnotationDb {
-  id: string
   label: string
-  version: string
   mass: Float64Array
   formula: string[]
   /** 每个分子式的候选化合物 */

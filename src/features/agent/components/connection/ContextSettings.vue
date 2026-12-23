@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch, onScopeDispose } from 'vue'
 import { t } from '@/i18n'
+import { formatNumber } from '@/shared/utils/format'
 import { useModelCatalog } from '../../composables/useModelCatalog'
 import { endpointKey, type ResolvedEndpoint } from '../../plugins/connection'
 import {
@@ -17,7 +18,6 @@ import {
   type ReasoningEffort,
 } from '../../plugins/llm'
 import { whenAgentReady } from '../../bootstrap'
-import { readBlobText } from '../../plugins/attachments'
 import { Button } from '../ui/button'
 
 const props = defineProps<{ endpoint: ResolvedEndpoint | null; model: string }>()
@@ -75,7 +75,7 @@ const effortLabels = computed(() => ({
 }))
 
 function tokens(count: number) {
-  const exact = count.toLocaleString('en-US')
+  const exact = formatNumber(count)
   if (count === DEFAULT_CONTEXT_WINDOW) return '1M · ' + exact
   return count >= 1024 && count % 1024 === 0 ? count / 1024 + 'K · ' + exact : exact
 }
@@ -133,35 +133,28 @@ function save(): boolean {
 }
 defineExpose({ valid, save })
 
+/** 不传文件就是清除 */
+async function setInstructions(file?: File): Promise<void> {
+  const name = file?.name ?? ''
+  busy.value = true
+  try {
+    const { agent } = await whenAgentReady()
+    await agent.setInstructions(name, (await file?.text()) ?? '')
+    instructionName.value = name
+    error.value = ''
+  } catch (failure) {
+    error.value = String(failure)
+  } finally {
+    busy.value = false
+  }
+}
+
 async function importInstructions(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
-  busy.value = true
-  try {
-    const { agent } = await whenAgentReady()
-    await agent.setInstructions(file.name, await readBlobText(file))
-    instructionName.value = file.name
-    error.value = ''
-  } catch (failure) {
-    error.value = String(failure)
-  } finally {
-    busy.value = false
-    input.value = ''
-  }
-}
-
-async function removeInstructions(): Promise<void> {
-  busy.value = true
-  try {
-    await (await whenAgentReady()).agent.setInstructions('', '')
-    instructionName.value = ''
-    error.value = ''
-  } catch (failure) {
-    error.value = String(failure)
-  } finally {
-    busy.value = false
-  }
+  await setInstructions(file)
+  input.value = ''
 }
 
 let disposed = false
@@ -299,7 +292,7 @@ void whenAgentReady()
       />
       <div v-if="instructionName" class="flex items-center justify-between gap-2">
         <span class="kawaru-text-56 truncate">{{ instructionName }}</span>
-        <Button type="button" variant="ghost" size="xs" :disabled="busy" @click="removeInstructions">{{
+        <Button type="button" variant="ghost" size="xs" :disabled="busy" @click="setInstructions()">{{
           $t('common.action.clear')
         }}</Button>
       </div>

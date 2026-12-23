@@ -1,178 +1,86 @@
-import axios, { AxiosError } from 'axios'
-import { ENV } from '@/shared/config'
-import { authStorage } from '@/shared/auth/authStorage'
+import axios, { type AxiosError } from 'axios'
 import router from '@/router'
+import { authStorage } from '@/shared/auth/authStorage'
+import { loginRoute } from '@/shared/auth/loginRedirect'
+import { ENV } from '@/shared/config'
 
-// Top-level Response body
-interface ErrorResponse {
-  detail: FastAPIError[]
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    /** 401 时不清登录态、不跳登录页，由调用方自己处理 */
+    skipAuthRedirect?: boolean
+  }
 }
 
-// Response error model definition
-interface FastAPIError {
-  loc: string[]
-  msg: string
-  type: string
-}
-
-// Normalize backend error shapes into a readable string.
-// Handles FastAPI validation arrays ([{ loc, msg, type }]), objects with msg/message,
-// and plain strings. Objects/arrays without a message fall back to a safe JSON dump.
-export function formatErrorMessage(detail: unknown): string {
-  const safeStringify = (o: unknown) => {
-    try {
-      return JSON.stringify(o)
-    } catch {
-      return String(o)
-    }
-  }
-
-  if (detail == null) return 'Unknown Error'
-
-  // --- FastAPI-style array: [{ loc, msg, type }, ...] ---
-  if (Array.isArray(detail)) {
-    // Collect non-empty messages from all items
-    const messages = detail
-      .map((item) => (item as { msg?: string; message?: string })?.msg || (item as { msg?: string; message?: string })?.message || '')
-      .filter(Boolean)
-    if (messages.length > 0) {
-      return messages.join('; ')
-    }
-    // Fallback: no extractable message in any item
-    return safeStringify(detail) || 'Response Failed'
-  }
-
-  // --- Plain object: { msg } or { message } or { detail: "..." } ---
-  if (typeof detail === 'object') {
-    const obj = detail as Record<string, unknown>
-    // Recursively unwrap nested detail
-    if (obj.detail != null && (typeof obj.detail === 'string' || Array.isArray(obj.detail) || (typeof obj.detail === 'object' && (obj.detail as any)?.msg))) {
-      return formatErrorMessage(obj.detail)
-    }
-    const msg = obj.msg || obj.message
-    if (msg && typeof msg === 'string') return msg
-    return safeStringify(detail) || 'Response Failed'
-  }
-
-  return String(detail) || 'Response Failed'
+interface ErrorBody {
+  detail?: unknown
+  message?: unknown
+  msg?: unknown
 }
 
 /**
- * session 失效（401）时的内存态清理钩子。
- *
- * 本模块清 localStorage 后，Pinia 里的 token/user 仍是旧值（storage 事件只在
- * **其他**标签页触发，写入方自己收不到）。若不清，路由守卫会把「已失效但 store
- * 仍认为已登录」的用户从 /login 弹回业务页——历史上表现为过期 token 访问
- * /database 却落到数据集列表。authStore 在创建时注册本钩子同步清理。
+ * 把后端的错误说明整理成一句话。detail 可能是字符串、FastAPI 的校验数组 [{ loc, msg }]，
+ * 或后端自定义异常再包一层的 { detail: [{ msg }] }。
  */
+export function formatErrorMessage(detail: unknown): string {
+  if (detail == null) return 'Unknown Error'
+  if (Array.isArray(detail)) {
+    const messages = detail.map((item) => item?.msg || item?.message).filter(Boolean)
+    return messages.join('; ') || JSON.stringify(detail)
+  }
+  if (typeof detail === 'object') {
+    const { detail: inner, msg, message } = detail as ErrorBody
+    if (inner != null) return formatErrorMessage(inner)
+    const text = msg || message
+    return typeof text === 'string' ? text : JSON.stringify(detail)
+  }
+  return String(detail) || 'Response Failed'
+}
+
 let onUnauthorized: (() => void) | null = null
 
+/**
+ * authStore 注册的清理钩子。只清 localStorage 不够：storage 事件不在当前标签页触发，
+ * store 里的旧 token 会让路由守卫把用户从 /login 弹回业务页。
+ */
 export function registerUnauthorizedHandler(handler: () => void): void {
   onUnauthorized = handler
 }
 
-/**
- * Global 401 handler: any authenticated endpoint that rejects the token means
- * the session is dead. Clear the stored credentials so the request
- * interceptor stops attaching the stale token, reset the in-memory auth store,
- * and bounce to /login once (guarded by a module flag to avoid a redirect storm
- * when several requests fail together). Skipped when a skipAuthRedirect marker
- * is set on the config (e.g. logout itself, or a page that handles 401s on its
- * own).
- *
- * 公开路由上不跳登录：该页匿名本就可浏览（如 /datasets、分享页），过期 token
- * 只清会话，不该把访客踢走。需要登录态的页面仍按原逻辑跳转。
- */
-function handleUnauthorized(error: AxiosError<ErrorResponse>): void {
-  if ((error.config as any)?.skipAuthRedirect) return
-  if (error.response?.status !== 401) return
+/** 401 表示登录已失效：清掉登录态；当前页需要登录时跳到登录页，公开页匿名也能看，留在原地 */
+function handleUnauthorized(error: AxiosError): void {
+  if (error.response?.status !== 401 || error.config?.skipAuthRedirect) return
   authStorage.clearAuthData()
   onUnauthorized?.()
-  if (typeof window === 'undefined') return
-  // 当前路由只要不是全链路需要登录，就不触发登录跳转
-  if (!router.currentRoute.value.matched.some((record) => record.meta.requiresAuth)) return
-  const path = window.location.pathname
-  if (path === '/login' || path === '/register' || path === '/forgotpassword') return
-  // 必须 SPA 内导航：httpClient 由懒加载 chunk 引入，401 时 router 已就绪。
-  // 若用 window.location.assign 硬跳转会整页刷新，authStore 会重新读取
-  // localStorage——而此时 token 尚未被 authStore.logout() 清除（router.push 不
-  // 触发 storage 事件，本标签页拿不到跨标签同步），store 会带回已失效的 token，
-  // 已登录用户跳 /login 的守卫再把页面踢回受保护页，造成 /login ↔ 受保护页死循环
-  // （见 e2e/responsive.spec.ts 的历史回归）。
-  router.push({ path: '/login', query: { redirect: path + window.location.search } })
+  const { matched, fullPath } = router.currentRoute.value
+  if (matched.some((record) => record.meta.requiresAuth)) router.push(loginRoute(fullPath))
 }
 
-const error_catch = (error: AxiosError<ErrorResponse>) => {
+/** 后端的说明直接写进 error.message，调用方不用再解析响应体 */
+function onResponseError(error: AxiosError<ErrorBody>) {
   handleUnauthorized(error)
-  if (error.response?.data) {
-    const raw = (error.response.data as any) || {}
-
-    // If data is a plain string (e.g., text/plain response), try to parse it as JSON
-    let candidate: unknown
-    if (typeof raw === 'string') {
-      try {
-        const parsed = JSON.parse(raw)
-        candidate = parsed?.detail ?? parsed?.message ?? parsed?.msg ?? parsed
-      } catch {
-        candidate = raw
-      }
-    } else {
-      candidate = raw?.detail ?? raw?.message ?? raw?.msg ?? error.message ?? raw
-    }
-
-    const errorMessage = formatErrorMessage(candidate)
-    // set formatted message on the error and also on response.data for callers
-    try {
-      error.message = errorMessage
-    } catch {}
-    try {
-      ;(error.response.data as any).message = errorMessage
-    } catch {}
-  }
+  // 网关的 HTML 错误页之类没有这些字段，保留 axios 自己的 message
+  const body = error.response?.data
+  const detail = body?.detail ?? body?.message ?? body?.msg
+  if (detail != null) error.message = formatErrorMessage(detail)
   return Promise.reject(error)
 }
 
-// Authenticated API
+/** 带登录态的接口 */
 const auth_api = axios.create({ baseURL: ENV.apiBase })
-
-// Inject auth token
 auth_api.interceptors.request.use((config) => {
   const token = authStorage.getToken()
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
-  }
+  if (token) config.headers.Authorization = `Bearer ${token}`
   return config
 })
+auth_api.interceptors.response.use(undefined, onResponseError)
 
-auth_api.interceptors.response.use((response) => response, error_catch)
-
-// Public API
+/** 公开接口 */
 const api = axios.create({ baseURL: ENV.apiBase })
+api.interceptors.response.use(undefined, onResponseError)
 
-// Public API response interceptor
-api.interceptors.response.use((response) => response, error_catch)
-
-/** 后端错误体里的说明；没有响应体时是 axios 自己的 message */
-function backendDetail(error: any): unknown {
-  const data = error?.response?.data
-  return data?.detail ?? data?.message ?? data?.msg ?? error?.message
-}
-
-export function extractBackendError(error: any, fallback?: string): string {
-  // Non-axios throws carry no backend payload; use the caller's fallback when given.
-  if (fallback !== undefined && !axios.isAxiosError(error)) return fallback
-  return formatErrorMessage(backendDetail(error))
-}
-
-/**
- * 是否为「无权操作」错误（403，或后端 detail 写着 permission denied）。
- * 后端 detail 原文对用户没有意义（也不随资源变化），调用方据此换成自己的文案。
- */
-export function isPermissionDenied(error: any): boolean {
-  if (error?.response?.status === 403) return true
-  return /permission\s+denied|forbidden|not\s+(the\s+)?owner/i.test(
-    formatErrorMessage(backendDetail(error)),
-  )
+/** 给用户看的失败原因：接口错误用后端的说明，代码自身的异常换成 fallback */
+export function extractBackendError(error: unknown, fallback: string): string {
+  return axios.isAxiosError(error) ? error.message : fallback
 }
 
 export { auth_api, api }

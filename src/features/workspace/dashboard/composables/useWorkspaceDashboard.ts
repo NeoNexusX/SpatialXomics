@@ -1,8 +1,12 @@
-import { useLatestRequest } from '@/shared/composables/useLatestRequest'
-import { usePagination } from '@/shared/composables/usePagination'
-import { computed, onMounted, reactive, ref } from 'vue'
-import { listMyProcesses, deleteProcess, getProcessingStats, type ProcessRunFilter } from '@/features/datasets/api/datasetApi'
+import { computed, onMounted, reactive } from 'vue'
+import {
+  deleteProcess,
+  getProcessingStats,
+  listMyProcesses,
+  type ProcessRunFilter,
+} from '@/features/datasets/api/datasetApi'
 import type { ProcessItem } from '@/features/datasets/types/dataset'
+import { usePagedList } from '@/shared/composables/usePagedList'
 import { parseAlgorithms } from '@/shared/utils/methodsNormalize'
 import { parseUtcDate } from '@/shared/utils/date'
 import { formatDate, formatTime } from '@/shared/utils/format'
@@ -12,7 +16,6 @@ export interface TaskRow {
   id: string
   name: string
   dataset: string
-  filename: string
   filePublicId: string
   methods: string[]
   status: string
@@ -24,47 +27,39 @@ export interface TaskRow {
   errorMessage: string | null
 }
 
-export function useWorkspaceDashboard() {
-  const requests = useLatestRequest()
-  const processes = ref<ProcessItem[]>([])
-  const loading = ref(false)
-
-  // Pagination (后端分页)
-  const pager = usePagination(() => fetchProcesses())
-  const { page, size } = pager
-
-  // ── Computed ────────────────────────────────────────────────────
-  function toTaskRow(p: ProcessItem): TaskRow {
-    const createdDate = parseUtcDate(p.created_at)
-    const finishedDate = parseUtcDate(p.finished_at)
-    return {
-      id: String(p.id),
-      name: t('workspace.table.processName', { id: p.id }),
-      dataset: getFileName(p),
-      filename: p.filename || '',
-      filePublicId: p.source_file_public_id,
-      methods: parseAlgorithms(p.params_json),
-      status: p.status,
-      createdDate: formatDate(createdDate),
-      createdTime: formatTime(createdDate),
-      createdAt: p.created_at,
-      finishedDate: formatDate(finishedDate),
-      finishedTime: formatTime(finishedDate),
-      errorMessage: p.error_message || null,
-    }
+function toTaskRow(p: ProcessItem): TaskRow {
+  const createdDate = parseUtcDate(p.created_at)
+  const finishedDate = parseUtcDate(p.finished_at)
+  return {
+    id: String(p.id),
+    name: t('workspace.table.processName', { id: p.id }),
+    dataset: (p.filename || t('workspace.table.unknownFile')).replace(/\.[^.]+$/, ''),
+    filePublicId: p.source_file_public_id,
+    methods: parseAlgorithms(p.params_json),
+    status: p.status,
+    createdDate: formatDate(createdDate),
+    createdTime: formatTime(createdDate),
+    createdAt: p.created_at,
+    finishedDate: formatDate(finishedDate),
+    finishedTime: formatTime(finishedDate),
+    errorMessage: p.error_message || null,
   }
+}
+
+export function useWorkspaceDashboard() {
+  // 只按源文件名匹配：RunFilter 各字段之间是 AND，再带上 params 会互相收窄
+  let filter: ProcessRunFilter = {}
+
+  const {
+    rows: processes,
+    fetchPage,
+    ...list
+  } = usePagedList<ProcessItem>((page, size) => listMyProcesses(page, size, filter))
 
   /** 后端已按最新在前返回，直接映射 */
-  const recentResults = computed<TaskRow[]>(() =>
-    (processes.value ?? []).map(toTaskRow),
-  )
+  const recentResults = computed(() => processes.value.map(toTaskRow))
 
   const summary = reactive({ running: 0, completed: 0, failed: 0 })
-
-  // ── Methods ─────────────────────────────────────────────────────
-  function getFileName(p: ProcessItem): string {
-    return (p.filename || t('workspace.table.unknownFile')).replace(/\.[^.]+$/, '')
-  }
 
   async function fetchStats() {
     try {
@@ -77,71 +72,23 @@ export function useWorkspaceDashboard() {
     }
   }
 
-  // 已提交的模糊筛选。只按源文件名（filename）匹配，与 PublicDatasets 搜索一致；
-  // params 字段暂空置——RunFilter 是 AND 语义，同时发 filename+params 会互相收窄
-  // 导致几乎搜不到，所以一次只发一个字段。
-  const filter = ref<ProcessRunFilter>({})
-
-  /** 提交搜索：非空则按文件名模糊匹配并回到第 1 页，空串清空筛选 */
+  /** 提交搜索：按文件名模糊匹配，回到第 1 页；空串清空筛选 */
   function applySearch(query: string) {
-    const q = query.trim()
-    filter.value = q ? { filename: q } : {}
-    return fetchProcesses({ page: 1, size: size.value })
+    const filename = query.trim()
+    filter = filename ? { filename } : {}
+    return fetchPage(1)
   }
 
-  async function fetchProcesses(opts?: { page?: number; size?: number }) {
-    if (opts?.page) page.value = opts.page
-    if (opts?.size) size.value = opts.size
-    const isCurrent = requests.begin()
-    loading.value = true
-    try {
-      const result = await listMyProcesses(page.value, size.value, filter.value)
-      if (!isCurrent()) return
-      processes.value = result.data
-      pager.setMeta(result.meta)
-    } catch (e) {
-      if (!isCurrent()) return
-      console.error('Failed to fetch processes:', e)
-      processes.value = []
-    } finally {
-      if (isCurrent()) loading.value = false
-    }
-  }
-
-  // ── Delete ──────────────────────────────────────────────────────
   async function deleteResult(id: string) {
-    try {
-      await deleteProcess(id)
-      // 从服务端刷新当前页，保持 meta 一致
-      await fetchProcesses({ page: page.value, size: size.value })
-      // 如果当前页已空且不是第一页，回退一页
-      if (processes.value.length === 0 && page.value > 1) {
-        fetchProcesses({ page: page.value - 1, size: size.value })
-      }
-      fetchStats()
-    } catch (e) {
-      console.error('Failed to delete process:', e)
-      throw e
-    }
+    await deleteProcess(id)
+    fetchStats()
+    fetchPage()
   }
 
-  // ── Lifecycle ───────────────────────────────────────────────────
   onMounted(() => {
     fetchStats()
-    fetchProcesses()
+    fetchPage()
   })
 
-  return {
-    loading,
-    recentResults,
-    summary,
-    page,
-    size,
-    meta: pager.meta,
-    pagination: pager.pageRange,
-    goToPage: pager.goToPage,
-    changeSize: pager.changeSize,
-    deleteResult,
-    applySearch,
-  }
+  return { ...list, recentResults, summary, fetchPage, deleteResult, applySearch }
 }

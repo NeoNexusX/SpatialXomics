@@ -9,10 +9,10 @@
  */
 import DatabaseTable from '@/features/databases/components/DatabaseTable.vue'
 import { useDatabaseList } from '@/features/databases/composables/useDatabaseList'
+import LoadErrorAlert from '@/shared/components/LoadErrorAlert.vue'
 
 const {
   sources,
-  activeId,
   activeSource,
   rows,
   loading,
@@ -21,11 +21,9 @@ const {
   filterValues,
   filtersActive,
   setFilter,
-  currentPage,
-  pageSize,
+  size,
   pageSizeOptions,
   meta,
-  pageRange,
   fetchPage,
   switchSource,
   handleSearch,
@@ -52,30 +50,20 @@ const {
             :key="s.id"
             role="tab"
             class="tab kawaru-text-112"
-            :class="{ 'tab-active': s.id === activeId }"
-            @click="switchSource(s.id)"
+            :class="{ 'tab-active': s === activeSource }"
+            @click="switchSource(s)"
           >
             {{ s.label() }}
           </button>
         </div>
       </div>
 
-      <!-- Error State -->
-      <div
+      <LoadErrorAlert
         v-if="error"
-        class="alert alert-error alert-soft rounded-2xl shadow-sm border border-error/20"
-      >
-        <SvgIcon type="error" class="stroke-current shrink-0 h-6 w-6" />
-        <div class="flex-1">
-          <h3 class="font-bold">
-            {{ $t('common.feedback.loadFailed', { target: activeSource.label() }) }}
-          </h3>
-          <div class="kawaru-text-87 opacity-80">{{ error }}</div>
-        </div>
-        <button class="btn btn-sm btn-ghost kawaru-text-75" @click="fetchPage">
-          {{ $t('common.action.retry') }}
-        </button>
-      </div>
+        :target="activeSource.label()"
+        :message="error"
+        @retry="fetchPage()"
+      />
 
       <DatabaseTable
         :source="activeSource"
@@ -84,12 +72,9 @@ const {
         v-model:keyword="keyword"
         :filter-values="filterValues"
         :filters-active="filtersActive"
-        :current-page="currentPage"
-        :total-pages="meta.total_pages"
-        :total-items="meta.total_records"
-        :page-size="pageSize"
+        :meta="meta"
+        :size="size"
         :page-size-options="pageSizeOptions"
-        :page-range="pageRange"
         @update:filter="setFilter"
         @search="handleSearch"
         @reset="resetSearch"

@@ -2,7 +2,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import { datasetBinding } from '../../bridge/datasetBinding'
 import { defineTool, TOOL_RESULT_CHARS_EVIDENCE, type ToolRunContext } from '../tools'
 import {
-  type TurnPage,
   getAcquiredMask,
   buildIonImageStats,
   getSelectedIon,
@@ -18,11 +17,13 @@ import {
   renderOverlayImage,
   renderSpectrumPlot,
   type IonRaster,
+  type OverlayLegendItem,
+  type OverlayRaster,
   type RenderOptions,
 } from './render'
 
 export { displayRange, renderIonImages, renderOverlayImage, renderSpectrumPlot }
-export type { RenderOptions }
+export type { OverlayLegendItem, OverlayRaster, RenderOptions }
 
 export const name = 'tool-ion-image'
 export const inject = ['tools']
@@ -33,9 +34,8 @@ export async function readIon(
   signal: AbortSignal,
 ) {
   signal.throwIfAborted()
-  if (mz != null && (!Number.isFinite(mz) || mz <= 0)) throw new Error('m/z must be positive')
-  if (tolerance != null && (!Number.isFinite(tolerance) || tolerance <= 0))
-    throw new Error('tolerance must be positive')
+  if (mz != null && mz <= 0) throw new Error('m/z must be positive')
+  if (tolerance != null && tolerance <= 0) throw new Error('tolerance must be positive')
   if (dataModeRef.value === 'processed') {
     if (mz !== undefined)
       throw new Error('Ion extraction is unavailable for processed data. Only TIC is available.')
@@ -187,17 +187,17 @@ export async function mapIonBatch<T>(
 
 async function renderIonTargets(
   targets: { mz: number; label?: string }[],
-  tolerance: number | undefined,
-  signal: AbortSignal,
-  turn?: TurnPage,
+  requestedTolerance: number | undefined,
+  exec: ToolRunContext,
 ) {
   if (!targets.length || targets.length > 9) throw new Error('Provide 1–9 image targets')
+  const tolerance = capturedTolerance(requestedTolerance, exec)
   const images: (IonRaster & { mz: number; tolerance: number; panel: number })[] = []
   const summaries: string[] = []
   const failures: string[] = []
   const loaded = await mapIonBatch(
     targets.map((t) => t.mz),
-    signal,
+    exec.signal,
     async (mz, readSignal) => {
       try {
         const ion = await readIon(mz, tolerance, readSignal)
@@ -222,7 +222,7 @@ async function renderIonTargets(
   // 排版按真正拿到的图数决定：5 个目标只成功 1 个时不该拼成一张「拼图」。
   const options = renderOptions(images.length)
   const first = images[0]!
-  const bounds = acquiredBounds(first.width, first.height, getAcquiredMask(turn))
+  const bounds = acquiredBounds(first.width, first.height, getAcquiredMask(exec.turnPage))
   const range = displayRange(images, options.display)
   const rendered = renderIonImages(images, { ...options, bounds, range })
   const panels = images.map(({ panel, mz, tolerance }) => ({ panel, mz, tolerance, range }))
@@ -287,12 +287,7 @@ export function apply(ctx: Context) {
             `#${row.rank} ${row.name} ${row.adduct}`,
           ])
         const targets = [...grouped].map(([mz, labels]) => ({ mz, label: labels.join(' | ') }))
-        return renderIonTargets(
-          targets,
-          capturedTolerance(args.tolerance, exec),
-          exec.signal,
-          exec.turnPage,
-        )
+        return renderIonTargets(targets, args.tolerance, exec)
       },
       output: ionImageOutput,
     }),
@@ -330,12 +325,7 @@ export function apply(ctx: Context) {
       },
       async execute(args, exec) {
         const targets = args.mzs.map((mz) => ({ mz }))
-        return renderIonTargets(
-          targets,
-          capturedTolerance(args.tolerance, exec),
-          exec.signal,
-          exec.turnPage,
-        )
+        return renderIonTargets(targets, args.tolerance, exec)
       },
       output: ionImageOutput,
     }),

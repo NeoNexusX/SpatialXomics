@@ -1,5 +1,4 @@
 import { ref } from 'vue'
-import { ANALYZERS, ION_SOURCES } from '@/features/datasets/constants/datasetMetadata'
 import { getUploadFields } from '@/features/upload/utils/metadataFields'
 import type { ImzMLMSSettings } from '@/features/upload/utils/imzmlParser'
 import { englishOnlyError } from '@/shared/utils/normalizeOtherInput'
@@ -33,11 +32,23 @@ function createForm() {
 
 export type UploadMetadataFormState = ReturnType<typeof createForm>
 
-/**
- * Pixel-size rule shared by the blur check in UploadMetadataForm.vue and the
- * submit check in validateMetadata below: empty passes (required-ness is
- * reported separately), otherwise the value must be an integer in [1, 200].
- */
+/** 从 imzML 识别出的模式，用户改成别的值时要再确认一次；没识别出为空串 */
+export type DetectedModes = Pick<UploadMetadataFormState, 'spectrum_mode' | 'storage_mode'>
+const noModes = (): DetectedModes => ({ spectrum_mode: '', storage_mode: '' })
+
+/** 由 imzML 填写的字段。换文件时清空，否则新文件缺的参数会沿用上一个文件的值 */
+const PARSED_FIELDS = [
+  'polarity',
+  'ionisation_source',
+  'instrument_model',
+  'analyzer',
+  'pixel_size_horizontal',
+  'pixel_size_vertical',
+  'spectrum_mode',
+  'storage_mode',
+] as const
+
+/** 1 到 200 的整数；空值另由必填检查负责 */
 export function isValidPixelSize(value: string): boolean {
   if (!value) return true
   const num = Number(value)
@@ -45,69 +56,33 @@ export function isValidPixelSize(value: string): boolean {
 }
 
 export function useUploadMetadataForm() {
-  // State
   const form = ref(createForm())
-  // 自动从 imzML 识别出的值,用于用户手动修改时的二次确认
-  const detectedSpectrumMode = ref('')
-  const detectedStorageMode = ref('')
+  const detectedModes = ref(noModes())
 
-  // Methods
   const resetForm = () => {
     form.value = createForm()
-    detectedSpectrumMode.value = ''
-    detectedStorageMode.value = ''
+    detectedModes.value = noModes()
   }
 
   const resetParsedFields = () => {
-    form.value.polarity = ''
-    form.value.ionisation_source = ''
-    form.value.instrument_model = ''
-    form.value.analyzer = ''
-    form.value.pixel_size_horizontal = ''
-    form.value.pixel_size_vertical = ''
-    // spectrum/storage mode 同属 imzML 解析字段：换文件时若新文件缺这些
-    // cvParam，applyParsedSettings 的 if 不触发，不清空会把上一个文件的
-    // 值悄悄带给下一个文件（必填校验还拦不住）。
-    form.value.spectrum_mode = ''
-    form.value.storage_mode = ''
-    detectedSpectrumMode.value = ''
-    detectedStorageMode.value = ''
+    for (const key of PARSED_FIELDS) form.value[key] = ''
+    detectedModes.value = noModes()
   }
 
   const applyParsedSettings = (settings: ImzMLMSSettings) => {
+    const data = form.value
+    // 解析完成前用户可能已经选了型号或采集参数，不覆盖
+    data.instrument_model ||= settings.instrumentModel ?? ''
+    data.ionisation_source ||= settings.ionSource ?? ''
+    data.analyzer ||= settings.analyzer ?? ''
     if (settings.polarity) {
-      form.value.polarity = settings.polarity === 'negative' ? 'Negative' : 'Positive'
+      data.polarity = settings.polarity === 'negative' ? 'Negative' : 'Positive'
     }
-    // 用户可能在解析完成前已选择型号或手工修改采集参数。
-    if (!form.value.instrument_model && settings.instrumentModel)
-      form.value.instrument_model = settings.instrumentModel
-    if (
-      !form.value.ionisation_source &&
-      settings.ionSource &&
-      (ION_SOURCES as readonly string[]).includes(settings.ionSource)
-    ) {
-      form.value.ionisation_source = settings.ionSource
-    }
-    if (
-      !form.value.analyzer &&
-      settings.analyzer &&
-      (ANALYZERS as readonly string[]).includes(settings.analyzer)
-    ) {
-      form.value.analyzer = settings.analyzer
-    }
-    if (settings.pixelSizeX != null) {
-      form.value.pixel_size_horizontal = String(settings.pixelSizeX)
-    }
-    if (settings.pixelSizeY != null) {
-      form.value.pixel_size_vertical = String(settings.pixelSizeY)
-    }
-    if (settings.spectrum_mode) {
-      form.value.spectrum_mode = settings.spectrum_mode
-      detectedSpectrumMode.value = settings.spectrum_mode
-    }
-    if (settings.storage_mode) {
-      form.value.storage_mode = settings.storage_mode
-      detectedStorageMode.value = settings.storage_mode
+    if (settings.pixelSizeX != null) data.pixel_size_horizontal = String(settings.pixelSizeX)
+    if (settings.pixelSizeY != null) data.pixel_size_vertical = String(settings.pixelSizeY)
+    for (const key of ['spectrum_mode', 'storage_mode'] as const) {
+      const mode = settings[key]
+      if (mode) data[key] = detectedModes.value[key] = mode
     }
   }
 
@@ -142,24 +117,21 @@ export function useUploadMetadataForm() {
   }
 
   const buildMetadataPayload = () => {
-    const { pixel_size_horizontal, pixel_size_vertical, resolving_power, mz, ...fields } =
-      form.value
+    const { resolving_power, mz, ...fields } = form.value
     const payload: Record<string, string | number | boolean> = {
       ...fields,
-      pixel_size_horizontal: Number(pixel_size_horizontal),
-      pixel_size_vertical: Number(pixel_size_vertical),
+      pixel_size_horizontal: Number(fields.pixel_size_horizontal),
+      pixel_size_vertical: Number(fields.pixel_size_vertical),
     }
-    if (resolving_power && Number.isFinite(Number(resolving_power))) {
-      payload.resolving_power = Number(resolving_power)
+    for (const [key, value] of Object.entries({ resolving_power, mz })) {
+      if (value && Number.isFinite(Number(value))) payload[key] = Number(value)
     }
-    if (mz && Number.isFinite(Number(mz))) payload.mz = Number(mz)
     return payload
   }
 
   return {
     form,
-    detectedSpectrumMode,
-    detectedStorageMode,
+    detectedModes,
     resetForm,
     resetParsedFields,
     applyParsedSettings,

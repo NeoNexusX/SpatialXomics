@@ -47,7 +47,7 @@
         ref="importInput"
         type="file"
         class="hidden"
-        accept=".npz,.npy,.csv"
+        accept=".npz,.csv"
         multiple
         @change="onImportChange"
       />
@@ -65,20 +65,20 @@
 
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef } from 'vue'
-import SvgIcon from '@/shared/components/SvgIcon.vue'
 import SectionHelp from '@/features/vizworkbench/components/SectionHelp.vue'
 import type { ExportFormat } from '@/features/vizworkbench/utils/maskExport'
 import type { Region } from '@/features/vizworkbench/utils/region'
+import { isSelected, type Selection } from '@/features/vizworkbench/utils/selection'
 
 const props = defineProps<{
   /** Saved ROIs and KMeans clusters. */
   regions: Region[]
-  /** Shared ROI selection (null = all) - the same state that highlights ROIs on the image. */
-  selectedRoiIds: Set<string> | null
+  /** The same selection that highlights ROIs on the image. */
+  selectedRoiIds: Selection<string>
   /** Clusters are exported only while the KMeans overlay is showing. */
   kmeansVisible: boolean
-  /** Shared KMeans selection (null = all) - the same state the overlay draws. */
-  selectedKmeansIds: Set<number> | null
+  /** The same selection the overlay draws. */
+  selectedKmeansIds: Selection<number>
 }>()
 
 const emit = defineEmits<{
@@ -99,20 +99,15 @@ const importInput = useTemplateRef<HTMLInputElement>('importInput')
 // Export what the image shows: highlighted ROIs, then the drawn clusters while
 // KMeans is visible.
 const targets = computed(() => {
-  const { regions, selectedRoiIds, selectedKmeansIds } = props
-  return [
-    ...regions.filter(
-      (region) =>
-        region.kind === 'roi' && (selectedRoiIds === null || selectedRoiIds.has(region.id)),
-    ),
-    ...(props.kmeansVisible
-      ? regions.filter(
-          (region) =>
-            region.kind === 'kmeans' &&
-            (selectedKmeansIds === null || selectedKmeansIds.has(region.clusterId)),
-        )
-      : []),
-  ]
+  const { regions, kmeansVisible, selectedRoiIds, selectedKmeansIds } = props
+  const rois = regions.filter(
+    (region) => region.kind === 'roi' && isSelected(selectedRoiIds, region.id),
+  )
+  const clusters = regions.filter(
+    (region) =>
+      kmeansVisible && region.kind === 'kmeans' && isSelected(selectedKmeansIds, region.clusterId),
+  )
+  return [...rois, ...clusters]
 })
 
 function onExport() {

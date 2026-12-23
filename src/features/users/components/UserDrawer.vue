@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { AdminUser, UserQuotaLimits } from '@/features/users/types/user'
 import { getRegionName } from '@/shared/utils/regionOptions'
 import { profileOptionLabel } from '@/shared/constants/profileOptions'
-import { identityLabel } from '@/features/users/utils/identityLabel'
+import { formatBytes } from '@/shared/utils/format'
+import StatusBadge from '@/shared/components/StatusBadge.vue'
+import IdentityBadge from './IdentityBadge.vue'
 import { t } from '@/i18n'
 
-defineProps<{
+const props = defineProps<{
   selectedUser: AdminUser | null
   currentUsername?: string
-  quotaLimits: UserQuotaLimits
   quotaLoading: boolean
 }>()
+
+const quotaLimits = defineModel<UserQuotaLimits>('quotaLimits', { required: true })
 
 defineEmits<{
   (e: 'close'): void
@@ -19,36 +22,44 @@ defineEmits<{
   (e: 'save-quota'): void
 }>()
 
-const formatFileSize = (bytes: number) => {
-  if (!bytes || bytes === 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let i = 0
-  let size = bytes
-  while (size >= 1024 && i < units.length - 1) {
-    size /= 1024
-    i++
-  }
-  return `${size.toFixed(1)} ${units[i]}`
+const details = computed(() => {
+  const user = props.selectedUser
+  if (!user) return []
+  return [
+    { label: t('users.field.id'), value: user.id },
+    { label: t('common.field.email'), value: user.email },
+    { label: t('users.field.institution'), value: user.institution },
+    { label: t('common.field.region'), value: getRegionName(user.region) },
+    { label: t('common.field.position'), value: profileOptionLabel(user.position) },
+    { label: t('common.field.researchField'), value: profileOptionLabel(user.research_field) },
+    { label: t('users.field.orcid'), value: user.orcid },
+    { label: t('users.field.homepage'), value: user.homepage, href: user.homepage },
+  ]
+})
+
+const quotaFields = computed(
+  () =>
+    [
+      { key: 'max_file_count', label: t('users.drawer.maxFileCount') },
+      { key: 'max_total_file_size', label: t('users.drawer.maxStorage') },
+      { key: 'max_processing_count', label: t('users.drawer.maxProcessing') },
+      { key: 'max_download_count', label: t('users.drawer.maxDownloads') },
+    ] as const,
+)
+
+// 只校验改过的项。后端四项都是整数，小数会被拒绝
+const invalid = ref<Partial<Record<keyof UserQuotaLimits, boolean>>>({})
+const hasErrors = computed(() => Object.values(invalid.value).some(Boolean))
+
+function validate(key: keyof UserQuotaLimits) {
+  const value = quotaLimits.value[key]
+  invalid.value[key] = !Number.isInteger(value) || value < 1
 }
 
-// Quota validation
-const errors = ref<Record<string, string>>({})
-
-function validateQuotaField(key: string, value: number | null, integerOnly = false) {
-  if (value === null || value === undefined) {
-    errors.value[key] = t('users.drawer.mustBeNumber')
-  } else if (!isFinite(value)) {
-    errors.value[key] = t('users.drawer.mustBeNumber')
-  } else if (integerOnly && !Number.isInteger(value)) {
-    errors.value[key] = t('users.drawer.mustBeInteger')
-  } else if (value < 1) {
-    errors.value[key] = t('users.drawer.mustBeNumber')
-  } else {
-    delete errors.value[key]
-  }
-}
-
-const hasErrors = computed(() => Object.keys(errors.value).length > 0)
+watch(
+  () => props.selectedUser,
+  () => (invalid.value = {}),
+)
 </script>
 
 <template>
@@ -82,72 +93,24 @@ const hasErrors = computed(() => Object.keys(errors.value).length > 0)
           <div class="min-w-0">
             <h3 class="kawaru-text-125 font-semibold truncate">{{ selectedUser.username }}</h3>
             <div class="flex gap-2 items-center mt-1.5">
-              <span
-                class="badge font-medium border-0 kawaru-text-87"
-                :class="
-                  selectedUser.active
-                    ? 'badge-success badge-soft bg-success/10 text-success'
-                    : 'badge-neutral badge-soft bg-base-200/80 text-base-content/60'
-                "
-              >
-                {{ selectedUser.active ? $t('common.status.active') : $t('common.status.inactive') }}
-              </span>
-              <span
-                class="badge uppercase kawaru-text-75 font-medium border-0"
-                :class="
-                  selectedUser.identity === 'admin'
-                    ? 'bg-info/15 text-info'
-                    : 'bg-success/15 text-success'
-                "
-              >
-                {{ identityLabel(selectedUser.identity) }}
-              </span>
+              <StatusBadge
+                :status="selectedUser.active ? 'active' : 'inactive'"
+                class="kawaru-text-87"
+              />
+              <IdentityBadge :identity="selectedUser.identity" class="kawaru-text-75" />
             </div>
           </div>
         </div>
 
         <!-- Detail Fields -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
-          <div>
-            <span class="kawaru-text-87 font-medium text-base-content/50">{{ $t('users.field.id') }}</span>
-            <p class="kawaru-text-100 mt-0.5">{{ selectedUser.id }}</p>
-          </div>
-          <div>
-            <span class="kawaru-text-87 font-medium text-base-content/50">{{ $t('common.field.email') }}</span>
-            <p class="kawaru-text-100 mt-0.5 truncate">{{ selectedUser.email || '—' }}</p>
-          </div>
-          <div>
-            <span class="kawaru-text-87 font-medium text-base-content/50">{{ $t('users.field.institution') }}</span>
-            <p class="kawaru-text-100 mt-0.5">{{ selectedUser.institution || '—' }}</p>
-          </div>
-          <div>
-            <span class="kawaru-text-87 font-medium text-base-content/50">{{ $t('common.field.region') }}</span>
-            <p class="kawaru-text-100 mt-0.5">{{ getRegionName(selectedUser.region) || '—' }}</p>
-          </div>
-          <div>
-            <span class="kawaru-text-87 font-medium text-base-content/50">{{ $t('common.field.position') }}</span>
-            <p class="kawaru-text-100 mt-0.5">{{ profileOptionLabel(selectedUser.position) || '—' }}</p>
-          </div>
-          <div>
-            <span class="kawaru-text-87 font-medium text-base-content/50">{{ $t('common.field.researchField') }}</span>
-            <p class="kawaru-text-100 mt-0.5">{{ profileOptionLabel(selectedUser.research_field) || '—' }}</p>
-          </div>
-          <div>
-            <span class="kawaru-text-87 font-medium text-base-content/50">{{ $t('users.field.orcid') }}</span>
-            <p class="kawaru-text-100 mt-0.5">{{ selectedUser.orcid || '—' }}</p>
-          </div>
-          <div>
-            <span class="kawaru-text-87 font-medium text-base-content/50">{{ $t('users.field.homepage') }}</span>
-            <p class="kawaru-text-100 mt-0.5 truncate">
-              <a
-                v-if="selectedUser.homepage"
-                :href="selectedUser.homepage"
-                target="_blank"
-                class="link link-primary"
-              >
-                {{ selectedUser.homepage }}
+          <div v-for="field in details" :key="field.label">
+            <span class="kawaru-text-87 font-medium text-base-content/50">{{ field.label }}</span>
+            <p class="kawaru-text-100 mt-0.5 break-words">
+              <a v-if="field.href" :href="field.href" target="_blank" class="link link-primary">
+                {{ field.value }}
               </a>
-              <template v-else>—</template>
+              <template v-else>{{ field.value || '—' }}</template>
             </p>
           </div>
         </div>
@@ -164,7 +127,7 @@ const hasErrors = computed(() => Object.keys(errors.value).length > 0)
             </div>
             <div class="bg-base-200/40 rounded-lg p-3 text-center">
               <div class="kawaru-text-87 text-base-content/50">{{ $t('users.drawer.storageUsed') }}</div>
-              <div class="kawaru-text-125 font-semibold mt-1">{{ formatFileSize(selectedUser.total_file_size ?? 0) }}</div>
+              <div class="kawaru-text-125 font-semibold mt-1">{{ formatBytes(selectedUser.total_file_size ?? 0) }}</div>
             </div>
           </div>
         </div>
@@ -173,68 +136,23 @@ const hasErrors = computed(() => Object.keys(errors.value).length > 0)
         <div>
           <h3 class="kawaru-text-100 font-semibold mb-3">{{ $t('users.drawer.quotaLimits') }}</h3>
           <div class="grid grid-cols-2 gap-x-6 gap-y-3">
-            <label class="form-control">
-              <span class="kawaru-text-87 font-medium text-base-content/50 mb-1">{{ $t('users.drawer.maxFileCount') }}</span>
+            <label v-for="field in quotaFields" :key="field.key" class="form-control">
+              <span class="kawaru-text-87 font-medium text-base-content/50 mb-1">
+                {{ field.label }}
+              </span>
               <input
-                v-model.number="quotaLimits.max_file_count"
+                v-model.number="quotaLimits[field.key]"
                 type="number"
                 min="1"
                 step="1"
                 class="input input-bordered kawaru-text-87 h-8"
-                :class="{ 'input-error': errors['max_file_count'] }"
+                :class="{ 'input-error': invalid[field.key] }"
                 placeholder="≥ 1"
-                @input="validateQuotaField('max_file_count', quotaLimits.max_file_count, true)"
-                @blur="validateQuotaField('max_file_count', quotaLimits.max_file_count, true)"
+                @input="validate(field.key)"
               />
-              <span v-if="errors['max_file_count']" class="kawaru-text-75 text-error mt-0.5">{{ errors['max_file_count'] }}</span>
-            </label>
-            <label class="form-control">
-              <span class="kawaru-text-87 font-medium text-base-content/50 mb-1">{{ $t('users.drawer.maxStorage') }}</span>
-              <input
-                v-model.number="quotaLimits.max_total_file_size"
-                type="number"
-                min="1"
-                class="input input-bordered kawaru-text-87 h-8"
-                :class="{ 'input-error': errors['max_total_file_size'] }"
-                placeholder="≥ 1"
-                @input="validateQuotaField('max_total_file_size', quotaLimits.max_total_file_size)"
-                @blur="validateQuotaField('max_total_file_size', quotaLimits.max_total_file_size)"
-              />
-              <span v-if="errors['max_total_file_size']" class="kawaru-text-75 text-error mt-0.5">{{ errors['max_total_file_size'] }}</span>
-            </label>
-            <label class="form-control">
-              <span class="kawaru-text-87 font-medium text-base-content/50 mb-1">{{ $t('users.drawer.maxProcessing') }}</span>
-              <input
-                v-model.number="quotaLimits.max_processing_count"
-                type="number"
-                min="1"
-                step="1"
-                class="input input-bordered kawaru-text-87 h-8"
-                :class="{ 'input-error': errors['max_processing_count'] }"
-                placeholder="≥ 1"
-                @input="
-                  validateQuotaField('max_processing_count', quotaLimits.max_processing_count, true)
-                "
-                @blur="
-                  validateQuotaField('max_processing_count', quotaLimits.max_processing_count, true)
-                "
-              />
-              <span v-if="errors['max_processing_count']" class="kawaru-text-75 text-error mt-0.5">{{ errors['max_processing_count'] }}</span>
-            </label>
-            <label class="form-control">
-              <span class="kawaru-text-87 font-medium text-base-content/50 mb-1">{{ $t('users.drawer.maxDownloads') }}</span>
-              <input
-                v-model.number="quotaLimits.max_download_count"
-                type="number"
-                min="1"
-                step="1"
-                class="input input-bordered kawaru-text-87 h-8"
-                :class="{ 'input-error': errors['max_download_count'] }"
-                placeholder="≥ 1"
-                @input="validateQuotaField('max_download_count', quotaLimits.max_download_count, true)"
-                @blur="validateQuotaField('max_download_count', quotaLimits.max_download_count, true)"
-              />
-              <span v-if="errors['max_download_count']" class="kawaru-text-75 text-error mt-0.5">{{ errors['max_download_count'] }}</span>
+              <span v-if="invalid[field.key]" class="kawaru-text-75 text-error mt-0.5">
+                {{ $t('users.drawer.mustBeInteger') }}
+              </span>
             </label>
           </div>
           <button

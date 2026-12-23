@@ -172,6 +172,14 @@ describe('mass and pathway annotation scans', () => {
     expect(urls[0]).toContain(encodeURIComponent('180.061713-180.065334'))
   })
 
+  it('offers a next page only while ranked matches remain', async () => {
+    const entries = [180.0634, 180.0635, 180.0636].map((exact_mass, i) => ({ id: `C0000${i + 1}`, name: 'Hit', exact_mass }))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => response(url.endsWith('/kegg') ? info : { entries, offset: 0, limit: 200 })))
+    const page = async (offset: number) => JSON.parse((await sxoKeggMassSearch(181.0708, '[M+H]+', 10, offset, 2)).split('\nsource:')[0]!).window
+    expect(await page(0)).toEqual({ total: 3, offset: 0, limit: 2, returned: 2, nextOffset: 2 })
+    expect(await page(2)).toEqual({ total: 3, offset: 2, limit: 2, returned: 1, nextOffset: null })
+  })
+
   it('matches annotation rows without a nonexistent HMDB cross-reference index', async () => {
     const rows = [
       { rank: 1, name: 'D-Glucose', formula: 'C6H12O6', adduct: '[M+H]+', obsMz: 181.07, candidates: [{ id: 'C00031', name: 'D-Glucose' }] },
@@ -181,6 +189,7 @@ describe('mass and pathway annotation scans', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => response(url.endsWith('/kegg') ? info : url.includes('/pathways/') ? pathway : compound)))
     const out = JSON.parse((await sxoKeggPathwayAnnotations('path:map00010', new AbortController().signal)).split('\nsource:')[0]!)
     expect(out.scanComplete).toBe(true)
+    expect(out.nextMemberOffset).toBeNull()
     expect(out.matchedMoleculeCount).toBe(1)
     expect(out.matches[0].idEvidence.C00031).toBe('id')
     expect(out.matches[1].idEvidence.C00031).toBe('formula')
@@ -188,7 +197,7 @@ describe('mass and pathway annotation scans', () => {
     expect(out.note).toContain('does not expose KEGG DBLINKS/HMDB')
   })
 
-  it('returns a cursor when a member request fails, and rejects missing annotation context', async () => {
+  it('reports unresolved members as incomplete, and rejects missing annotation context', async () => {
     vi.spyOn(analysisContext, 'getAnnotationRows').mockReturnValue([{ rank: 1, name: 'Glucose', formula: 'C6H12O6', candidates: [] }] as never)
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.endsWith('/kegg')) return response(info)
@@ -198,9 +207,27 @@ describe('mass and pathway annotation scans', () => {
     }))
     const out = JSON.parse((await sxoKeggPathwayAnnotations('map00010', new AbortController().signal)).split('\nsource:')[0]!)
     expect(out.scanComplete).toBe(false)
-    expect(out.nextMemberOffset).toBe(2)
+    expect(out.nextMemberOffset).toBeNull()
     expect(out.missingMemberIds).toEqual(['C00095'])
+    expect(out.note).toContain('missingMemberIds')
     vi.spyOn(analysisContext, 'getAnnotationRows').mockReturnValue(null)
     await expect(sxoKeggPathwayAnnotations('map00010', new AbortController().signal)).rejects.toThrow('Annotation data is unavailable')
+  })
+
+  it('never presents a continued page as the whole pathway', async () => {
+    const compounds = Array.from({ length: 101 }, (_, i) => ({ id: `C${String(i + 1).padStart(5, '0')}`, name: `Member ${i + 1}` }))
+    vi.spyOn(analysisContext, 'getAnnotationRows').mockReturnValue([{ rank: 1, name: 'Glucose', formula: 'C6H12O6', candidates: [] }] as never)
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/kegg')) return response(info)
+      if (url.includes('/pathways/')) return response({ ...pathway, compounds })
+      return response({ ...compound, id: url.slice(-6) })
+    }))
+    const scan = async (offset: number) => JSON.parse((await sxoKeggPathwayAnnotations('map00010', new AbortController().signal, offset)).split('\nsource:')[0]!)
+    const first = await scan(0)
+    expect(first).toMatchObject({ scanComplete: false, nextMemberOffset: 100, memberWindow: { from: 0, scanned: 100 } })
+    expect(first.note).toContain('memberOffset=nextMemberOffset')
+    const last = await scan(first.nextMemberOffset)
+    expect(last).toMatchObject({ scanComplete: false, nextMemberOffset: null, memberWindow: { from: 100, scanned: 1 } })
+    expect(last.note).toContain('last page')
   })
 })

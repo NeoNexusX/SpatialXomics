@@ -4,7 +4,6 @@
  * 弹层挂到 body，避免侧栏 overflow-hidden 和滚动容器裁剪；class 等属性落在按钮上。
  */
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
-import SvgIcon from '@/shared/components/SvgIcon.vue'
 
 defineOptions({ inheritAttrs: false })
 

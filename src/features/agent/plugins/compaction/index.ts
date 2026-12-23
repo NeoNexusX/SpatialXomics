@@ -134,15 +134,7 @@ async function offloadEarlierImages(
   session: Session,
   protectedTurn: string | undefined,
 ): Promise<boolean> {
-  const nodes = session.nodes
-  const cut =
-    protectedTurn === undefined
-      ? -1
-      : nodes.findIndex((seq) => {
-          const event = session.events[seq]!
-          return 'turnId' in event && event.turnId === protectedTurn
-        })
-  const targets = attachedImages(session, cut < 0 ? nodes : nodes.slice(0, cut))
+  const targets = attachedImages(session, session.nodes.slice(0, session.turnStart(protectedTurn)))
   if (!targets.length) return false
   await session.commit([{ type: 'image/offload', targets, reason: 'compaction' }])
   return true

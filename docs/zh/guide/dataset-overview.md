@@ -39,8 +39,8 @@
 | **Organism**            | Mouse (mus musculus)                    | 物种：**小鼠**（学名 *mus musculus*）             |
 | **Organism Part**       | Brain                                   | 组织/器官部位：**大脑**                           |
 | **Condition**           | Control                                 | 实验条件：**对照组**（未处理/正常样本）           |
+| **Sample Stabilization** | Ffpe (formalin-fixed paraffin-embedded) | 固定保存方式：**福尔马林固定 + 石蜡包埋**（FFPE） |
 | **Growth Conditions**   | —                                       | 生长条件：**未填写**                              |
-| **Stabilization**       | Ffpe (formalin-fixed paraffin-embedded) | 固定保存方式：**福尔马林固定 + 石蜡包埋**（FFPE） |
 | **Tissue Modification** | —                                       | 组织修饰：**未填写**                              |
 
 
@@ -61,7 +61,7 @@
 | **Analyzer**           | Orbitrap                        | 质量分析器：**轨道阱（Orbitrap）**           |
 | **Pixel Size**         | 30 × 30 μm                      | 空间分辨率：**30 × 30 微米**                 |
 | **Resolving Power**    | at m/z 300.2, 30000             | 在参考 m/z 处给出的分辨率；两项都未填写时显示 `at m/z 0, 0`，属正常 |
-| **Matrix**             | Dhb (2,5-dihydroxybenzoic acid) | 基质：**DHB（2,5-二羟基苯甲酸）**            |
+| **MALDI Matrix**       | Dhb (2,5-dihydroxybenzoic acid) | 基质：**DHB（2,5-二羟基苯甲酸）**            |
 | **Matrix Application** | Spraying                        | 基质涂布方式：**喷雾法**                     |
 | **Solvent**            | 100% water                      | 溶剂：**100% 纯水**                          |
 

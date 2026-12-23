@@ -1,4 +1,5 @@
 import { computed, type Ref } from 'vue'
+import type { File } from '@/features/datasets/types/dataset'
 import { t } from '@/i18n'
 
 export interface MethodParam {
@@ -19,10 +20,11 @@ export interface MethodParam {
    * 需要完整解释、但占位只放得下短句的参数（如 Ref m/z）单独给一个。
    */
   placeholder?: () => string
-  options?: Array<{ label: string; value: string }>
+  /** 下拉选项：显示名 → 提交的值 */
+  options?: Record<string, string>
 }
 
-interface MethodItem {
+export interface MethodItem {
   id: string
   label: string
   params?: MethodParam[]
@@ -186,12 +188,12 @@ export const allMethodGroups: MethodGroup[] = [
             label: 'Method',
             type: 'select',
             default: 'mad',
-            options: [
-              { label: 'Differential (diff)', value: 'diff' },
-              { label: 'Std Dev (sd)', value: 'sd' },
-              { label: 'MAD', value: 'mad' },
-              { label: 'Quantile', value: 'quantile' },
-            ],
+            options: {
+              'Differential (diff)': 'diff',
+              'Std Dev (sd)': 'sd',
+              MAD: 'mad',
+              Quantile: 'quantile',
+            },
           },
           {
             key: 'snr',
@@ -207,10 +209,7 @@ export const allMethodGroups: MethodGroup[] = [
             label: 'Return',
             type: 'select',
             default: 'height',
-            options: [
-              { label: 'Height', value: 'height' },
-              { label: 'Area', value: 'area' },
-            ],
+            options: { Height: 'height', Area: 'area' },
           },
           {
             key: 'width',
@@ -238,12 +237,7 @@ export const allMethodGroups: MethodGroup[] = [
             label: 'Bin Function',
             type: 'select',
             default: 'min',
-            options: [
-              { label: 'Median', value: 'median' },
-              { label: 'Mean', value: 'mean' },
-              { label: 'Min', value: 'min' },
-              { label: 'Max', value: 'max' },
-            ],
+            options: { Median: 'median', Mean: 'mean', Min: 'min', Max: 'max' },
           },
           {
             key: 'min_frequency',
@@ -293,62 +287,41 @@ const methodRulesByMode: Record<string, string[]> = {
   centroid_processed: ['norm', 'align'],
 }
 
-function resolveModeKey(spectrumMode: string, storageMode: string): string {
-  const s = (spectrumMode || 'profile').toLowerCase()
-  const t = (storageMode || 'continuous').toLowerCase()
-  return `${s}_${t}`
-}
-
 export function usePreprocessingMethods(
-  spectrumMode: Ref<string>,
-  storageMode: Ref<string>,
-  /** 可选：已选中的方法（reactive 对象），用于判断 align 是否需要 pick 配合 */
-  selectedMethods?: Record<string, string>,
+  dataset: Ref<File | null>,
+  /** 方法组 → 已选方法，profile 数据据此判断能不能做 align */
+  selectedMethods: Record<string, string>,
 ) {
-  const modeKey = computed(() => resolveModeKey(spectrumMode.value, storageMode.value))
+  /** 谱图与存储模式；只缺一个按 profile / continuous 处理，都没有（没选数据集）为 null */
+  const mode = computed(() => {
+    const { spectrumMode, storageMode } = dataset.value ?? {}
+    if (!spectrumMode && !storageMode) return null
+    return { spectrum: spectrumMode || 'profile', storage: storageMode || 'continuous' }
+  })
+  const modeKey = computed(() =>
+    mode.value ? `${mode.value.spectrum}_${mode.value.storage}`.toLowerCase() : '',
+  )
+  const isProfile = computed(() => modeKey.value.startsWith('profile_'))
 
   const modeNotice = computed(() => {
-    const spectrum = spectrumMode.value
-    const storage = storageMode.value
-    if (!spectrum && !storage) return ''
-    const notices: string[] = []
-
-    // 谱图 / 存储模式的取值（profile、continuous…）是专业术语，原样插进译文
-    notices.push(
-      t('workspace.pipeline.modeNotice', {
-        spectrum: spectrum || 'profile',
-        storage: storage || 'continuous',
-      }),
-    )
-
-    const sMode = (spectrum || 'profile').toLowerCase()
-    const tMode = (storage || 'continuous').toLowerCase()
-    if (sMode === 'profile') {
-      notices.push(t('workspace.pipeline.alignNeedsPick'))
-    } else if (tMode === 'continuous') {
+    if (!mode.value) return ''
+    const notices = [t('workspace.pipeline.modeNotice', mode.value)]
+    if (isProfile.value) notices.push(t('workspace.pipeline.alignNeedsPick'))
+    else if (modeKey.value.endsWith('_continuous')) {
       notices.push(t('workspace.pipeline.alignNotApplicable'))
     }
-
     notices.push(t('workspace.pipeline.compatibleOnly'))
     return notices.join(' ')
   })
 
-  const availableMethods = computed<MethodGroup[]>(() => {
-    // 未选数据集：显示全部方法
-    if (!spectrumMode.value && !storageMode.value) return allMethodGroups
+  /** 没选数据集或模式未知时显示全部方法 */
+  const availableMethods = computed(() => {
     const allowed = methodRulesByMode[modeKey.value]
     if (!allowed) return allMethodGroups
-
-    return allMethodGroups.filter((g) => {
-      if (!allowed.includes(g.key)) return false
-
-      // profile 模式下，align 需要 pick 已选中才显示（centroid 数据本身即为峰，无需该限制）
-      if (g.key === 'align' && (spectrumMode.value || 'profile').toLowerCase() === 'profile') {
-        return !!selectedMethods?.['pick']
-      }
-
-      return true
-    })
+    const canAlign = !isProfile.value || !!selectedMethods.pick
+    return allMethodGroups.filter(
+      ({ key }) => allowed.includes(key) && (key !== 'align' || canAlign),
+    )
   })
 
   return { availableMethods, modeNotice }

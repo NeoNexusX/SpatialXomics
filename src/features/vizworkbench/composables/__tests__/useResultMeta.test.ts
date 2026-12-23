@@ -12,16 +12,6 @@ const api = vi.hoisted(() => ({
 
 vi.mock('@/features/datasets/api/datasetApi', () => api)
 
-// 真实的 useZarrIonImage 会拉起整套 zarr store；这里只需要它转出的共享 ref
-vi.mock('@/features/vizworkbench/composables/useZarrIonImage', async () => {
-  const shared = await import('@/services/zarr/zarrSharedState')
-  return {
-    metadataAttrsRef: shared.metadataAttrsRef,
-    dataModeRef: shared.dataModeRef,
-    polarityRef: shared.polarityRef,
-  }
-})
-
 const FILE_ID = 'AbCdEfGh12345678'
 
 /** GET /files/{public_id}/metadata 的响应（后端 snake_case 原样） */

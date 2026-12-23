@@ -1,6 +1,7 @@
 /**
  * jsdom 没有 2D canvas：把 getContext('2d') 换成一个记录对象，测试通过它看写了哪些像素、
- * 什么顺序。每个 canvas 一个上下文，puts 按写入顺序记录全部 putImageData。
+ * 什么顺序。每个 canvas 一个上下文，puts 按写入顺序记录全部 putImageData（存副本，
+ * 渲染器会复用同一块缓冲）。
  */
 export function installCanvasStub(): { puts: ImageData[] } {
   const puts: ImageData[] = []
@@ -21,7 +22,7 @@ export function installCanvasStub(): { puts: ImageData[] } {
           return { data: new Uint8ClampedArray(w * h * 4), width: w, height: h }
         },
         putImageData(img: ImageData) {
-          puts.push(img)
+          puts.push({ ...img, data: img.data.slice() })
         },
       }
       contexts.set(this, ctx)

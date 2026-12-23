@@ -1,14 +1,17 @@
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/shared/auth/authStore'
 import { login as loginApi } from '@/shared/auth/authApi'
-import { extractBackendError } from '@/shared/api/httpClient'
+import { landingPath } from '@/shared/auth/loginRedirect'
+import { SESSION_KEYS } from '@/shared/config'
 import { useToast } from '@/shared/composables/useToast'
+import { errorText } from '@/shared/utils/errorText'
 import { t } from '@/i18n'
 
 export function useLoginForm() {
   // External composables
   const { showToast } = useToast()
+  const route = useRoute()
   const router = useRouter()
   const authStore = useAuthStore()
 
@@ -38,14 +41,12 @@ export function useLoginForm() {
       await authStore.login(access_token)
       // login() resolved -> token survived the profile fetch (a 401 would have
       // cleared it and bounced to /login via the http interceptor).
-      sessionStorage.setItem('just_logged_in', '1')
+      sessionStorage.setItem(SESSION_KEYS.justLoggedIn, '1')
       showToast(t('auth.toast.loginSuccess'), 'success')
-      // 登录后的默认落地页是公开数据集列表（与 router.beforeEach 里
-      // 「已登录用户访问 /login 时的去向」保持一致）。
-      router.push('/datasets').catch((err) => console.error('Router Push Error:', err))
-    } catch (error: any) {
-      console.error('Login Error:', error)
-      showToast(extractBackendError(error), 'error')
+      router.push(landingPath(route.query))
+    } catch (error) {
+      // 不打印 error：它的 config 里带着密码
+      showToast(errorText(error), 'error')
     } finally {
       isLoading.value = false
     }

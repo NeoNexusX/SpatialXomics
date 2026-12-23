@@ -58,7 +58,7 @@ Selecting a model suggests an analyzer and ionisation source. For example, choos
 
 Whether Solvent, MALDI Matrix, and Matrix Application are required depends on the selected ion source:
 
-| Ion Source Family | Solvent | Matrix | Matrix Application |
+| Ion Source Family | Solvent | MALDI Matrix | Matrix Application |
 |---|---|---|---|
 | MALDI / MALDI-2 / AP-MALDI / AP-SMALDI | Optional | Required | Required |
 | ESI / DESI / nano-DESI / AFADESI / IR-MALDESI / LAESI | Required | Optional | Optional |
@@ -72,7 +72,7 @@ Whether Solvent, MALDI Matrix, and Matrix Application are required depends on th
 | **Organism Part** | Yes | Tissue location | Brain, Heart, Liver, Lung, Kidney, Colon, Breast, Ovary, Prostate, Lymph node, Tumor, Cells, Root, Leaf, Seed, Microbial colony, Whole organism |
 | **Condition** | Yes | Experimental condition | Control, Wild type, Healthy, Disease, Cancer, Infection, Injury, Drug-treated, Exposure, Genetic modification, Time-course |
 | **Sample Stabilization** | Yes | Preservation method | Fresh, Fresh frozen, Snap frozen, FFPE, Fixed (formalin), Fixed (paraformaldehyde), Ethanol fixed, Dried |
-| **Sample Growth Conditions** | No | How sample was grown | In vivo, Ex vivo, Surgical specimen, In vitro, Cell culture, 2D culture, 3D culture, Organoid, Agar culture, Growth chamber, Field-collected |
+| **Growth Conditions** | No | How sample was grown | In vivo, Ex vivo, Surgical specimen, In vitro, Cell culture, 2D culture, 3D culture, Organoid, Agar culture, Growth chamber, Field-collected |
 | **Tissue Modification** | No | Tissue pre-processing | None, CMC embedding, Gelatin embedding, HPMC/PVP embedding, OCT embedding, Sucrose cryoprotection, Sectioned, Cryosectioned, Microdissected, Homogenized, Washed, Digested, Stained |
 
 ## What Happens During Upload

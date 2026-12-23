@@ -18,6 +18,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatIntensity } from '@/features/vizworkbench/utils/formatIntensity'
 import { cssWithAlpha } from '@/features/vizworkbench/utils/regionPalette'
 import { t } from '@/i18n'
 
@@ -30,20 +31,13 @@ interface RegionStats {
 
 defineProps<{ color: string; stats: RegionStats | null }>()
 
-function fmt(v: number): string {
-  if (v === 0) return '0'
-  if (Math.abs(v) >= 1e3) return v.toExponential(1)
-  if (Math.abs(v) < 0.01) return v.toExponential(2)
-  return v.toFixed(2)
-}
-
 /** 卡片第二行的强度统计条：均值 / 标准差 / 最小 / 最大 */
-function statCells(s: RegionStats) {
+function statCells({ mean, std, min, max }: RegionStats) {
   return [
-    { key: 'mean', label: t('vizworkbench.roi.mean'), value: fmt(s.mean) },
-    { key: 'std', label: t('vizworkbench.roi.std'), value: fmt(s.std) },
-    { key: 'min', label: t('vizworkbench.roi.min'), value: fmt(s.min) },
-    { key: 'max', label: t('vizworkbench.roi.max'), value: fmt(s.max) },
+    { key: 'mean', label: t('vizworkbench.roi.mean'), value: formatIntensity(mean, 2) },
+    { key: 'std', label: t('vizworkbench.roi.std'), value: formatIntensity(std, 2) },
+    { key: 'min', label: t('vizworkbench.roi.min'), value: formatIntensity(min, 2) },
+    { key: 'max', label: t('vizworkbench.roi.max'), value: formatIntensity(max, 2) },
   ]
 }
 </script>
@@ -68,7 +62,7 @@ function statCells(s: RegionStats) {
 }
 
 /* Wider cards fit all four statistics on one row. */
-@container (min-width: 18em) {
+@container (min-width: 19em) {
   .stat-strip {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0 0.25rem;

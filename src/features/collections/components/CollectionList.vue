@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { PropType } from 'vue'
 import CollectionCard from '@/features/collections/components/CollectionCard.vue'
+import LoadErrorAlert from '@/shared/components/LoadErrorAlert.vue'
 import PaginationFooter from '@/shared/components/PaginationFooter.vue'
+import StateCard from '@/shared/components/StateCard.vue'
 import type { PageMeta } from '@/shared/api/response'
 import type { CollectionSummary } from '@/features/collections/types/collection'
 
@@ -11,9 +13,10 @@ defineProps({
   error: { type: String, required: true },
   meta: { type: Object as PropType<PageMeta>, required: true },
   size: { type: Number, required: true },
-  pagination: { type: Array as PropType<(number | string)[]>, required: true },
-  /** 当前已应用的搜索词（区分「还没有集合」与「搜索无结果」两种空态） */
+  /** 已应用的搜索词 */
   searchApplied: { type: String, required: true },
+  /** 有搜索或筛选条件生效：空列表要说「没有符合条件的」，而不是「还没有集合」 */
+  filtered: { type: Boolean, required: true },
   /** 逐卡片判定 Delete 显隐（所有者或管理员；列表含他人集合） */
   canEdit: {
     type: Function as PropType<(collection: CollectionSummary) => boolean>,
@@ -41,6 +44,7 @@ defineEmits<{
   (e: 'delete', publicId: string): void
   (e: 'create'): void
   (e: 'clear-search'): void
+  (e: 'retry'): void
   (e: 'change-size', size: number): void
   (e: 'go-to-page', page: number): void
 }>()
@@ -53,44 +57,43 @@ defineEmits<{
       <div v-for="i in 3" :key="i" class="skeleton w-full h-56 rounded-xl"></div>
     </div>
 
-    <!-- Error state -->
-    <div v-else-if="error" class="p-4 bg-error/10 rounded mb-4 border border-error/20 text-error">
-      {{ error }}
-    </div>
+    <LoadErrorAlert
+      v-else-if="error"
+      :target="$t('collections.list.target')"
+      :message="error"
+      @retry="$emit('retry')"
+    />
 
-    <!-- Empty state：还没有任何集合 -->
-    <div
-      v-else-if="!collections.length && !searchApplied"
-      class="p-12 bg-base-100 dark:bg-slate-800 rounded-xl border border-base-300 text-center"
+    <StateCard
+      v-else-if="!collections.length && !filtered"
+      icon="circle_stack"
+      :title="$t('collections.list.emptyTitle')"
+      :description="$t('collections.list.emptyDesc')"
     >
-      <SvgIcon type="circle_stack" class="h-12 w-12 mx-auto text-base-content/30 mb-4" />
-      <h3 class="kawaru-text-112 font-bold text-base-content">{{ $t('collections.list.emptyTitle') }}</h3>
-      <p class="mt-2 text-base-content/60">
-        {{ $t('collections.list.emptyDesc') }}
-      </p>
-      <button class="btn btn-primary mt-6 kawaru-text-95" @click="$emit('create')">
+      <button class="btn btn-primary kawaru-text-95" @click="$emit('create')">
         <SvgIcon type="plus" class="w-[1em] h-[1em]" />
         {{ $t('collections.list.create') }}
       </button>
-    </div>
+    </StateCard>
 
-    <!-- Empty state：搜索无结果 -->
-    <div
+    <StateCard
       v-else-if="!collections.length"
-      class="p-12 bg-base-100 dark:bg-slate-800 rounded-xl border border-base-300 text-center"
+      icon="search"
+      :title="$t('collections.list.noResultsTitle')"
+      :description="
+        searchApplied
+          ? $t('collections.list.noResultsDesc', { query: searchApplied })
+          : $t('collections.list.noFilterMatchDesc')
+      "
     >
-      <SvgIcon type="search" class="h-12 w-12 mx-auto text-base-content/30 mb-4" />
-      <h3 class="kawaru-text-112 font-bold text-base-content">{{ $t('collections.list.noResultsTitle') }}</h3>
-      <p class="mt-2 text-base-content/60">
-        {{ $t('collections.list.noResultsDesc', { query: searchApplied }) }}
-      </p>
       <button
-        class="btn btn-outline border-base-300 hover:bg-base-300 mt-6 kawaru-text-95"
+        v-if="searchApplied"
+        class="btn btn-outline border-base-300 hover:bg-base-300 kawaru-text-95"
         @click="$emit('clear-search')"
       >
         {{ $t('collections.list.clearSearch') }}
       </button>
-    </div>
+    </StateCard>
 
     <!-- 集合列表：整行一张卡（单列）——卡片内容多（封面轮播 + 元数据 + Access），
          两列会把每栏挤窄，反而看不清 -->
@@ -108,21 +111,12 @@ defineEmits<{
       />
     </div>
 
-    <!-- 分页：复用全站 PaginationFooter（Page x of y — z records + Per page + 页码条），
-         每页条数走全局 config（与数据集列表一致） -->
     <PaginationFooter
       v-if="collections.length"
-      :current-page="meta.current_page"
-      :total-pages="meta.total_pages"
-      :total-items="meta.total_records"
+      :meta="meta"
       :size="size"
-      :page-range="pagination"
-      @go-to-page="(p) => $emit('go-to-page', p)"
-      @change-size="(s) => $emit('change-size', s)"
+      @go-to-page="$emit('go-to-page', $event)"
+      @change-size="$emit('change-size', $event)"
     />
   </div>
 </template>
-
-<style scoped>
-/* Styles handled by Tailwind/daisyUI */
-</style>

@@ -19,6 +19,7 @@ import PQueue from 'p-queue'
 import type { AbsolutePath, AsyncReadable } from 'zarrita'
 
 import { zarrDefaults, zarrSettings, type ZarrConfig } from '@/shared/config/zarr'
+import { sleep } from '@/shared/utils/sleep'
 import { priorityRank, type Demand, type ZarrPriority } from './sharedRequest'
 export type { ZarrPriority } from './sharedRequest'
 
@@ -76,21 +77,6 @@ export function setZarrConcurrency(
 /** 300 ms × 2^attempt，再乘 0.5～1.5 的随机系数，避免同时失败的请求同时重试 */
 function backoffMs(attempt: number): number {
   return RETRY_BASE_MS * 2 ** attempt * (0.5 + Math.random())
-}
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(signal.reason)
-    const onAbort = () => {
-      clearTimeout(timer)
-      reject(signal!.reason)
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort)
-      resolve()
-    }, ms)
-    signal?.addEventListener('abort', onAbort, { once: true })
-  })
 }
 
 /** chunk key 前面的数组路径：'spectra/offsets/c/12' → 'spectra/offsets'；不是 chunk 返回 null */

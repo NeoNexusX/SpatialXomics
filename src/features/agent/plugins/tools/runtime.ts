@@ -122,38 +122,31 @@ export class ToolRuntime extends Service {
     })
   }
 
-  private assertFreeName(name: string): void {
+  private add<T extends { name: string }>(target: Map<string, T>, def: T): () => void {
+    const { name } = def
     if (this.registry.has(name) || this.servers.has(name)) {
       throw new Error(`tool "${name}" is already registered`)
     }
+    return this.ctx.effect(() => {
+      target.set(name, def)
+      return () => {
+        target.delete(name)
+      }
+    })
   }
 
   /** 注册一个工具定义；重名抛错。返回注销函数，也随注册方的 fiber 自动注销。 */
   register(def: ToolDefinition): () => void {
-    this.assertFreeName(def.name)
-    const { registry } = this
-    return this.ctx.effect(() => {
-      registry.set(def.name, def)
-      return () => {
-        registry.delete(def.name)
-      }
-    })
+    return this.add(this.registry, def)
   }
 
   /** 注册一个端点执行的工具；规则同 register。它不进执行管线 */
   registerServer(def: ServerToolDefinition): () => void {
-    this.assertFreeName(def.name)
     const { maxUses } = def.server
     if (!Number.isSafeInteger(maxUses) || maxUses < 1) {
       throw new Error(`server tool "${def.name}": maxUses must be a positive integer`)
     }
-    const { servers } = this
-    return this.ctx.effect(() => {
-      servers.set(def.name, def)
-      return () => {
-        servers.delete(def.name)
-      }
-    })
+    return this.add(this.servers, def)
   }
 
   /** 获取所有已注册工具 schema（供 LLM tools 字段与请求快照），含服务端工具 */

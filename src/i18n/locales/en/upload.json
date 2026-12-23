@@ -44,16 +44,13 @@
       "retry": "Part {part} failed — retrying {attempt}/{max} in {seconds}s",
       "aborting": "Aborting…",
       "abort": "Abort Upload",
-      "stage": "Stage: {stage}",
       "initializing": "Initializing Pipeline...",
       "resuming": "Resuming upload...",
       "preparing": "Preparing upload...",
       "checkingServer": "Checking server for existing file...",
-      "reusedOnServer": "File already exists on server, reused.",
       "fetchingCredentials": "Fetching upload credentials...",
       "compressing": "Compressing and uploading... ({done}/{total} parts)",
-      "finalizing": "Finalizing upload...",
-      "complete": "Upload complete."
+      "finalizing": "Finalizing upload..."
     },
     "form": {
       "makePublic": "Make dataset public (visible to others)",
@@ -63,15 +60,11 @@
       "pixelSizeY": "Pixel Size Y (μm)",
       "detectorResolvingPower": "Detector resolving power",
       "sampleMetadata": "Sample Metadata",
-      "sampleGrowthConditions": "Sample Growth Conditions",
       "matrixSolvent": "Matrix Solvent",
-      "maldiMatrixApplication": "MALDI Matrix Application",
       "pixelSizeError": "Pixel size must be an integer between 1 and 200",
       "modeChangeTitle": "Change {field}?",
       "modeChangeMessage": "The detected {field} is \"{detected}\". Are you sure you want to change it to \"{value}\"?",
-      "modeChangeConfirm": "Change",
-      "spectrumModeLower": "spectrum mode",
-      "storageModeLower": "storage mode"
+      "modeChangeConfirm": "Change"
     },
     "solvent": {
       "amount": "Amount",
@@ -90,7 +83,6 @@
       "fieldError": "{field}: {error}"
     },
     "toast": {
-      "parseFailed": "Failed to parse imzML metadata",
       "reused": "File already exists on server, reused without re-upload.",
       "completed": "Upload completed",
       "aborted": "Upload safely aborted",

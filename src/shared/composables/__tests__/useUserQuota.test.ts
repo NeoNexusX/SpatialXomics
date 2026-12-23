@@ -4,6 +4,7 @@ import type { UserQuota } from '@/shared/types/quota'
 import { useUserQuota } from '../useUserQuota'
 
 vi.mock('@/shared/api/quotaApi', () => ({ getUserQuota: vi.fn() }))
+vi.mock('@/i18n', () => ({ t: (key: string) => key }))
 
 /** 字段与后端 GET /users/quota 的 UserQuotaPublic 一一对应。 */
 const QUOTA: UserQuota = {
@@ -22,28 +23,35 @@ beforeEach(() => {
 })
 
 describe('useUserQuota', () => {
-  it('拿到数据之前各显示项都是占位符', () => {
-    const { quota } = useUserQuota()
+  it('拿到数据之前各项都是占位符', () => {
+    const { quotaItems } = useUserQuota()
 
-    expect(quota.value).toMatchObject({ procUsed: '—', procMax: '—', procPercent: 0 })
+    expect(quotaItems.value).toHaveLength(4)
+    for (const item of quotaItems.value) {
+      expect(item).toMatchObject({ used: '—', limit: '—', percent: 0 })
+    }
   })
 
-  it('处理量按次数显示「已用 / 上限」，进度条也按次数算，不换算成字节', async () => {
+  it('存储按字节算，其余按个数或次数算', async () => {
     vi.mocked(getUserQuota).mockResolvedValue(QUOTA)
-    const { quota, fetchQuota } = useUserQuota()
+    const { quotaItems, fetchQuota } = useUserQuota()
 
     await fetchQuota()
 
-    expect(quota.value).toMatchObject({ procUsed: '2', procMax: '5' })
-    expect(quota.value.procPercent).toBeCloseTo(40)
+    expect(quotaItems.value).toMatchObject([
+      { label: 'common.stat.storage', used: '1.5 GB', limit: '10 GB', percent: 15 },
+      { label: 'common.stat.files', used: '3', limit: '20', percent: 15 },
+      { label: 'common.stat.processing', used: '2', limit: '5', percent: 40 },
+      { label: 'common.stat.downloads', used: '1', limit: '100', percent: 1 },
+    ])
   })
 
   it('处理上限为 0（未配置）时进度为 0，而不是 NaN', async () => {
     vi.mocked(getUserQuota).mockResolvedValue({ ...QUOTA, max_processing_count: 0 })
-    const { quota, fetchQuota } = useUserQuota()
+    const { quotaItems, fetchQuota } = useUserQuota()
 
     await fetchQuota()
 
-    expect(quota.value.procPercent).toBe(0)
+    expect(quotaItems.value[2]!.percent).toBe(0)
   })
 })

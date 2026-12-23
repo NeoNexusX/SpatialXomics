@@ -59,6 +59,21 @@ async function optionalText(dir: FileSystemDirectoryHandle, name: string): Promi
   }
 }
 
+async function write(
+  file: FileSystemFileHandle,
+  data: FileSystemWriteChunkType,
+  options?: FileSystemCreateWritableOptions,
+): Promise<void> {
+  const writer = await file.createWritable(options)
+  try {
+    await writer.write(data)
+    await writer.close()
+  } catch (error) {
+    await writer.abort().catch(() => {})
+    throw error
+  }
+}
+
 async function writeFile(
   dir: FileSystemDirectoryHandle,
   name: string,
@@ -67,14 +82,7 @@ async function writeFile(
   const file = await dir.getFileHandle(name, { create: true })
   if (typeof file.createWritable !== 'function')
     throw new DOMException('Writable OPFS is unavailable', 'NotSupportedError')
-  const writer = await file.createWritable()
-  try {
-    await writer.write(data)
-    await writer.close()
-  } catch (error) {
-    await writer.abort().catch(() => {})
-    throw error
-  }
+  await write(file, data)
 }
 
 async function entriesOf(dir: FileSystemDirectoryHandle): Promise<[string, FileSystemHandle][]> {
@@ -459,14 +467,11 @@ class OpfsStorage implements SessionStorage {
     }
     const file = await this.dir.getFileHandle(`events-${this.segment}.jsonl`, { create: true })
     try {
-      const writer = await file.createWritable({ keepExistingData: true })
-      try {
-        await writer.write({ type: 'write', position: this.segmentSize, data: text })
-        await writer.close()
-      } catch (error) {
-        await writer.abort().catch(() => {})
-        throw error
-      }
+      await write(
+        file,
+        { type: 'write', position: this.segmentSize, data: text },
+        { keepExistingData: true },
+      )
       this.segmentSize += bytes
       this.batches.push(structuredClone(batch))
     } catch (error) {

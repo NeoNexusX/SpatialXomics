@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
+import type { File } from '@/features/datasets/types/dataset'
 import DataSourceStep from '@/features/workspace/analysis/components/DataSourceStep.vue'
 import PreprocessingPipelineStep from '@/features/workspace/analysis/components/PreprocessingPipelineStep.vue'
 import AnalysisSummaryPanel from '@/features/workspace/analysis/components/AnalysisSummaryPanel.vue'
-import { useAnalysisDatasets } from '@/features/workspace/analysis/composables/useAnalysisDatasets'
 import { useAnalysisBuilder } from '@/features/workspace/analysis/composables/useAnalysisBuilder'
 
 const router = useRouter()
@@ -13,37 +14,20 @@ const goToUploadDataset = () => {
   router.push({ name: 'MyDatasets', query: { upload: '1' } })
 }
 
-const {
-  activeTab,
-  datasetQuery,
-  selectedDataset,
-  loading,
-  error,
-  datasets,
-  meta,
-  page,
-  pagination,
-  goToPage,
-  selectDataset,
-} = useAnalysisDatasets()
+const selectedDataset = shallowRef<File | null>(null)
 
 const {
   availableMethods,
   modeNotice,
+  selectedMethods,
+  toggleMethod,
   methodParams,
-  submitting,
-  canSubmit,
-  pipelineSummary,
-  msSettingsList,
-  statusBadge,
-  buildParamKey,
-  getParam,
   getParamError,
-  onIntInput,
-  onFloatInput,
-  onNumBlur,
-  isSelected,
-  toggleSingle,
+  pipelineSummary,
+  metadataSummary,
+  isComplete,
+  canSubmit,
+  submitting,
   submit,
 } = useAnalysisBuilder(selectedDataset)
 </script>
@@ -69,41 +53,24 @@ const {
 
     <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
       <div class="lg:col-span-3 space-y-6">
-        <DataSourceStep
-          v-model:active-tab="activeTab"
-          v-model:dataset-query="datasetQuery"
-          :loading="loading"
-          :error="error"
-          :datasets="datasets"
-          :selected-dataset="selectedDataset"
-          :meta="meta"
-          :pagination="pagination"
-          @select-dataset="selectDataset"
-          @go-to-page="goToPage"
-          @prev-page="goToPage(page - 1)"
-          @next-page="goToPage(page + 1)"
-        />
+        <DataSourceStep v-model="selectedDataset" />
 
         <PreprocessingPipelineStep
-          :available-methods="availableMethods"
+          :groups="availableMethods"
           :mode-notice="modeNotice"
-          :method-params="methodParams"
-          :build-param-key="buildParamKey"
-          :get-param="getParam"
+          :selected-methods="selectedMethods"
+          :params="methodParams"
           :get-param-error="getParamError"
-          :is-selected="isSelected"
-          :toggle-single="toggleSingle"
-          :on-int-input="onIntInput"
-          :on-float-input="onFloatInput"
-          :on-num-blur="onNumBlur"
+          @toggle-method="toggleMethod"
+          @change-param="(key, value) => (methodParams[key] = value)"
         />
       </div>
 
       <AnalysisSummaryPanel
-        :status-badge="statusBadge"
-        :pipeline-summary="pipelineSummary"
-        :ms-settings-list="msSettingsList"
-        :selected-dataset="selectedDataset"
+        :complete="isComplete"
+        :pipeline="pipelineSummary"
+        :metadata="metadataSummary"
+        :dataset="selectedDataset"
         :can-submit="canSubmit"
         :submitting="submitting"
         @submit="submit"

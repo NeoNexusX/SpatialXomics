@@ -34,7 +34,6 @@
   --noise: 0;
 }
 
-/* TODO: add the dark theme block here when provided */
 /* daisyUI generated dark theme */
 @plugin "daisyui/theme" {
   name: 'dark';

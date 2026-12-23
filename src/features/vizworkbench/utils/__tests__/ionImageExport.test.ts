@@ -44,7 +44,7 @@ describe('ionImageExport', () => {
       const src = document.createElement('canvas')
       src.width = 4
       src.height = 2
-      const out = flattenOnBackground(src, '#ffffff')
+      const out = flattenOnBackground(src)
 
       expect(out).not.toBe(src)
       expect([out.width, out.height]).toEqual([4, 2])

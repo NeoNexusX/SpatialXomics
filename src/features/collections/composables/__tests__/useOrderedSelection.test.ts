@@ -57,21 +57,6 @@ describe('useOrderedSelection', () => {
     ])
   })
 
-  it('moveUp/moveDown clamp by no-op at the edges', () => {
-    const { selected, toggle, moveUp, moveDown } = useOrderedSelection<Stub>()
-    ;[
-      { publicId: 'aB3xK9mQ2rT7wY1a', label: '1' },
-      { publicId: 'aB3xK9mQ2rT7wY1b', label: '2' },
-    ].forEach(toggle)
-
-    moveUp(0)
-    expect(selected.value.map((d) => d.publicId)).toEqual(['aB3xK9mQ2rT7wY1a', 'aB3xK9mQ2rT7wY1b'])
-    moveDown(1)
-    expect(selected.value.map((d) => d.publicId)).toEqual(['aB3xK9mQ2rT7wY1a', 'aB3xK9mQ2rT7wY1b'])
-    moveDown(0)
-    expect(selected.value.map((d) => d.publicId)).toEqual(['aB3xK9mQ2rT7wY1b', 'aB3xK9mQ2rT7wY1a'])
-  })
-
   it('removeById drops the matching public id', () => {
     const { selected, toggle, removeById } = useOrderedSelection<Stub>()
     toggle({ publicId: 'aB3xK9mQ2rT7wY1a', label: 'a' })
@@ -88,17 +73,12 @@ describe('useOrderedSelection', () => {
     expect(selected.value).toEqual([])
   })
 
-  it('starts from the initial items', () => {
-    const { selected } = useOrderedSelection<Stub>([{ publicId: 'aB3xK9mQ2rT7wY1z', label: 'x' }])
-    expect(selected.value).toEqual([{ publicId: 'aB3xK9mQ2rT7wY1z', label: 'x' }])
-  })
-
   // 集合成员上限：达到后追加被拒绝，取消选中不受影响；返回 false 供调用方提示
   describe('max', () => {
     const stub = (id: string): Stub => ({ publicId: id, label: id })
 
     it('rejects appends beyond the max and reports it, while removal still works', () => {
-      const { selected, toggle } = useOrderedSelection<Stub>([], { max: 2 })
+      const { selected, toggle } = useOrderedSelection<Stub>(() => 2)
 
       expect(toggle(stub('aB3xK9mQ2rT7wY1a'))).toBe(true)
       expect(toggle(stub('aB3xK9mQ2rT7wY1b'))).toBe(true)
@@ -117,7 +97,7 @@ describe('useOrderedSelection', () => {
     it('evaluates a getter on every toggle, so the remaining quota can shrink', () => {
       // 如「300 − 集合现有成员数」：名额被现有成员占掉后不能再追加
       const limit = ref(2)
-      const { selected, toggle } = useOrderedSelection<Stub>([], { max: () => limit.value })
+      const { selected, toggle } = useOrderedSelection<Stub>(() => limit.value)
 
       toggle(stub('aB3xK9mQ2rT7wY1a'))
       limit.value = 1

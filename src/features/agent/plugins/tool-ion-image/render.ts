@@ -1,5 +1,7 @@
 import type { IonBounds } from '@/features/vizworkbench/utils/ionBounds'
 import { paintIonPixels } from '@/features/vizworkbench/utils/ionScene'
+import { overlayCanvas, overlayPixels } from '@/features/vizworkbench/utils/overlayRaster'
+import { canvas2d } from '@/shared/utils/canvas'
 import type { ToolImage } from '../llm'
 
 export interface IonRaster {
@@ -49,39 +51,22 @@ export function displayRange(images: IonRaster[], display: string): [number, num
   return display === 'p1p95' ? [percentile(0.01), percentile(0.95)] : [0, percentile(0.99)]
 }
 
-/**
- * 叠加层栅格（UMAP/KMeans 的 H×W×3 uint8）→ RGBA（jsdom 可测的纯函数）。
- *
- * 前景判断**不依赖颜色**（审核约束 5）：
- * - occupancy 模式：mask 非零即前景（UMAP 用，RGB (0,0,0) 的有效点保留）
- * - labels 模式：labels[i] ∈ visibleIds 即前景（KMeans 用，镜像 computeKmeansOverlay 语义）
- * 只有两者都缺省时才退回「非黑即前景」（老导出行为，仅作为兼容兜底）。
- */
-export function overlayImageData(
-  rgb: Uint8Array,
-  width: number,
-  height: number,
-  mask?: { occupancy?: Uint8Array; labels?: Int32Array; visibleIds?: Set<number> } | null,
-): Uint8ClampedArray {
-  const n = width * height
-  const rgba = new Uint8ClampedArray(n * 4)
-  const occupancy = mask?.occupancy
-  const labels = mask?.labels
-  const visibleIds = mask?.visibleIds
-  for (let i = 0; i < n; i++) {
-    let foreground: boolean
-    if (occupancy) foreground = occupancy[i] === 1
-    else if (labels && visibleIds) foreground = labels[i]! >= 0 && visibleIds.has(labels[i]!)
-    else if (labels) foreground = labels[i]! >= 0
-    else foreground = rgb[i * 3] !== 0 || rgb[i * 3 + 1] !== 0 || rgb[i * 3 + 2] !== 0
-    if (!foreground) continue
-    const off = i * 4
-    rgba[off] = rgb[i * 3]!
-    rgba[off + 1] = rgb[i * 3 + 1]!
-    rgba[off + 2] = rgb[i * 3 + 2]!
-    rgba[off + 3] = 255
+function pngImage(canvas: HTMLCanvasElement, label: string): ToolImage {
+  return {
+    dataUrl: canvas.toDataURL('image/png'),
+    mime: 'image/png',
+    width: canvas.width,
+    height: canvas.height,
+    label,
   }
-  return rgba
+}
+
+/** UMAP / KMeans 的栅格和前景；前景不看颜色，黑色像素也可能有效 */
+export interface OverlayRaster {
+  width: number
+  height: number
+  rgb: Uint8Array
+  mask: Uint8Array
 }
 
 /** 叠加图图例项：色块用簇色，label 为 "#<id> (<count> px)" 一类文本。 */
@@ -107,7 +92,6 @@ function legendLayout(
 ): {
   cells: { x: number; y: number; swatch: readonly [number, number, number] | null; label: string }[]
   height: number
-  truncated: number
 } {
   const column = width / 3
   const shown = items.slice(0, 12)
@@ -122,88 +106,38 @@ function legendLayout(
     label,
   })
   const cells = shown.map((item, index) => place(index, item.label, item.color))
-  const truncated = items.length - shown.length
-  if (truncated > 0) cells.push(place(shown.length, `+${truncated} more`, null))
-  const rows = Math.ceil(cells.length / 3)
-  return { cells, height: rows * LEGEND_ROW_HEIGHT + LEGEND_PAD, truncated }
+  const hidden = items.length - shown.length
+  if (hidden > 0) cells.push(place(shown.length, `+${hidden} more`, null))
+  return { cells, height: Math.ceil(cells.length / 3) * LEGEND_ROW_HEIGHT + LEGEND_PAD }
 }
 
-/** 邻近放大的叠加层 ToolImage（逻辑取自 useOverlayData.exportRgbPng，但返回 dataUrl 不触发下载）。 */
+/** 透明背景、最近邻放大的叠加图；有图例时在下方加一条图例带 */
 export function renderOverlayImage(
-  rgb: Uint8Array,
-  width: number,
-  height: number,
+  { width, height, rgb, mask }: OverlayRaster,
   label: string,
-  mask?: { occupancy?: Uint8Array; labels?: Int32Array; visibleIds?: Set<number> } | null,
-  legend?: readonly OverlayLegendItem[],
+  legend: readonly OverlayLegendItem[] = [],
 ): ToolImage {
   const scale = Math.min(4, Math.max(1, Math.floor(640 / Math.max(width, height))))
-  const data = overlayImageData(rgb, width, height, mask)
-  const canvas = document.createElement('canvas')
-  canvas.width = width * scale
-  canvas.height = height * scale
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Canvas rendering is unavailable')
-  ctx.imageSmoothingEnabled = false
-  const src = document.createElement('canvas')
-  src.width = width
-  src.height = height
-  const sctx = src.getContext('2d')
-  if (!sctx) throw new Error('Canvas rendering is unavailable')
-  const imageData = sctx.createImageData(width, height)
-  imageData.data.set(data)
-  sctx.putImageData(imageData, 0, 0)
-  ctx.drawImage(src, 0, 0, canvas.width, canvas.height)
-  // 无图例：与历史输出逐字节一致（提前返回，不动原画布）。
-  if (!legend || legend.length === 0) {
-    return {
-      dataUrl: canvas.toDataURL('image/png'),
-      mime: 'image/png',
-      width: canvas.width,
-      height: canvas.height,
-      label,
-    }
-  }
-  const bandWidth = Math.max(canvas.width, LEGEND_MIN_BAND_WIDTH)
+  const overlay = overlayCanvas(overlayPixels(rgb, mask), width, height, scale)
+  if (!legend.length) return pngImage(overlay, label)
+  const bandWidth = Math.max(overlay.width, LEGEND_MIN_BAND_WIDTH)
   const layout = legendLayout(legend, bandWidth)
-  const out = document.createElement('canvas')
-  out.width = bandWidth
-  out.height = canvas.height + layout.height
-  const octx = out.getContext('2d')
-  if (!octx) throw new Error('Canvas rendering is unavailable')
-  octx.drawImage(canvas, 0, 0)
-  octx.fillStyle = '#080808'
-  octx.fillRect(0, canvas.height, out.width, layout.height)
-  octx.font = LEGEND_FONT
-  octx.textBaseline = 'top'
-  for (const cell of layout.cells) {
-    const y = canvas.height + cell.y
-    if (cell.swatch) {
-      octx.fillStyle = `rgb(${cell.swatch[0]}, ${cell.swatch[1]}, ${cell.swatch[2]})`
-      octx.fillRect(cell.x, y, LEGEND_SWATCH, LEGEND_SWATCH)
-      octx.fillStyle = '#ffffff'
-      octx.fillText(cell.label, cell.x + LEGEND_SWATCH + 4, y)
-    } else {
-      octx.fillStyle = '#ffffff'
-      octx.fillText(cell.label, cell.x, y)
+  const { canvas, ctx } = canvas2d(bandWidth, overlay.height + layout.height)
+  ctx.drawImage(overlay, 0, 0)
+  ctx.fillStyle = '#080808'
+  ctx.fillRect(0, overlay.height, canvas.width, layout.height)
+  ctx.font = LEGEND_FONT
+  ctx.textBaseline = 'top'
+  for (const { x, y, swatch, label: text } of layout.cells) {
+    const top = overlay.height + y
+    if (swatch) {
+      ctx.fillStyle = `rgb(${swatch.join(', ')})`
+      ctx.fillRect(x, top, LEGEND_SWATCH, LEGEND_SWATCH)
     }
+    ctx.fillStyle = '#ffffff'
+    ctx.fillText(text, swatch ? x + LEGEND_SWATCH + 4 : x, top)
   }
-  return {
-    dataUrl: out.toDataURL('image/png'),
-    mime: 'image/png',
-    width: out.width,
-    height: out.height,
-    label,
-  }
-}
-
-function canvas2d(width: number, height: number) {
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Canvas rendering is unavailable')
-  return { canvas, ctx }
+  return pngImage(canvas, label)
 }
 
 // ---- 单像素谱图（get_pixel_spectrum 附图） ----
@@ -276,13 +210,7 @@ export function renderSpectrumPlot(
     ctx.textAlign = 'right'
     ctx.fillText(`max intensity ${maxIntensity.toPrecision(6)}`, right, 4)
   }
-  return {
-    dataUrl: canvas.toDataURL('image/png'),
-    mime: 'image/png',
-    width: canvas.width,
-    height: canvas.height,
-    label: options.label,
-  }
+  return pngImage(canvas, options.label)
 }
 
 export function renderIonImages(
@@ -365,13 +293,12 @@ export function renderIonImages(
     canvases = [sheet.canvas]
   }
   return {
-    images: canvases.map((canvas, index) => ({
-      dataUrl: canvas.toDataURL('image/png'),
-      mime: 'image/png',
-      width: canvas.width,
-      height: canvas.height,
-      label: montage ? images.map((image) => image.label).join(' | ') : images[index]!.label,
-    })),
+    images: canvases.map((canvas, index) =>
+      pngImage(
+        canvas,
+        montage ? images.map((image) => image.label).join(' | ') : images[index]!.label,
+      ),
+    ),
     description: `${options.colormap}, ${options.scale}, gamma=${options.gamma}, ${options.normalize} ${options.display}; ranges ${ranges.map((range, i) => `#${images[i]!.panel ?? i + 1} ${range[0]}–${range[1]}`).join(', ')}. Color encodes ion intensity. Rows run top to bottom, columns left to right.${montage ? ' Montage panel indices are the requested target numbers, matching the #N summaries; unavailable targets leave a gap in the numbering.' : ''}`,
   }
 }

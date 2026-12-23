@@ -6,21 +6,20 @@
     <div class="ml-auto flex flex-wrap items-center gap-2 kawaru-text-81">
       <!-- m/z 搜索（continuous 模式）：可填写目标值，Search/回车命中最近的峰；
            悬停显示更高精度的当前值 -->
-      <template v-if="dataMode === 'continuous'">
+      <template v-if="zarr.isContinuous">
         <div
           class="bg-base-100 border border-base-300 rounded-lg px-3 py-1 h-8 flex items-center"
-          :title="`m/z ${selectedMz.toFixed(8)}`"
+          :title="`m/z ${shownMz.toFixed(8)}`"
         >
           <span class="text-base-content/50 pr-[0.5em]"><i>m/z</i></span>
           <input
+            v-model="mzInput"
             data-testid="selected-mz"
             type="text"
             inputmode="decimal"
             autocomplete="off"
             spellcheck="false"
             class="bg-transparent outline-none w-28 font-mono font-semibold"
-            :value="mzInput"
-            @input="onMzInput"
             @blur="onMzBlur"
             @keydown.enter.prevent="onSearchMz"
           />
@@ -32,10 +31,24 @@
         >
           {{ $t('common.action.search') }}
         </button>
+        <!-- m/z 容差 -->
+        <div class="flex items-center gap-1">
+          <span class="text-base-content/50">{{ $t('vizworkbench.toolbar.tolerance') }}</span>
+          <input
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            spellcheck="false"
+            class="input input-sm input-bordered w-24 font-mono kawaru-text-81"
+            :value="zarr.mzTolerance"
+            @input="onToleranceInput"
+            @blur="onToleranceBlur"
+          />
+        </div>
       </template>
       <!-- 像素坐标显示（processed 模式） -->
       <div
-        v-if="dataMode === 'processed' && pixelCoord"
+        v-if="zarr.isProcessed && pixelCoord"
         class="bg-base-100 border border-base-300 rounded-lg px-3 py-1 h-8 flex items-center"
       >
         <span class="text-base-content/50 pr-[0.25em]">{{
@@ -43,56 +56,34 @@
         }}</span>
         <span class="font-mono font-semibold">({{ pixelCoord.x }}, {{ pixelCoord.y }})</span>
       </div>
-      <!-- m/z 容差（仅 continuous 模式） -->
-      <div v-if="dataMode === 'continuous'" class="flex items-center gap-1">
-        <span class="text-base-content/50">{{ $t('vizworkbench.toolbar.tolerance') }}</span>
-        <input
-          type="text"
-          inputmode="decimal"
-          autocomplete="off"
-          spellcheck="false"
-          class="input input-sm input-bordered w-24 font-mono kawaru-text-81"
-          :value="mzTolerance"
-          @input="onToleranceInput"
-          @blur="onToleranceBlur"
-        />
-      </div>
-      <!-- Colormap（两种模式都可用；多离子叠加时置灰，颜色由通道决定）。
+      <!-- Colormap（两种模式都可用；多离子叠加时颜色由通道决定）。
            紧凑宽度随字号缩放，并为色图名称和箭头保留空间。 -->
       <select
+        v-bind="lockedAttrs(channelsMode)"
         data-testid="colormap-select"
         class="select select-fluid select-bordered w-[7em] kawaru-text-81"
-        :class="{ 'opacity-50': channelsMode }"
-        :disabled="channelsMode"
-        :title="channelsMode ? $t('vizworkbench.ionImage.rangeDisabled') : undefined"
-        :value="colormap"
-        @change="$emit('update:colormap', ($event.target as HTMLSelectElement).value)"
+        :value="display.colormap"
+        @change="display.setColormap(($event.target as HTMLSelectElement).value)"
       >
         <option v-for="c in COLORMAPS" :key="c.value" :value="c.value">{{ c.label }}</option>
       </select>
       <!-- 强度标度：TIC 归一化仅 continuous 模式（processed 本身就是 TIC 图） -->
       <div class="flex items-center gap-1.5">
-        <span v-if="normalizationLoading" class="loading loading-spinner loading-xs"></span>
+        <span v-if="zarr.normalizationLoading" class="loading loading-spinner loading-xs"></span>
         <!-- TIC 使用简短标签，宽度仍容纳英文 Linear 和下拉箭头。 -->
         <select
+          :title="zarr.normalizationError ?? undefined"
+          v-bind="lockedAttrs(channelsMode)"
           data-testid="intensity-scale-select"
           class="select select-fluid select-bordered w-[6.5em] kawaru-text-81"
-          :class="[normalizationError ? 'select-error' : '', channelsMode ? 'opacity-50' : '']"
-          :disabled="channelsMode"
-          :title="
-            channelsMode
-              ? $t('vizworkbench.ionImage.rangeDisabled')
-              : normalizationError
-                ? normalizationError
-                : undefined
-          "
-          :value="normalizationLoading ? 'tic' : intensityScale"
-          @change="$emit('update:intensityScale', ($event.target as HTMLSelectElement).value)"
+          :class="{ 'select-error': zarr.normalizationError }"
+          :value="zarr.normalizationLoading ? 'tic' : display.intensityScale"
+          @change="display.setIntensityScale(($event.target as HTMLSelectElement).value)"
         >
           <option value="linear">{{ $t('vizworkbench.toolbar.linear') }}</option>
           <option value="log">{{ $t('vizworkbench.toolbar.log') }}</option>
           <option
-            v-if="dataMode === 'continuous' && hasTic"
+            v-if="zarr.canNormalize"
             value="tic"
             :title="$t('vizworkbench.toolbar.ticNormHint')"
           >
@@ -100,18 +91,16 @@
           </option>
         </select>
         <span
-          v-if="normalizationError && !channelsMode"
+          v-if="zarr.normalizationError && !channelsMode"
           role="status"
           class="text-error kawaru-text-68 max-w-56"
-          >{{ normalizationError }}</span
+          >{{ zarr.normalizationError }}</span
         >
       </div>
       <button
+        v-bind="lockedAttrs(channelsMode)"
         class="btn btn-fluid btn-ghost kawaru-text-81"
-        :class="{ 'opacity-50': channelsMode }"
-        :disabled="channelsMode"
-        :title="channelsMode ? $t('vizworkbench.ionImage.rangeDisabled') : undefined"
-        @click="$emit('reset')"
+        @click="onReset"
       >
         {{ $t('common.action.reset') }}
       </button>
@@ -132,14 +121,9 @@
         <ul
           class="menu dropdown-content w-max rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
         >
-          <li>
-            <button type="button" data-testid="export-jpg" @click="onPick('jpeg')">
-              <span class="font-mono">JPG</span>
-            </button>
-          </li>
-          <li>
-            <button type="button" data-testid="export-png" @click="onPick('png')">
-              <span class="font-mono">PNG</span>
+          <li v-for="(ext, format) in ION_IMAGE_EXT" :key="format">
+            <button type="button" :data-testid="`export-${ext}`" @click="onPick(format)">
+              <span class="font-mono uppercase">{{ ext }}</span>
             </button>
           </li>
         </ul>
@@ -149,11 +133,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, nextTick } from 'vue'
-import type { DataMode } from '@/services/zarr/types/zarr'
-import { clampMzTolerance, ZARR_STORE } from '@/shared/config/defaults'
-import SvgIcon from '@/shared/components/SvgIcon.vue'
-import { DEFAULT_ION_IMAGE_FORMAT, type IonImageFormat } from '../../utils/ionImageExport'
+import { computed, nextTick, ref, watch } from 'vue'
+import { ZARR_STORE } from '@/shared/config/defaults'
+import type { IonImageDisplay } from '../../composables/useIonImageDisplay'
+import type { ZarrSession } from '../../composables/useZarrIonImage'
+import {
+  DEFAULT_ION_IMAGE_FORMAT,
+  ION_IMAGE_EXT,
+  type IonImageFormat,
+} from '../../utils/ionImageExport'
+import { lockedAttrs } from '../../utils/lockedAttrs'
 
 /** 可选色图：value 传给 zarr 渲染，label 用于展示（色图是专有名称，各语言都显示英文原名） */
 const COLORMAPS = [
@@ -163,33 +152,19 @@ const COLORMAPS = [
   { value: 'hot', label: 'Hot' },
   { value: 'gray', label: 'Gray' },
 ] as const
+
 const props = defineProps<{
-  selectedMz: number
-  mzTolerance: number
-  colormap: string
-  intensityScale: string
-  /** 数据模式 */
-  dataMode?: DataMode | null
+  title: string
+  zarr: ZarrSession
+  display: IonImageDisplay
+  /** 多离子叠加模式：色图、强度标度、重置都不适用，置灰但保留 */
+  channelsMode: boolean
   /** 当前选中像素坐标（processed 模式） */
-  pixelCoord?: { x: number; y: number } | null
-  /** TIC 归一化计算中（读取 stats/tic，通常很快） */
-  normalizationLoading?: boolean
-  /** 归一化计算失败的原因（保留原图并提示） */
-  normalizationError?: string | null
-  /** zarr 是否预存 stats/tic（TIC 归一化的唯一数据源） */
-  hasTic?: boolean
-  /** 多离子叠加模式：colormap / 强度标度 / Reset 不适用，置灰但保留 */
-  channelsMode?: boolean
-  /** 工具栏标题 */
-  title?: string
+  pixelCoord: { x: number; y: number } | null
 }>()
 
 const emit = defineEmits<{
-  (e: 'update:mzTolerance', v: number): void
-  (e: 'update:colormap', v: string): void
-  (e: 'update:intensityScale', v: string): void
-  (e: 'search-mz', v: string): void
-  (e: 'reset'): void
+  (e: 'search-mz', value: string): void
   /** 导出当前视图，format 由悬停菜单或默认格式决定 */
   (e: 'download', format: IonImageFormat): void
 }>()
@@ -203,57 +178,50 @@ function onPick(format: IonImageFormat) {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
 }
 
+/** 默认容差，再加全部显示设置 */
+function onReset() {
+  props.zarr.setMzTolerance(ZARR_STORE.defaultMzTolerance)
+  props.display.reset()
+}
+
 // ---- m/z 搜索框 ----
 
-/** 输入框内容：默认随 selectedMz 同步（谱图点击/搜索命中后刷新），
- *  用户键入的值保留为待搜索内容。 */
-const mzInput = ref(props.selectedMz.toFixed(6))
+/** 图上这张离子图的 m/z；新选的离子加载完之前不变 */
+const shownMz = computed(() => props.zarr.loadedIonImage?.mz ?? props.zarr.selectedMz)
 
-watch(
-  () => props.selectedMz,
-  (v) => {
-    mzInput.value = v.toFixed(6)
-  },
-)
-
-function onMzInput(e: Event) {
-  mzInput.value = (e.target as HTMLInputElement).value
+/** 输入框内容：随图像更新，用户键入的值保留为待搜索内容 */
+const mzInput = ref('')
+function resetMzInput() {
+  mzInput.value = shownMz.value.toFixed(6)
 }
+watch(shownMz, resetMzInput, { immediate: true })
 
 /** 失焦时仅修正空/非法输入（含 Number('') === 0 的清空场景）：
  *  合法数值保留，避免 blur 先于 Search 的 click 触发把待搜索值冲掉。 */
 function onMzBlur() {
-  const raw = Number(mzInput.value)
-  if (!(raw > 0)) mzInput.value = props.selectedMz.toFixed(6)
+  if (!(Number(mzInput.value) > 0)) resetMzInput()
 }
 
 /** 搜索提交后先恢复已加载图像的中心值；命中其他峰时由上面的 watch 回显新图。 */
 function onSearchMz() {
   emit('search-mz', mzInput.value)
-  void nextTick(() => {
-    mzInput.value = props.selectedMz.toFixed(6)
-  })
+  void nextTick(resetMzInput)
 }
 
-/**
- * 容差输入钳位到 [min, max]。
- * 注意 Number('') === 0（不是 NaN），若直接 clamp 会把清空输入误判为 0 而跳到 min；
- * 因此非正数（空、'0'、'0.'、负数、NaN）一律不 emit，保持上一次有效值，
- * 避免输入过程中触发不必要的图像重载。
- */
+// ---- 容差输入框（取值范围由 setMzTolerance 钳位） ----
+
+/** 空、'0'、'0.' 等非正数一律不提交，保持上一次有效值，避免输入过程中重载图像 */
 function onToleranceInput(e: Event) {
   const raw = Number((e.target as HTMLInputElement).value)
-  if (!(raw > 0)) return
-  emit('update:mzTolerance', clampMzTolerance(raw))
+  if (raw > 0) props.zarr.setMzTolerance(raw)
 }
 
-/** 失焦时校验：清空/非法输入回退到默认容差（0.0001），合法值则钳位后同步显示 */
+/** 失焦时清空/非法输入回退到默认容差，并显示实际生效的值 */
 function onToleranceBlur(e: Event) {
   const el = e.target as HTMLInputElement
   const raw = Number(el.value)
-  const v = raw > 0 ? clampMzTolerance(raw) : ZARR_STORE.defaultMzTolerance
-  el.value = String(v)
-  emit('update:mzTolerance', v)
+  props.zarr.setMzTolerance(raw > 0 ? raw : ZARR_STORE.defaultMzTolerance)
+  el.value = String(props.zarr.mzTolerance)
 }
 </script>
 

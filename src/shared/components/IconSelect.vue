@@ -65,8 +65,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { PropType } from 'vue'
+import { computed, type PropType } from 'vue'
+import type { IconType } from './svgIcons'
 import { t } from '@/i18n'
 
 const props = defineProps({
@@ -75,9 +75,11 @@ const props = defineProps({
     default: '',
   },
   options: {
-    type: [String, Array, Object] as PropType<string | readonly string[] | Record<string, string>>,
+    type: [Array, Object] as PropType<readonly string[] | Record<string, string>>,
     required: true,
   },
+  /** 数组选项的显示文字（如译文），缺省显示原值；v-model 收发的始终是原值 */
+  labelOf: Function as PropType<(value: string) => string>,
   groupOf: Function as PropType<(value: string) => string | undefined>,
   label: {
     type: String,
@@ -100,8 +102,8 @@ const props = defineProps({
     default: false,
   },
   iconType: {
-    type: String,
-    default: '',
+    type: String as PropType<IconType>,
+    default: undefined,
   },
   error: {
     type: String,
@@ -126,20 +128,13 @@ const emit = defineEmits<{
 
 const placeholderText = computed(() => props.placeholder ?? t('common.input.selectPlaceholder'))
 
-const normalizedOptions = computed(() => {
-  if (typeof props.options === 'string') {
-    return { [props.options]: props.options }
-  }
-
-  if (Array.isArray(props.options)) {
-    // Deduplicate using Set, then reduce to { label: value } object
-    const unique = [...new Set(props.options)]
-    return unique.reduce<Record<string, string>>((options, option) => {
-      options[option] = option
-      return options
-    }, {})
-  }
-  return props.options
+/** 显示文字 → 值 */
+const normalizedOptions = computed<Record<string, string>>(() => {
+  const { options, labelOf } = props
+  if (!Array.isArray(options)) return options as Record<string, string>
+  return Object.fromEntries(
+    (options as readonly string[]).map((value) => [labelOf?.(value) ?? value, value]),
+  )
 })
 
 const groupedOptions = computed(() => {
@@ -159,7 +154,7 @@ const groupedOptions = computed(() => {
 const displayLabel = computed(() => {
   const value = props.modelValue
   if (value === '' || value == null) return placeholderText.value
-  const options = normalizedOptions.value as Record<string, string>
+  const options = normalizedOptions.value
   return Object.keys(options).find((label) => options[label] === String(value)) ?? ''
 })
 

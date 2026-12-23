@@ -6,6 +6,7 @@
 
 import { getText } from '../tools'
 import { fetchWithRetry, formatPaperIds } from './shared'
+import { errorText } from '@/shared/utils/errorText'
 
 const EPMC_REST_BASE = 'https://www.ebi.ac.uk/europepmc/webservices/rest'
 const FULLTEXT_BODY_BUDGET = 44000
@@ -331,7 +332,7 @@ export async function europepmcFulltext(
         retryDelayMs: options.retryDelayMs ?? 1500,
       })
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = errorText(error)
       if (/HTTP 404|Not found in database/i.test(message)) {
         throw new Error(
           `Full-text XML is not available for ${pmcid} (not open access or not in the Europe PMC OA XML subset).`,

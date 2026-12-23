@@ -4,6 +4,7 @@
  */
 
 import { computed, shallowRef } from 'vue'
+import { createGlobalState } from '@vueuse/core'
 import type { ResolvedEndpoint } from '../plugins/connection'
 import type { CatalogSnapshot } from '../plugins/model-catalog'
 import { whenAgentReady } from '../bootstrap'
@@ -16,17 +17,17 @@ const snapshot = shallowRef<CatalogSnapshot>({
   allowed: 0,
 })
 
-let bound = false
-function bindEvents(): void {
-  if (bound) return
-  bound = true
-  void whenAgentReady().then((ctx) => {
-    snapshot.value = ctx.models.snapshot()
-    ctx.on('models/changed', () => {
+const bind = createGlobalState(() => {
+  whenAgentReady()
+    .then((ctx) => {
       snapshot.value = ctx.models.snapshot()
+      ctx.on('models/changed', () => {
+        snapshot.value = ctx.models.snapshot()
+      })
     })
-  })
-}
+    // 启动失败由 useAgent 报告
+    .catch(() => {})
+})
 
 const models = computed(() => snapshot.value.models)
 const available = computed(() =>
@@ -49,7 +50,7 @@ const isTesting = computed(() =>
 )
 
 export function useModelCatalog() {
-  bindEvents()
+  bind()
 
   async function open(endpoint: ResolvedEndpoint | null): Promise<void> {
     const ctx = await whenAgentReady()

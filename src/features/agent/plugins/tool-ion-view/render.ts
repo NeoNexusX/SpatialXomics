@@ -1,5 +1,6 @@
 import { createIonRenderer, type IonScene } from '@/features/vizworkbench/utils/ionScene'
-import { blobDataUrl, MAX_IMAGE_BYTES } from '../../utils/imageFile'
+import { MAX_IMAGE_BYTES } from '../../utils/imageFile'
+import { blobDataUrl } from '../../utils/readBlob'
 import type { ToolImage } from '../llm'
 import { framePoint, viewTransform, type Geometry } from './geometry'
 

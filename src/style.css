@@ -21,10 +21,8 @@ i {
   font-synthesis: style;
 }
 
-/* SvgIcon 的默认尺寸（比相邻文字大一号）。必须用 :where() 清零特异性：
-   Tailwind 把任意值工具类（.h-\[1.125em\]）排在命名刻度（.h-5/.h-7…）之后，
-   若默认尺寸写在组件 class 里会反过来压制调用方传入的高度、宽度工具类。
-   :where 规则特异性为 0，任何单类工具类都稳定胜出。 */
+/* SvgIcon 的尺寸：比相邻文字大一号。规则不在任何 @layer 里，优先于 Tailwind 工具类，
+   所以图标上的 h-* / w-* / size-* 目前都不生效；移进 @layer base 才会生效。 */
 :where([data-svg-icon]) {
   height: 1.125em;
   width: 1.125em;

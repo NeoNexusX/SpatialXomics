@@ -27,8 +27,8 @@ The detail page is organized into three sections.
 | **Organism** | Mouse (mus musculus) | Species |
 | **Organism Part** | Brain | Tissue or organ |
 | **Condition** | Control | Experimental condition (e.g., untreated vs. disease) |
+| **Sample Stabilization** | FFPE | Preservation method (formalin-fixed paraffin-embedded) |
 | **Growth Conditions** | — | How the sample was grown (often blank) |
-| **Stabilization** | FFPE | Preservation method (formalin-fixed paraffin-embedded) |
 | **Tissue Modification** | — | Pre-processing applied to the tissue (often blank) |
 
 ### MSI Analysis Settings
@@ -43,7 +43,7 @@ The detail page is organized into three sections.
 | **Analyzer** | Orbitrap | Mass analyzer type |
 | **Pixel Size** | 30 × 30 μm | Spatial resolution |
 | **Resolving Power** | at m/z 300.2, 30000 | Resolving power reported at a reference m/z. Shows `at m/z 0, 0` when neither value was provided — the fields default to 0, this is normal. |
-| **Matrix** | DHB | Matrix compound (2,5-Dihydroxybenzoic acid) |
+| **MALDI Matrix** | DHB | Matrix compound (2,5-Dihydroxybenzoic acid) |
 | **Matrix Application** | Spraying | How the matrix was applied |
 | **Solvent** | 100% Water | Solvent composition |
 

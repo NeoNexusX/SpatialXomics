@@ -1,22 +1,13 @@
 <template>
   <dialog class="modal" :class="{ 'modal-open': open }">
-    <!-- 12 个调用方，有的外壳设了字号有的没有，弹窗还可能脱离文档流，
-         所以三处字号全部显式挂档位、不靠继承。 -->
+    <!-- 弹窗可能脱离文档流，三处字号都显式挂档位，不靠继承 -->
     <div class="modal-box">
-      <h3 class="kawaru-text-112 font-bold flex items-center gap-2">
-        <slot name="icon" />
-        {{ title }}
-      </h3>
-      <p class="py-4 kawaru-text-100">
+      <h3 class="kawaru-text-112 font-bold">{{ title }}</h3>
+      <div class="py-4 kawaru-text-100">
         <slot>{{ message }}</slot>
-      </p>
+      </div>
       <div class="modal-action">
-        <button
-          v-if="!hideCancel"
-          class="btn kawaru-text-87"
-          :disabled="loading"
-          @click="$emit('cancel')"
-        >
+        <button class="btn kawaru-text-87" :disabled="loading" @click="cancel">
           {{ cancelLabel ?? $t('common.action.cancel') }}
         </button>
         <button
@@ -30,14 +21,14 @@
         </button>
       </div>
     </div>
-    <form method="dialog" class="modal-backdrop" @click="$emit('cancel')">
-      <button @click="$emit('cancel')">{{ $t('common.action.close') }}</button>
+    <form method="dialog" class="modal-backdrop" @click="cancel">
+      <button>{{ $t('common.action.close') }}</button>
     </form>
   </dialog>
 </template>
 
 <script setup lang="ts">
-withDefaults(
+const props = withDefaults(
   defineProps<{
     open: boolean
     title: string
@@ -46,7 +37,6 @@ withDefaults(
     cancelLabel?: string
     danger?: boolean
     loading?: boolean
-    hideCancel?: boolean
     hideConfirm?: boolean
   }>(),
   {
@@ -55,13 +45,17 @@ withDefaults(
     confirmLabel: undefined,
     danger: false,
     loading: false,
-    hideCancel: false,
     hideConfirm: false,
   },
 )
 
-defineEmits<{
+const emit = defineEmits<{
   (e: 'confirm'): void
   (e: 'cancel'): void
 }>()
+
+/** 处理中不能取消，点背景也一样 */
+function cancel() {
+  if (!props.loading) emit('cancel')
+}
 </script>

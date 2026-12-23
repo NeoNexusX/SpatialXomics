@@ -8,6 +8,7 @@ import { computed, shallowRef, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useIntervalFn } from '@vueuse/core'
 import { ChevronDownIcon, ChevronUpIcon, PencilIcon, SquareIcon, TimerIcon } from '@lucide/vue'
+import { errorText } from '@/shared/utils/errorText'
 import { buildLUT, colormapGradient } from '@/shared/viz/colormapLut'
 import {
   draftAnswer,
@@ -178,7 +179,7 @@ function onSubmit(event: Event): void {
     submit({ answers: answers as QuestionAnswer[] })
   } catch (error) {
     failure.value = t('common.agent.question.submitFailed', {
-      reason: error instanceof Error ? error.message : String(error),
+      reason: errorText(error),
     })
   }
 }

@@ -1,9 +1,6 @@
 {
   "datasets": {
     "field": {
-      "stabilization": "稳定化处理",
-      "matrix": "基质",
-      "matrixApplication": "基质涂布方式",
       "fileType": "文件类型",
       "experimentType": "实验类型",
       "size": "大小",
@@ -121,20 +118,16 @@
       "explore": "探索",
       "overview": "概览",
       "packing": "打包中",
-      "ticPreviewAlt": "TIC 预览图",
       "previewAlt": "预览图 {n}"
     },
     "filter": {
-      "addFilter": "添加筛选",
       "sortNewest": "提交时间（最新优先）",
       "sortOldest": "提交时间（最早优先）",
       "sortLargest": "文件大小（从大到小）",
       "sortSmallest": "文件大小（从小到大）",
-      "submitterPlaceholder": "提交者用户名",
-      "any": "不限"
+      "submitterPlaceholder": "提交者用户名"
     },
     "list": {
-      "empty": "没有符合筛选条件的数据集。",
       "publicEmpty": "没有符合筛选条件的公开数据集。",
       "myEmpty": "你还没有符合筛选条件的数据集。",
       "target": "数据集列表"
@@ -160,7 +153,6 @@
     },
     "my": {
       "searchPlaceholder": "搜索我的数据集",
-      "storage": "存储",
       "refreshStatus": "刷新状态",
       "refreshStatusHint": "检查文件处理状态",
       "deleteTitle": "删除数据集",
@@ -172,7 +164,6 @@
       "backToMy": "返回我的数据集",
       "invalidShare": "分享链接无效",
       "invalidShareDesc": "该公开概览链接无效。",
-      "sessionLostDesc": "请从「我的数据集」或「公开数据集」进入查看详情。",
       "noData": "暂无数据",
       "noDataDesc": "找不到该数据集的信息，它可能是私有的或已被删除。",
       "makePublic": "设为公开",
@@ -184,7 +175,6 @@
       "publicTitle": "将数据集设为公开",
       "publicMessage": "该数据集将移入公开数据，其他用户都可以看到。此操作无法撤销。",
       "madePublic": "数据集已设为公开",
-      "shareUnavailable": "无法为该数据集生成分享链接。",
       "loginRequired": "登录后查看数据集详情",
       "loginRequiredDesc": "查看数据集详情需要登录。还没有账号？注册后即可查看。"
     },

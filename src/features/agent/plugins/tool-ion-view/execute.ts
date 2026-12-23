@@ -1,4 +1,5 @@
 import { ZARR_STORE } from '@/shared/config/defaults'
+import { isAbortError } from '@/shared/utils/abortError'
 import { acquiredBounds } from '@/features/vizworkbench/utils/ionBounds'
 import { getAcquiredMask } from '../../bridge/analysisContext'
 import type { ToolImage } from '../llm'
@@ -208,7 +209,7 @@ export async function runIonView({
   } catch (error) {
     check()
     const action = steps[index]
-    if (!action || !(error instanceof Error) || error.name === 'AbortError') throw error
+    if (!action || !(error instanceof Error) || isAbortError(error)) throw error
     const reason = `actions[${index}] (${action.type}): ${error.message}`
     if (error instanceof IonViewArgumentError) throw new IonViewArgumentError(reason)
     throw new Error(reason)

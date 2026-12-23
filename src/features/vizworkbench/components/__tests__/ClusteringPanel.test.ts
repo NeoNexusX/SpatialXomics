@@ -12,20 +12,15 @@ enableAutoUnmount(afterEach)
 /** The fields and actions the panel uses, with a ready task and no KMeans result yet. */
 function clusteringState() {
   return reactive({
-    umapVisible: false,
-    kmeansVisible: false,
+    shownOverlay: null,
+    overlayAlpha: { umap: 255, kmeans: 255 },
     overlayLoading: false,
     overlayError: null,
     clusteringCreating: false,
     clusteringComputing: false,
     clusteringReady: false,
     clusteringRefreshing: false,
-    umapAlpha: 255,
-    kmeansAlpha: 255,
-    kmeansClusters: [],
-    kmeansLabelsAvailable: false,
-    kmeansK: null,
-    kmeansScope: null,
+    kmeans: null,
     kmeansComputing: false,
     selectedKmeansIds: null,
     toggleOverlay: vi.fn(),
@@ -38,8 +33,7 @@ function clusteringState() {
     toggleKmeansCluster: vi.fn(),
     selectAllKmeansClusters: vi.fn(),
     clearKmeansClusters: vi.fn(),
-    exportUmapPng: vi.fn(),
-    exportKmeansPng: vi.fn(),
+    exportOverlay: vi.fn(),
   }) as unknown as ClusteringState
 }
 
@@ -55,7 +49,10 @@ function savedRois(count: number) {
 }
 
 function mountPanel(clustering: ClusteringState, rois = savedRois(0).confirmedROIs) {
-  return mount(ClusteringPanel, { props: { clustering, rois }, global: { plugins: [i18n] } })
+  return mount(ClusteringPanel, {
+    props: { clustering, rois },
+    global: { plugins: [i18n], stubs: { SvgIcon: true } },
+  })
 }
 
 describe('ClusteringPanel', () => {

@@ -2,7 +2,7 @@
  * 前端上下文工具集：从当前页面运行时数据读取整体结构与统计（全部只读）。
  *
  * 数据来源：
- * - services/zarr/zarrSharedState 的模块级共享状态（getSharedZarrContext / metadataAttrsRef）
+ * - services/zarr/zarrSharedState 的模块级共享状态
  * - bridge/analysisContext 的实例级 provider 注册表（selectedIon / kmeans / annotations / datasetInfo）
  *
  * 排名窗口契约（决策 7）：两个谱峰工具支持零基 offset/limit 任意窗口，默认窗口 rank 1–10，
@@ -16,6 +16,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ToolImage } from '../llm'
 import { figureMarkdown, sessionFigures, type Session } from '../session'
 import { dataModeRef, store } from '@/services/zarr/zarrSharedState'
+import { clusterMask } from '@/features/vizworkbench/utils/overlayRaster'
 import {
   displayRange,
   questionIon,
@@ -24,6 +25,8 @@ import {
   renderIonImages,
   renderOverlayImage,
   renderSpectrumPlot,
+  type OverlayLegendItem,
+  type OverlayRaster,
   type RenderOptions,
 } from '../tool-ion-image'
 import {
@@ -44,8 +47,8 @@ import {
   buildUmapState,
   buildDatasetState,
   buildPageHeader,
-  getKmeansOverlayData,
-  getUmapOverlayData,
+  getKmeansRaster,
+  getUmapRaster,
   buildMeanSpectrumPeakWindow,
   buildPixelSpectrumPeakWindow,
   getAnnotationWindow,
@@ -223,11 +226,10 @@ function agentRow(row: AnnotationRow): AgentAnnotationRow {
 }
 
 function fitAnnotationRow(
-  row: AnnotationRow | AgentAnnotationRow,
+  row: AgentAnnotationRow,
 ): AgentAnnotationRow & { truncated: true; omitted: string[] } {
-  const { id: _id, ...visible } = row as AnnotationRow
   return {
-    ...visible,
+    ...row,
     name: row.name.slice(0, 100),
     formula: row.formula.slice(0, 64),
     adduct: row.adduct.slice(0, 64),
@@ -309,11 +311,10 @@ function annotationPage(
   turn: TurnPage | undefined,
   rankFrom: number,
   rankTo: number,
-  budget = TOOL_RESULT_CHARS_EVIDENCE - 32,
-): { json: string } | undefined {
+  max = TOOL_RESULT_CHARS_EVIDENCE - 32,
+): string | undefined {
   const window = getAnnotationWindow(rankFrom, rankTo, turn)
   if (!window) return undefined
-  const max = budget
   const originalPanel = turn ? turn.annotations?.panel : getAnnotationPanelState()
   const panelLimit = Math.min(max - 512, Math.max(128, Math.floor(max / 4)))
   let panel: unknown = originalPanel
@@ -323,12 +324,9 @@ function annotationPage(
     truncated = true
   }
 
-  const rows: (
-    | AgentAnnotationRow
-    | (AgentAnnotationRow & { truncated: true; omitted: string[] })
-  )[] = []
-  for (const row of window.rows) {
-    const candidateRows = [...rows, agentRow(row)]
+  const rows: AgentAnnotationRow[] = []
+  for (const row of window.rows.map(agentRow)) {
+    const candidateRows = [...rows, row]
     const paging = annotationRankRangeMeta(
       window.window.total,
       rankFrom,
@@ -342,7 +340,7 @@ function annotationPage(
       ...(truncated ? { truncated: true } : {}),
     }
     if (JSON.stringify(candidate).length <= max) {
-      rows.push(agentRow(row))
+      rows.push(row)
       continue
     }
     if (rows.length === 0) {
@@ -376,16 +374,13 @@ function annotationPage(
     }
     json = JSON.stringify(minimal)
   }
-  return {
-    json:
-      json.length <= max
-        ? json
-        : JSON.stringify({
-            paging: annotationRankRangeMeta(window.window.total, rankFrom, rankTo, 0),
-            rows: [],
-            truncated: true,
-          }),
-  }
+  return json.length <= max
+    ? json
+    : JSON.stringify({
+        paging: annotationRankRangeMeta(window.window.total, rankFrom, rankTo, 0),
+        rows: [],
+        truncated: true,
+      })
 }
 
 /** 注释行文本渲染（get_annotation 精确 ranks 模式沿用 detail 批量语义） */
@@ -439,6 +434,21 @@ export function renderAnnotationDetail(a: AnnotationRow): string {
     lines.push(`same peak also explained by: ${others.join('; ')}`)
   }
   return lines.join('\n')
+}
+
+/** 叠加附图；颜色、前景与栅格尺寸对不上或画布不可用时不附，状态照常返回 */
+function overlayImage(
+  overlay: OverlayRaster,
+  label: string,
+  legend?: OverlayLegendItem[],
+): ToolImage | undefined {
+  const size = overlay.width * overlay.height
+  if (!size || overlay.rgb.length !== size * 3 || overlay.mask.length !== size) return undefined
+  try {
+    return renderOverlayImage(overlay, label, legend)
+  } catch {
+    return undefined
+  }
 }
 
 // Each overlay call produces at most one saved image. The loop commits it
@@ -529,7 +539,7 @@ export function apply(ctx: Context) {
             ? { ready: kmeans.labelsAvailable, k: kmeans.k, computing: kmeans.computing }
             : null,
           umap: umap ? { ready: umap.ready, computing: umap.computing, error: umap.error } : null,
-          annotation: preview ? JSON.parse(preview.json) : null,
+          annotation: preview ? JSON.parse(preview) : null,
         }
         if (ion) {
           const { view, ...raster } = ion
@@ -858,8 +868,7 @@ export function apply(ctx: Context) {
         }
 
         const { rankFrom, rankTo } = resolveRankRange(args.rankFrom, args.rankTo)
-        const page = annotationPage(exec.turnPage, rankFrom, rankTo)
-        return page ? page.json : unavailable('Annotation data')
+        return annotationPage(exec.turnPage, rankFrom, rankTo) ?? unavailable('Annotation data')
       },
     }),
   )
@@ -908,40 +917,19 @@ export function apply(ctx: Context) {
               )
             : unavailable('KMeans clustering')
         }
+        const raster = turnPage ? turnPage.kmeansRaster : getKmeansRaster()
         let image: ToolImage | undefined
-        if (args.withImage !== false) {
-          const data = turnPage ? turnPage.kmeansOverlay : getKmeansOverlayData()
-          const dims = data?.dims
-          if (
-            data &&
-            dims &&
-            Number.isSafeInteger(dims.width) &&
-            Number.isSafeInteger(dims.height) &&
-            dims.width > 0 &&
-            dims.height > 0 &&
-            data.rgb.length === dims.width * dims.height * 3 &&
-            data.labels.length === dims.width * dims.height
-          ) {
-            try {
-              // 图例只列 visibleIds（= selectedIds）内的簇：与图像前景同一集合。
-              const legend = k.clusters
-                .filter((cluster) => data.visibleIds.has(cluster.id))
-                .map((cluster) => ({
-                  color: cluster.color as readonly [number, number, number],
-                  label: `#${cluster.id} (${cluster.count} px)`,
-                }))
-              image = renderOverlayImage(
-                data.rgb,
-                dims.width,
-                dims.height,
-                k.k == null ? 'KMeans overlay' : `KMeans overlay (k=${k.k})`,
-                { labels: data.labels, visibleIds: data.visibleIds },
-                legend,
-              )
-            } catch {
-              // No usable canvas/image: omit attachments.
-            }
-          }
+        if (raster && args.withImage !== false) {
+          // 图例和图像前景是同一批簇：选中的
+          const selected = new Set(k.selectedIds)
+          const legend = k.clusters
+            .filter((cluster) => selected.has(cluster.id))
+            .map(({ id, count, color }) => ({ color, label: `#${id} (${count} px)` }))
+          image = overlayImage(
+            { ...raster, mask: clusterMask(raster.labels, selected) },
+            `KMeans overlay (k=${k.k})`,
+            legend,
+          )
         }
         return overlayResult(k, image, session)
       },
@@ -981,28 +969,11 @@ export function apply(ctx: Context) {
       async execute(args, { session, turnPage }) {
         const u = turnPage ? turnPage.umap : buildUmapState()
         if (!u) return unavailable('UMAP clustering overlay')
-        let image: ToolImage | undefined
-        if (args.withImage !== false) {
-          const data = turnPage ? turnPage.umapOverlay : getUmapOverlayData()
-          const { width, height } = data?.dims ?? { width: 0, height: 0 }
-          if (
-            data &&
-            Number.isSafeInteger(width) &&
-            Number.isSafeInteger(height) &&
-            width > 0 &&
-            height > 0 &&
-            data.rgb.length === width * height * 3 &&
-            data.occupancy.length === width * height
-          ) {
-            try {
-              image = renderOverlayImage(data.rgb, width, height, 'UMAP overlay', {
-                occupancy: data.occupancy,
-              })
-            } catch {
-              // No usable canvas/image: omit attachments.
-            }
-          }
-        }
+        const raster = turnPage ? turnPage.umapRaster : getUmapRaster()
+        const image =
+          raster && args.withImage !== false
+            ? overlayImage({ ...raster, mask: raster.occupancy }, 'UMAP overlay')
+            : undefined
         return overlayResult(u, image, session)
       },
       output: overlayOutput,
@@ -1191,5 +1162,3 @@ export function apply(ctx: Context) {
     }),
   )
 }
-
-// Shared lazy overlay data is read from the VizWorkbench analysis-context provider.

@@ -2,8 +2,7 @@
   "databases": {
     "title": "数据库",
     "table": {
-      "empty": "未找到记录。",
-      "downloadFailed": "下载发起失败。"
+      "empty": "未找到记录。"
     },
     "hmdb": {
       "label": "HMDB 4.0 代谢物",

@@ -12,19 +12,27 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, TOOL_RESULT_CHARS_EVIDENCE } from '../tools'
-import { europepmcSearch, type EuropePmcSearchOptions } from './europepmc'
-import { europepmcFulltext, FULLTEXT_SECTIONS, type EuropePmcFulltextOptions } from './fulltext'
-import { PUBMED_PUB_TYPES, pubmedSearch, type PubmedSearchOptions } from './pubmed'
-
-export { europepmcSearch, buildEuropePmcQuery } from './europepmc'
-export type { EuropePmcSearchOptions, EuropePmcSort, EuropePmcSource } from './europepmc'
-export { europepmcFulltext, normalizePmcid, parseJatsFulltext, FULLTEXT_SECTIONS } from './fulltext'
-export type { EuropePmcFulltextOptions, FulltextSection } from './fulltext'
-export { pubmedSearch, PUBMED_PUB_TYPES } from './pubmed'
-export type { PubmedSearchOptions, PubmedPubType, PubmedSort } from './pubmed'
-export { MAX_ABSTRACT_CHARS } from './shared'
+import { europepmcSearch } from './europepmc'
+import { europepmcFulltext, FULLTEXT_SECTIONS } from './fulltext'
+import { PUBMED_PUB_TYPES, pubmedSearch } from './pubmed'
 
 const PUBMED_PUB_TYPE_ENUM = Object.keys(PUBMED_PUB_TYPES) as Array<keyof typeof PUBMED_PUB_TYPES>
+
+/** 两个检索工具共用的参数 */
+const searchParameters = {
+  maxResults: {
+    type: 'integer',
+    description: 'Max non-excluded papers returned, default 5, clamped 1–10.',
+  },
+  fromYear: {
+    type: 'integer',
+    description: 'Optional lower publication year bound (inclusive, e.g. 2020).',
+  },
+  toYear: {
+    type: 'integer',
+    description: 'Optional upper publication year bound (inclusive, e.g. 2026).',
+  },
+} as const
 
 export const name = 'tool-literature'
 export const inject = ['tools']
@@ -59,22 +67,11 @@ export function apply(ctx: Context) {
           description:
             'PubMed search expression built from the claim being checked (supports MeSH [MeSH Terms] and field tags such as [tiab]); English works best; must be non-empty.',
         },
-        maxResults: {
-          type: 'integer',
-          description: 'Max non-excluded papers returned, default 5, clamped 1–10.',
-        },
+        ...searchParameters,
         sort: {
           type: 'string',
           enum: ['relevance', 'date'],
           description: 'Result ordering: relevance (default) or date (newest publication date first).',
-        },
-        fromYear: {
-          type: 'integer',
-          description: 'Optional lower publication year bound (inclusive, e.g. 2020).',
-        },
-        toYear: {
-          type: 'integer',
-          description: 'Optional upper publication year bound (inclusive, e.g. 2026).',
         },
         pubType: {
           type: 'string',
@@ -91,7 +88,7 @@ export function apply(ctx: Context) {
       },
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       async execute(args, exec) {
-        const options: PubmedSearchOptions = {
+        return pubmedSearch(args.query, {
           maxResults: args.maxResults ?? 5,
           signal: exec.signal,
           excludeIds: args.excludeIds ?? [],
@@ -99,8 +96,7 @@ export function apply(ctx: Context) {
           fromYear: args.fromYear,
           toYear: args.toYear,
           pubType: args.pubType,
-        }
-        return pubmedSearch(args.query!, options)
+        })
       },
     }),
   )
@@ -136,22 +132,11 @@ export function apply(ctx: Context) {
           description:
             'Europe PMC search expression; use 3–6 concise keywords or Europe PMC fields (e.g. TITLE_ABS:), never PubMed [tiab]/[MeSH Terms] tags; English works best; must be non-empty.',
         },
-        maxResults: {
-          type: 'integer',
-          description: 'Max non-excluded papers returned, default 5, clamped 1–10.',
-        },
+        ...searchParameters,
         sort: {
           type: 'string',
           enum: ['relevance', 'cited', 'date'],
           description: 'Result ordering: relevance (default), cited (most cited first), or date (newest first).',
-        },
-        fromYear: {
-          type: 'integer',
-          description: 'Optional lower publication year bound (inclusive, e.g. 2020).',
-        },
-        toYear: {
-          type: 'integer',
-          description: 'Optional upper publication year bound (inclusive, e.g. 2026).',
         },
         openAccessOnly: {
           type: 'boolean',
@@ -176,7 +161,7 @@ export function apply(ctx: Context) {
       },
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       async execute(args, exec) {
-        const options: EuropePmcSearchOptions = {
+        return europepmcSearch(args.query, {
           maxResults: args.maxResults ?? 5,
           signal: exec.signal,
           excludeIds: args.excludeIds ?? [],
@@ -186,8 +171,7 @@ export function apply(ctx: Context) {
           openAccessOnly: args.openAccessOnly,
           source: args.source,
           cursor: args.cursor,
-        }
-        return europepmcSearch(args.query!, options)
+        })
       },
     }),
   )
@@ -229,12 +213,11 @@ export function apply(ctx: Context) {
       },
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       async execute(args, exec) {
-        const options: EuropePmcFulltextOptions = {
+        return europepmcFulltext(args.pmcid, {
           section: args.section,
           keywords: args.keywords,
           signal: exec.signal,
-        }
-        return europepmcFulltext(args.pmcid!, options)
+        })
       },
     }),
   )

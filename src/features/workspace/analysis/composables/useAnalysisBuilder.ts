@@ -1,130 +1,48 @@
 import { computed, reactive, ref, watch, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { createProcess } from '@/features/datasets/api/datasetApi'
+import { vocabLabel } from '@/features/datasets/constants/vocabLabels'
+import type { File } from '@/features/datasets/types/dataset'
 import {
-  usePreprocessingMethods,
   allMethodGroups,
-  buildParamKey,
   buildDefaultMethodParams,
+  buildParamKey,
+  usePreprocessingMethods,
+  type MethodGroup,
   type MethodParam,
 } from '@/features/workspace/analysis/composables/usePreprocessingMethods'
-import { createProcess } from '@/features/datasets/api/datasetApi'
+import { buildProcessPayload } from '@/features/workspace/analysis/services/buildProcessPayload'
+import { t } from '@/i18n'
 import { extractBackendError } from '@/shared/api/httpClient'
 import { useToast } from '@/shared/composables/useToast'
-import { buildProcessPayload } from '@/features/workspace/analysis/services/buildProcessPayload'
-import { vocabLabel } from '@/features/datasets/constants/vocabLabels'
-import { t } from '@/i18n'
+import { formatPixelSize } from '@/shared/utils/format'
+import { httpStatus } from '@/shared/utils/httpStatus'
 
-export function useAnalysisBuilder(
-  // Arguments
-  selectedDataset: Ref<any>,
-) {
-  // External composables
+/** 新建分析：选中数据集后可用的方法、参数及其校验、右侧摘要和提交 */
+export function useAnalysisBuilder(selectedDataset: Ref<File | null>) {
   const router = useRouter()
   const { showToast } = useToast()
 
-  // State
-  const spectrumMode = ref('')
-  const storageMode = ref('')
+  /** 方法组 → 选中的方法 id，空串或没有这个键表示没选 */
   const selectedMethods = reactive<Record<string, string>>({})
-  const { availableMethods, modeNotice } = usePreprocessingMethods(
-    spectrumMode,
-    storageMode,
-    selectedMethods,
-  )
-  // 默认参数由方法定义生成（单一数据源，见 buildDefaultMethodParams），不再在此硬编码
+  const { availableMethods, modeNotice } = usePreprocessingMethods(selectedDataset, selectedMethods)
   const methodParams = reactive(buildDefaultMethodParams())
-
-  const analysisForm = reactive({
-    polarity: '' as 'positive' | 'negative' | '',
-    ionSource: '',
-    analyzer: '',
-    pixelSizeX: '',
-    pixelSizeY: '',
-  })
-
   const submitting = ref(false)
 
-  allMethodGroups.forEach((group) => {
-    selectedMethods[group.key] = ''
-  })
+  const selectedMethodOf = (group: MethodGroup) =>
+    group.methods.find((method) => method.id === selectedMethods[group.key])
 
-  // Computed
-  const totalSelectedCount = computed(() => {
-    let sum = 0
-    for (const value of Object.values(selectedMethods)) {
-      if (value) sum += 1
-    }
-    return sum
-  })
+  function toggleMethod(groupKey: string, methodId: string) {
+    selectedMethods[groupKey] = selectedMethods[groupKey] === methodId ? '' : methodId
+  }
 
-  const canSubmit = computed(() => {
-    return !!selectedDataset.value && totalSelectedCount.value > 0 && !!analysisForm.polarity
-  })
-
-  const pipelineSummary = computed(() => {
-    return availableMethods.value.map((group: any) => {
-      const selected = selectedMethods[group.key]
-      return {
-        key: group.key,
-        title: group.title(),
-        method: selected ? getMethodLabel(group.key, selected) : '',
-        present: !!selected,
-      }
-    })
-  })
-
-  const msSettingsList = computed(() => {
-    const list: Array<{ key: string; label: string; value: string }> = []
-    if (analysisForm.polarity) {
-      list.push({
-        key: 'polarity',
-        label: t('common.meta.polarity'),
-        value: vocabLabel(analysisForm.polarity === 'positive' ? 'Positive' : 'Negative'),
-      })
+  // 方法组不再显示时（换了数据集，或 profile 下取消了峰提取），清掉它的勾选。
+  // 否则勾选会留在 selectedMethods 里：按钮照样可点，载荷也带着它提交，而界面上看不到。
+  watch(availableMethods, (groups) => {
+    const visible = new Set(groups.map((group) => group.key))
+    for (const key of Object.keys(selectedMethods)) {
+      if (!visible.has(key)) selectedMethods[key] = ''
     }
-    const dataset = selectedDataset.value
-    if (dataset?.instrumentModel) {
-      list.push({ key: 'model', label: t('common.meta.instrumentModel'), value: dataset.instrumentModel })
-    }
-    if (analysisForm.ionSource) {
-      list.push({ key: 'source', label: t('common.meta.ionisationSource'), value: analysisForm.ionSource })
-    }
-    if (analysisForm.analyzer) {
-      list.push({ key: 'analyzer', label: t('common.meta.analyzer'), value: analysisForm.analyzer })
-    }
-
-    const px = analysisForm.pixelSizeX || ''
-    const py = analysisForm.pixelSizeY || ''
-    if (px && py) list.push({ key: 'pixel', label: t('common.meta.pixelSize'), value: `${px}×${py} μm` })
-    else if (px) list.push({ key: 'pixel', label: t('common.meta.pixelSize'), value: `${px} μm` })
-    else if (py) list.push({ key: 'pixel', label: t('common.meta.pixelSize'), value: `${py} μm` })
-
-    if (dataset?.organism)
-      list.push({
-        key: 'organism',
-        label: t('common.meta.organism'),
-        value: vocabLabel(dataset.organism),
-      })
-    if (dataset?.organismPart) {
-      list.push({
-        key: 'organismPart',
-        label: t('common.meta.organismPart'),
-        value: vocabLabel(dataset.organismPart),
-      })
-    }
-    if (dataset?.condition)
-      list.push({
-        key: 'condition',
-        label: t('common.meta.condition'),
-        value: vocabLabel(dataset.condition),
-      })
-    if (spectrumMode.value) {
-      list.push({ key: 'spectrumMode', label: t('common.meta.spectrumMode'), value: spectrumMode.value })
-    }
-    if (storageMode.value) {
-      list.push({ key: 'storageMode', label: t('common.meta.storageMode'), value: storageMode.value })
-    }
-    return list
   })
 
   /**
@@ -162,176 +80,105 @@ export function useAnalysisBuilder(
     return ''
   }
 
-  /** 已勾选的方法里第一个不合法的参数；全部合法时为 null。没勾选的方法不参与校验 */
+  /** 已勾选的方法里第一个不合法的参数；没勾选的方法不参与校验 */
   const firstInvalidParam = computed(() => {
     for (const group of allMethodGroups) {
-      const method = group.methods.find((item) => item.id === selectedMethods[group.key])
-      if (!method) continue
-      for (const param of method.params ?? []) {
-        const error = getParamError(group.key, method.id, param)
-        if (error) return { label: param.label, error }
-      }
+      const method = selectedMethodOf(group)
+      const param = method?.params?.find((item) => getParamError(group.key, method.id, item))
+      if (param) return param
     }
     return null
   })
 
-  const summaryReady = computed(() => {
-    return (
-      !!selectedDataset.value &&
-      pipelineSummary.value.every((item: any) => item.present) &&
-      !firstInvalidParam.value &&
-      !!analysisForm.polarity
-    )
+  const pipelineSummary = computed(() =>
+    availableMethods.value.map((group) => ({
+      key: group.key,
+      title: group.title(),
+      /** 没选为空串 */
+      method: selectedMethodOf(group)?.label ?? '',
+    })),
+  )
+
+  /** 选中数据集的元数据，没填的字段不列 */
+  const metadataSummary = computed(() => {
+    const dataset = selectedDataset.value
+    if (!dataset) return []
+    return [
+      { label: t('common.meta.polarity'), value: vocabLabel(dataset.polarity) },
+      { label: t('common.meta.instrumentModel'), value: dataset.instrumentModel },
+      { label: t('common.meta.ionisationSource'), value: vocabLabel(dataset.ionSource) },
+      { label: t('common.meta.analyzer'), value: vocabLabel(dataset.analyzer) },
+      {
+        label: t('common.meta.pixelSize'),
+        value: formatPixelSize(dataset.pixelSizeHorizontal, dataset.pixelSizeVertical),
+      },
+      { label: t('common.meta.organism'), value: vocabLabel(dataset.organism) },
+      { label: t('common.meta.organismPart'), value: vocabLabel(dataset.organismPart) },
+      { label: t('common.meta.condition'), value: vocabLabel(dataset.condition) },
+      { label: t('common.meta.spectrumMode'), value: dataset.spectrumMode },
+      { label: t('common.meta.storageMode'), value: dataset.storageMode },
+    ].filter((item) => item.value)
   })
 
-  const statusBadge = computed(() => ({
-    text: summaryReady.value ? t('workspace.summary.ready') : t('workspace.summary.incomplete'),
-    cls: summaryReady.value ? 'badge badge-success' : 'badge badge-warning',
-  }))
+  const canSubmit = computed(
+    () => !!selectedDataset.value && Object.values(selectedMethods).some(Boolean),
+  )
 
-  // Methods （buildParamKey 由 usePreprocessingMethods 导入，与默认值生成、载荷构建同源）
-  const getParam = (groupKey: string, methodId: string, paramKey: string) =>
-    methodParams[buildParamKey(groupKey, methodId, paramKey)]
-
-  const setParam = (
-    groupKey: string,
-    methodId: string,
-    paramKey: string,
-    value: string | number,
-  ) => {
-    methodParams[buildParamKey(groupKey, methodId, paramKey)] = value
-  }
-
-  const onIntInput = (groupKey: string, methodId: string, paramKey: string, event: Event) => {
-    const raw = (event.target as HTMLInputElement).value
-    setParam(groupKey, methodId, paramKey, raw.replace(/[^0-9]/g, ''))
-  }
-
-  const onFloatInput = (groupKey: string, methodId: string, paramKey: string, event: Event) => {
-    const raw = (event.target as HTMLInputElement).value
-    setParam(groupKey, methodId, paramKey, raw.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1'))
-  }
-
-  const onNumBlur = (
-    groupKey: string,
-    methodId: string,
-    paramKey: string,
-    kind: 'int' | 'float',
-  ) => {
-    const raw = methodParams[buildParamKey(groupKey, methodId, paramKey)]
-    if (raw === '' || raw === undefined) return
-    const value = kind === 'int' ? parseInt(String(raw), 10) : parseFloat(String(raw))
-    if (!isNaN(value)) setParam(groupKey, methodId, paramKey, value)
-  }
-
-  const isSelected = (groupKey: string, methodId: string) => selectedMethods[groupKey] === methodId
-
-  const toggleSingle = (groupKey: string, methodId: string, event?: MouseEvent) => {
-    event?.preventDefault()
-    selectedMethods[groupKey] = isSelected(groupKey, methodId) ? '' : methodId
-  }
-
-  const getMethodLabel = (groupKey: string, id: string) => {
-    const group = allMethodGroups.find((item: any) => item.key === groupKey)
-    const method = group?.methods?.find((item: any) => item.id === id)
-    return method?.label || id
-  }
-
-  const tryAutoFill = () => {
-    if (!selectedDataset.value) return
-    const dataset = selectedDataset.value
-
-    analysisForm.polarity = ''
-    analysisForm.ionSource = ''
-    analysisForm.analyzer = ''
-    analysisForm.pixelSizeX = ''
-    analysisForm.pixelSizeY = ''
-
-    const polarity = (dataset.polarity || '').toString().toLowerCase()
-    if (polarity) {
-      analysisForm.polarity = polarity.includes('neg') ? 'negative' : 'positive'
-    }
-
-    if (dataset.ionSource) {
-      analysisForm.ionSource = dataset.ionSource
-    }
-
-    if (dataset.analyzer) {
-      analysisForm.analyzer = dataset.analyzer
-    }
-
-    if (dataset.pixelSizeHorizontal != null) {
-      analysisForm.pixelSizeX = String(dataset.pixelSizeHorizontal)
-    }
-    if (dataset.pixelSizeVertical != null) {
-      analysisForm.pixelSizeY = String(dataset.pixelSizeVertical)
-    }
-  }
+  /** 每组方法都选了且参数合法；只影响徽标，选了一部分也能提交 */
+  const isComplete = computed(
+    () =>
+      !!selectedDataset.value &&
+      pipelineSummary.value.every((item) => item.method) &&
+      !firstInvalidParam.value,
+  )
 
   const submit = async () => {
-    if (!canSubmit.value || submitting.value) return
-    // 参数没填或不合法：不提交。提示里点名第一个有问题的参数，具体原因标在它的输入框下方
-    const invalid = firstInvalidParam.value
-    if (invalid) {
-      showToast(t('workspace.pipeline.paramInvalid', { param: invalid.label }), 'error')
+    const dataset = selectedDataset.value
+    if (!dataset || !canSubmit.value || submitting.value) return
+    // 提示里点名第一个有问题的参数，具体原因标在它的输入框下方
+    if (firstInvalidParam.value) {
+      showToast(
+        t('workspace.pipeline.paramInvalid', { param: firstInvalidParam.value.label }),
+        'error',
+      )
       return
     }
     submitting.value = true
     try {
-      const payload = buildProcessPayload({
-        selectedDataset: selectedDataset.value,
-        selectedMethods,
-        methodParams,
-        methodGroups: allMethodGroups,
-      })
-      await createProcess(payload)
+      await createProcess(
+        buildProcessPayload({
+          filePublicId: dataset.publicId,
+          selectedMethods,
+          methodParams,
+          methodGroups: allMethodGroups,
+        }),
+      )
       showToast(t('workspace.analysis.started'), 'success')
       router.push('/workspace')
     } catch (error) {
-      // 404 = 源文件已不存在或正在删除（publicId 失效），提示后让用户重新选择数据集
-      if ((error as { response?: { status?: number } })?.response?.status === 404) {
-        showToast(t('common.feedback.fileMissing'), 'error')
-      } else {
-        showToast(extractBackendError(error) || t('workspace.analysis.startFailed'), 'error')
-      }
+      // 404 = 源文件已不存在或正在删除，提示后让用户重新选择数据集
+      const message =
+        httpStatus(error) === 404
+          ? t('common.feedback.fileMissing')
+          : extractBackendError(error, t('workspace.analysis.startFailed'))
+      showToast(message, 'error')
     } finally {
       submitting.value = false
     }
   }
 
-  // Watchers
-  watch(selectedDataset, (dataset) => {
-    spectrumMode.value = dataset?.spectrumMode || ''
-    storageMode.value = dataset?.storageMode || ''
-    tryAutoFill()
-  })
-
-  // 方法组不再显示时（换了数据集，或 profile 下取消了峰提取），清掉它的勾选。
-  // 否则勾选会留在 selectedMethods 里：按钮照样可点，载荷也带着它提交，而界面上看不到。
-  watch(availableMethods, (groups) => {
-    const visible = new Set(groups.map((group) => group.key))
-    for (const key of Object.keys(selectedMethods)) {
-      if (!visible.has(key)) selectedMethods[key] = ''
-    }
-  })
-
   return {
     availableMethods,
     modeNotice,
+    selectedMethods,
+    toggleMethod,
     methodParams,
-    submitting,
-    canSubmit,
-    pipelineSummary,
-    msSettingsList,
-    statusBadge,
-    buildParamKey,
-    getParam,
     getParamError,
-    onIntInput,
-    onFloatInput,
-    onNumBlur,
-    isSelected,
-    toggleSingle,
+    pipelineSummary,
+    metadataSummary,
+    isComplete,
+    canSubmit,
+    submitting,
     submit,
   }
 }

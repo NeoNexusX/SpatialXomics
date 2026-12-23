@@ -4,8 +4,8 @@
  * Input is the raw float32 UMAP embedding (`scaled_embedding` + one (x, y)
  * grid coordinate pair per point, 0-based like the analysis group writes):
  * cluster the true 3D UMAP vectors, then map labels back onto the tissue grid
- * via the coordinates - the same convention ClusteringZarrStore rasterizes
- * with, so the rendered KMeans aligns pixel-perfectly with the UMAP overlay.
+ * via the coordinates - the same convention loadUmap rasterizes with, so the
+ * rendered KMeans aligns pixel-perfectly with the UMAP overlay.
  *
  * Runs KMeans synchronously here (blocking the worker is fine - it never
  * touches the UI thread), and posts back the rendered labels + RGB with
@@ -18,6 +18,8 @@
 
 import { kmeans } from 'ml-kmeans'
 import { kmeansColor } from './regionPalette'
+import { errorText } from '@/shared/utils/errorText'
+import type { UmapEmbedding } from '@/services/clustering/types/clustering'
 
 interface KmeansRequest {
   /** Request id echoed back so the host can drop stale responses. */
@@ -25,15 +27,7 @@ interface KmeansRequest {
   height: number
   width: number
   k: number
-  seed: number
-  maxIterations: number
-  /** The raw UMAP embedding - coordinates (x, y) uint32 pairs, 0-based +
-   *  scaled_embedding float32 triplets in [0, 1], `count` points. */
-  embedding: {
-    coordinates: Uint32Array
-    scaledEmbedding: Float32Array
-    count: number
-  }
+  embedding: UmapEmbedding
 }
 
 interface KmeansResponse {
@@ -58,7 +52,7 @@ interface WorkerGlobalScope {
 const scope = self as unknown as WorkerGlobalScope
 
 scope.onmessage = (e: MessageEvent<KmeansRequest>) => {
-  const { id, height, width, k, seed, maxIterations, embedding } = e.data
+  const { id, height, width, k, embedding } = e.data
   try {
     const nPixels = height * width
 
@@ -90,8 +84,8 @@ scope.onmessage = (e: MessageEvent<KmeansRequest>) => {
 
     // ---- run KMeans (sync here - this thread is disposable) ----
     const result = kmeans(data, kk, {
-      seed,
-      maxIterations,
+      seed: 42,
+      maxIterations: 30,
       initialization: 'kmeans++',
     })
 
@@ -111,6 +105,6 @@ scope.onmessage = (e: MessageEvent<KmeansRequest>) => {
     // Transfer the output buffers back (zero-copy); the input was a copy.
     scope.postMessage({ id, labels, rgb }, [labels.buffer, rgb.buffer])
   } catch (err) {
-    scope.postMessage({ id, error: err instanceof Error ? err.message : String(err) })
+    scope.postMessage({ id, error: errorText(err) })
   }
 }

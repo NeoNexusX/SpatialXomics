@@ -2,70 +2,48 @@
 /** 原始分、总分权重与贡献；空间子项只在空间评分完成后显示实测值。 */
 import { computed } from 'vue'
 import { t } from '@/i18n'
-import { fmtIntensity, fmtMz, fmtWeightPct } from '@/features/vizworkbench/utils/annotation/format'
+import {
+  fmtFixed,
+  fmtIntensity,
+  fmtMz,
+  fmtWeightPct,
+} from '@/features/vizworkbench/utils/annotation/format'
 import { colocScore, DEFAULT_ENGINE_CONFIG } from '@/features/vizworkbench/utils/annotation/score'
 import type { IonAnnotation, ScoreWeights } from '@/features/vizworkbench/types/annotation'
 
-const props = withDefaults(
-  defineProps<{
-    ion: IonAnnotation
-    /** 本次运行用的总分权重（已归一化） */
-    weights?: ScoreWeights
-  }>(),
-  { weights: () => DEFAULT_ENGINE_CONFIG.weights },
-)
+const props = defineProps<{
+  ion: IonAnnotation
+  /** 本次运行用的总分权重（已归一化） */
+  weights: ScoreWeights
+}>()
 
-const SW = DEFAULT_ENGINE_CONFIG.spatialWeights
-const hasSpatial = computed(() => props.ion.scores.spatial != null)
+const SPATIAL_WEIGHTS = DEFAULT_ENGINE_CONFIG.spatialWeights
 
-function numberText(value: number | null): string {
-  return value != null && Number.isFinite(value) ? value.toFixed(3) : '–'
+interface ScoreRow {
+  label: string
+  /** null = 没有计算 */
+  value: number | null
+  weight: number
+  sub?: boolean
 }
 
-const rows = computed(() => {
-  const W = props.weights
-  const s = props.ion.scores
-  const spatial = s.spatial ?? 0
-  const coloc = hasSpatial.value ? colocScore(s.coloc) : null
+const rows = computed<ScoreRow[]>(() => {
+  const { mass, adduct, chaos, coloc, spatial } = props.ion.scores
+  const w = props.weights
   return [
+    { label: t('vizworkbench.annotation.massScore'), value: mass, weight: w.mass },
+    { label: t('vizworkbench.annotation.adductFit'), value: adduct, weight: w.adduct },
+    { label: t('vizworkbench.annotation.spatialScore'), value: spatial ?? 0, weight: w.spatial },
     {
-      key: 'mass',
-      label: t('vizworkbench.annotation.massScore'),
-      value: s.mass,
-      weight: W.mass,
-      contribution: W.mass * s.mass,
-      sub: false,
-    },
-    {
-      key: 'adduct',
-      label: t('vizworkbench.annotation.adductFit'),
-      value: s.adduct,
-      weight: W.adduct,
-      contribution: W.adduct * s.adduct,
-      sub: false,
-    },
-    {
-      key: 'spatial',
-      label: t('vizworkbench.annotation.spatialScore'),
-      value: spatial,
-      weight: W.spatial,
-      contribution: W.spatial * spatial,
-      sub: false,
-    },
-    {
-      key: 'chaos',
       label: t('vizworkbench.annotation.chaosScore'),
-      value: s.chaos,
-      weight: W.spatial * SW.chaos,
-      contribution: hasSpatial.value && s.chaos != null ? W.spatial * SW.chaos * s.chaos : null,
+      value: chaos,
+      weight: w.spatial * SPATIAL_WEIGHTS.chaos,
       sub: true,
     },
     {
-      key: 'coloc',
       label: t('vizworkbench.annotation.colocScore'),
-      value: coloc,
-      weight: W.spatial * SW.coloc,
-      contribution: coloc != null ? W.spatial * SW.coloc * coloc : null,
+      value: spatial == null ? null : colocScore(coloc),
+      weight: w.spatial * SPATIAL_WEIGHTS.coloc,
       sub: true,
     },
   ]
@@ -95,23 +73,23 @@ const rows = computed(() => {
       <tbody>
         <tr
           v-for="row in rows"
-          :key="row.key"
+          :key="row.label"
           :class="row.sub ? 'kawaru-text-68 text-base-content/60' : ''"
         >
           <td class="py-1.5" :class="row.sub ? 'pl-3' : ''">{{ row.label }}</td>
           <td class="py-1.5 pl-2 text-right font-mono">
-            {{ numberText(row.value) }}
+            {{ fmtFixed(row.value, 3) }}
           </td>
           <td class="py-1.5 pl-2 text-right font-mono">{{ fmtWeightPct(row.weight) }}</td>
           <td class="py-1.5 pl-2 text-right font-mono">
-            {{ numberText(row.contribution) }}
+            {{ fmtFixed(row.value == null ? null : row.value * row.weight, 3) }}
           </td>
         </tr>
       </tbody>
       <tfoot>
         <tr class="border-t border-base-content/15 font-semibold">
           <td colspan="3" class="pt-2">{{ $t('vizworkbench.annotation.totalScore') }}</td>
-          <td class="pt-2 pl-2 text-right font-mono">{{ numberText(ion.scores.total) }}</td>
+          <td class="pt-2 pl-2 text-right font-mono">{{ fmtFixed(ion.scores.total, 3) }}</td>
         </tr>
         <tr>
           <td colspan="4" class="pt-2">

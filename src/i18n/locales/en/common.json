@@ -52,8 +52,7 @@
     "state": {
       "loading": "Loading…",
       "empty": "No data",
-      "error": "Something went wrong",
-      "sessionLost": "Session lost"
+      "error": "Something went wrong"
     },
     "feedback": {
       "updated": "Updated",
@@ -67,6 +66,7 @@
       "removeFailed": "Failed to remove",
       "copied": "Copied to clipboard",
       "copyFailed": "Failed to copy",
+      "shareLink": "Share link: {url}",
       "fileMissing": "File not found or being deleted",
       "exported": "Exported",
       "exportFailed": "Failed to export",
@@ -82,6 +82,7 @@
       "inactive": "Inactive"
     },
     "stat": {
+      "storage": "Storage",
       "files": "Files",
       "processing": "Processing",
       "downloads": "Downloads",
@@ -109,6 +110,7 @@
       "analyzer": "Analyzer",
       "condition": "Condition",
       "maldiMatrix": "MALDI Matrix",
+      "matrixApplication": "Matrix Application",
       "pixelSize": "Pixel Size",
       "resolvingPower": "Resolving Power",
       "solvent": "Solvent",
@@ -123,7 +125,7 @@
       "labelColon": "{label}:"
     },
     "input": {
-      "selectPlaceholder": "Select an option",
+      "selectPlaceholder": "Select...",
       "tagPlaceholder": "Type and press Enter",
       "tagSelectPlaceholder": "Pick from the list, or type your own and press Enter",
       "addTag": "Add tag",
@@ -134,11 +136,11 @@
       "charSeparator": ", ",
       "searchDatasets": "Search datasets",
       "specifyOther": "Please specify...",
-      "selectShort": "Select...",
       "all": "All",
       "other": "Other",
       "example": "e.g. {value}",
-      "patternMismatch": "\"{value}\" is not in a valid format."
+      "patternMismatch": "\"{value}\" is not in a valid format.",
+      "sortOrder": "Sort order"
     },
     "agent": {
       "citation": {
@@ -337,6 +339,10 @@
       "myDatasets": "My Datasets",
       "publicDatasets": "Public Datasets",
       "collections": "Collections"
+    },
+    "filter": {
+      "add": "Add filter",
+      "any": "Any"
     }
   }
 }

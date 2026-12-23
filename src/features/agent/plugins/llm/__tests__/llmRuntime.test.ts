@@ -51,7 +51,7 @@ async function* dispatch(
   { maxTokens, ...options }: GenerateOptions,
   abort: AbortSignal,
 ): AsyncIterable<StreamChunk> {
-  const call = await ctx.llm.prepareCall(abort, { maxTokens })
+  const call = (await ctx.llm.prepareCall(abort)).again(maxTokens)
   yield* call.stream(options, abort)
 }
 
@@ -261,7 +261,7 @@ describe('ctx.llm', () => {
 
     it('refuses a dispatch whose controls changed', async () => {
       const ctx = await setup(fakeAdapter())
-      const call = await ctx.llm.prepareCall(signal(), { maxTokens: 100 })
+      const call = (await ctx.llm.prepareCall(signal())).again(100)
       expect(() => call.stream({ ...OPTIONS, maxTokens: 200 }, signal())).toThrow(
         expect.objectContaining({ code: 'INVALID_PREPARED_CALL' }),
       )
@@ -345,8 +345,9 @@ describe('ctx.llm', () => {
 
       it('keeps a caller limit but never above what the model allows', async () => {
         const ctx = await setup(limited(8_192))
-        expect((await ctx.llm.prepareCall(signal(), { maxTokens: 100 })).maxTokens).toBe(100)
-        expect((await ctx.llm.prepareCall(signal(), { maxTokens: 9_000 })).maxTokens).toBe(8_192)
+        const call = await ctx.llm.prepareCall(signal())
+        expect(call.again(100).maxTokens).toBe(100)
+        expect(call.again(9_000).maxTokens).toBe(8_192)
       })
 
       it('sends the resolved limit to the adapter', async () => {

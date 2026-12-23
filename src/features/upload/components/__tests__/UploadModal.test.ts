@@ -2,7 +2,7 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { i18n, loadCoreMessages, loadFeatureMessages } from '@/i18n'
-import * as upload from '../../services/imzmlUploadService'
+import * as parser from '../../utils/imzmlParser'
 import UploadFilePicker from '../UploadFilePicker.vue'
 import UploadModal from '../UploadModal.vue'
 
@@ -71,7 +71,7 @@ it('clears an unfinished Other without resetting new input after a quick reopen'
 
 it('ignores a file that finishes parsing after the modal closes', async () => {
   let finish!: (settings: { ionSource: string }) => void
-  vi.spyOn(upload, 'parseImzmlUploadMetadata').mockReturnValueOnce(
+  vi.spyOn(parser, 'parseImzMLMSSettings').mockReturnValueOnce(
     new Promise((resolve) => {
       finish = resolve
     }),
@@ -85,7 +85,7 @@ it('ignores a file that finishes parsing after the modal closes', async () => {
 })
 
 it('keeps the detected mode until the change is confirmed', async () => {
-  vi.spyOn(upload, 'parseImzmlUploadMetadata').mockResolvedValueOnce({ spectrum_mode: 'profile' })
+  vi.spyOn(parser, 'parseImzMLMSSettings').mockResolvedValueOnce({ spectrum_mode: 'profile' })
   const wrapper = mountModal()
   selectFiles(wrapper)
   await flushPromises()

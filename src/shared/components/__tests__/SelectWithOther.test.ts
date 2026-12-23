@@ -20,7 +20,7 @@ describe('SelectWithOther blur', () => {
   it('honors a custom maxLength for the free-text input', () => {
     const wrapper = mount(SelectWithOther, {
       props: { modelValue: 'Custom value', options: ['a', 'b'], maxLength: 128 },
-      global: { stubs: { SvgIcon: true } },
+      global: { plugins: [i18n], stubs: { SvgIcon: true } },
     })
 
     expect(wrapper.find('input').attributes('maxlength')).toBe('128')
@@ -32,7 +32,7 @@ describe('SelectWithOther blur', () => {
 
 describe('SelectWithOther custom text', () => {
   /** 父级用 v-model 回写，和真实表单一样 */
-  async function mountControlled(extra: { modelValue?: string; allowEmpty?: boolean } = {}) {
+  async function mountControlled(extra: { modelValue?: string; optional?: boolean } = {}) {
     const wrapper = mount(SelectWithOther, {
       props: { modelValue: 'Other', options: ['Liver', 'Other'], ...extra },
       global: { plugins: [i18n], stubs: { SvgIcon: true } },
@@ -92,7 +92,7 @@ describe('SelectWithOther custom text', () => {
   })
 
   it('allows an optional Other to stay empty without storing the placeholder', async () => {
-    const wrapper = await mountControlled({ modelValue: 'Liver', allowEmpty: true })
+    const wrapper = await mountControlled({ modelValue: 'Liver', optional: true })
     await wrapper.get('select').setValue('Other')
     await wrapper.get('input').trigger('blur')
     expect(wrapper.props('modelValue')).toBe('')
@@ -111,7 +111,7 @@ describe('SelectWithOther custom text', () => {
   })
 
   it('defers to the parent error when editing an optional field', async () => {
-    const wrapper = await mountControlled({ modelValue: 'Custom', allowEmpty: true })
+    const wrapper = await mountControlled({ modelValue: 'Custom', optional: true })
     const input = wrapper.get('input')
 
     await input.setValue('  小鼠  ')

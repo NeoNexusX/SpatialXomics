@@ -1,5 +1,7 @@
 import { computed, ref, shallowRef, type ShallowRef } from 'vue'
+import type { File } from '@/features/datasets/types/dataset'
 import { useToast } from '@/shared/composables/useToast'
+import { httpStatus } from '@/shared/utils/httpStatus'
 import {
   addMembers,
   collectionErrorMessage,
@@ -7,22 +9,15 @@ import {
   reorderMembers,
   updateCollection,
 } from '../api/collectionApi'
-import { isCollectionApiError } from '../types/collection'
-import type {
-  CollectionDetail,
-  CollectionMember,
-  CollectionPatchPayload,
-} from '../types/collection'
+import type { CollectionDetail, CollectionPatchPayload } from '../types/collection'
 import {
   deriveCollectionMetadata,
   mergeDerivedMetadata,
   type DerivedMetadata,
   type DerivedMetadataChange,
 } from '../utils/deriveCollectionMetadata'
+import { moveItem } from '../utils/moveItem'
 import { t } from '@/i18n'
-
-/** 409 order conflict 的标准处理：提示 + 拉最新列表让用户重试（不自动合并） */
-const ORDER_CONFLICT_MESSAGE = 'collection member order conflict'
 
 export interface UseCollectionMembersOptions {
   /** 持有详情的 ref（owner: useCollectionDetail），写操作成功后整体回写 */
@@ -47,15 +42,11 @@ export function useCollectionMembers(options: UseCollectionMembersOptions) {
   const reordering = ref(false)
 
   // 调序乐观覆盖层：null = 直接展示 detail.members（服务端版本）
-  const override = shallowRef<CollectionMember[] | null>(null)
+  const override = shallowRef<File[] | null>(null)
   const members = computed(() => override.value ?? detail.value?.members ?? [])
 
   function syncFromServer() {
     override.value = null
-  }
-
-  function errorText(err: any, fallback: string): string {
-    return collectionErrorMessage(err, fallback)
   }
 
   // ---- 汇总字段跟进：成员变化后比对，用户确认后提交 ----
@@ -84,8 +75,8 @@ export function useCollectionMembers(options: UseCollectionMembersOptions) {
       syncFromServer()
       summaryChanges.value = []
       showToast(t('collections.toast.summaryUpdated'), 'success')
-    } catch (err: unknown) {
-      showToast(errorText(err, t('common.feedback.updateFailed')), 'error')
+    } catch (err) {
+      showToast(collectionErrorMessage(err, t('common.feedback.updateFailed')), 'error')
     } finally {
       updatingSummary.value = false
     }
@@ -109,10 +100,10 @@ export function useCollectionMembers(options: UseCollectionMembersOptions) {
       proposeSummaryUpdate(summaryBefore)
       showToast(t('common.feedback.added'), 'success')
       return true
-    } catch (err: any) {
-      showToast(errorText(err, t('common.feedback.addFailed')), 'error')
+    } catch (err) {
+      showToast(collectionErrorMessage(err, t('common.feedback.addFailed')), 'error')
       // 409（资格/上限）后服务端状态可能已变，拉一次最新保持一致
-      if (isCollectionApiError(err) && err.status === 409) await refresh()
+      if (httpStatus(err) === 409) await refresh()
       return false
     } finally {
       adding.value = false
@@ -133,8 +124,8 @@ export function useCollectionMembers(options: UseCollectionMembersOptions) {
       showToast(parts.join(t('collections.toast.separator')), 'success')
       await refresh()
       proposeSummaryUpdate(summaryBefore)
-    } catch (err: any) {
-      showToast(errorText(err, t('common.feedback.removeFailed')), 'error')
+    } catch (err) {
+      showToast(collectionErrorMessage(err, t('common.feedback.removeFailed')), 'error')
     } finally {
       removing.value = false
     }
@@ -142,13 +133,9 @@ export function useCollectionMembers(options: UseCollectionMembersOptions) {
 
   // ---- 调序：本地乐观重排 → 全量重写；409 冲突时重拉覆盖，其他失败回滚 ----
   async function reorder(from: number, to: number) {
-    const current = members.value
     if (!detail.value || reordering.value) return
-    if (from === to || from < 0 || from >= current.length || to < 0 || to >= current.length) return
-
-    const optimistic = [...current]
-    const [item] = optimistic.splice(from, 1)
-    optimistic.splice(to, 0, item!)
+    const optimistic = moveItem(members.value, from, to)
+    if (optimistic === members.value) return
     override.value = optimistic
 
     reordering.value = true
@@ -159,12 +146,12 @@ export function useCollectionMembers(options: UseCollectionMembersOptions) {
         optimistic.map((m) => m.publicId),
       )
       syncFromServer()
-    } catch (err: any) {
-      // 这里匹配的是后端英文原文，不要改成匹配译文
-      if (isCollectionApiError(err) && err.backendMessage.includes(ORDER_CONFLICT_MESSAGE)) {
+    } catch (err) {
+      // 409：成员在别处变过，提交的顺序和现有成员对不上
+      if (httpStatus(err) === 409) {
         showToast(t('collections.toast.reorderConflict'), 'warning')
       } else {
-        showToast(errorText(err, t('common.feedback.updateFailed')), 'error')
+        showToast(collectionErrorMessage(err, t('common.feedback.updateFailed')), 'error')
       }
       // 冲突或失败：以服务端版本为准（重拉）
       await refresh()

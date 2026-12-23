@@ -4,6 +4,7 @@
  */
 
 import { shallowRef } from 'vue'
+import { createGlobalState } from '@vueuse/core'
 import type {
   AnswerBatch,
   PendingQuestion,
@@ -14,12 +15,9 @@ import { whenAgentReady } from '../bootstrap'
 
 const pending = shallowRef<PendingQuestion | null>(null)
 let service: UserQuestionService | undefined
-let bound = false
 
-function bind(): void {
-  if (bound) return
-  bound = true
-  void whenAgentReady()
+const bind = createGlobalState(() => {
+  whenAgentReady()
     .then((ctx) => {
       service = ctx.userQuestions
       pending.value = service.current()
@@ -29,7 +27,7 @@ function bind(): void {
     })
     // 启动失败由 useAgent 报告
     .catch(() => {})
-}
+})
 
 export function useQuestion() {
   bind()

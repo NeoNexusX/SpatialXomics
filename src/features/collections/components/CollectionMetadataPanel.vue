@@ -5,17 +5,14 @@
        头部显示“已填写 N/M”概览。
        传 draft 即切到编辑态（Overview 原地编辑）：正文换成表驱动的表单，
        卡片外壳与头部保持不变；公开只读页不传 → 永远只读。 -->
-  <section
-    class="bg-base-100 dark:bg-slate-800 rounded-xl shadow-sm border border-base-300 p-4 sm:p-6"
-  >
-    <div class="flex items-center justify-between gap-3 mb-4">
-      <h2 class="kawaru-text-125 font-bold text-base-content">{{ $t('collections.panel.title') }}</h2>
+  <SectionCard :title="$t('collections.panel.title')">
+    <template #aside>
       <span
         class="badge badge-sm font-medium border border-base-300 bg-base-200 text-base-content/70 whitespace-nowrap kawaru-text-75"
       >
         {{ $t('collections.panel.fieldsCount', { filled: filledCount, total: METADATA_FIELDS.length }) }}
       </span>
-    </div>
+    </template>
 
     <!-- 编辑态：18 字段表单（草稿由父级持有，上面的 N/M 计数读它，输入时实时更新） -->
     <CollectionMetadataForm v-if="draft" :draft="draft" />
@@ -42,13 +39,9 @@
             <dd v-if="!hasValue(field)" class="kawaru-text-95 text-base-content/35">—</dd>
             <!-- list 字段渲染为 chips，text/long 直接展示文本 -->
             <dd v-else-if="field.type === 'list'" class="flex flex-wrap gap-1.5">
-              <span
-                v-for="item in asList(metadata[field.key])"
-                :key="String(item)"
-                class="inline-flex items-center rounded-full px-2.5 py-0.5 kawaru-text-81 font-medium bg-base-200/80 text-base-content/70 border border-base-300 dark:bg-slate-700 dark:text-slate-300 dark:border-slate-600"
-              >
+              <MetaChip v-for="item in asList(metadata[field.key])" :key="String(item)">
                 {{ collectionVocabLabel(String(item)) }}
-              </span>
+              </MetaChip>
             </dd>
             <!-- 引用 / 摘要可长达 16000 字符：默认折叠为几行，被截断时可展开全文 -->
             <dd
@@ -75,7 +68,7 @@
         </dl>
       </template>
     </template>
-  </section>
+  </SectionCard>
 </template>
 
 <script setup lang="ts">
@@ -83,6 +76,8 @@ import { computed } from 'vue'
 import type { PropType } from 'vue'
 import CollapsibleText from './CollapsibleText.vue'
 import CollectionMetadataForm from './CollectionMetadataForm.vue'
+import MetaChip from './MetaChip.vue'
+import SectionCard from './SectionCard.vue'
 import { collectionVocabLabel } from '../constants/collectionVocab'
 import { formatDate } from '@/shared/utils/format'
 import {

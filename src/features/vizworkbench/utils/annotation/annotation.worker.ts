@@ -22,10 +22,11 @@ import type {
   AnnotationResult,
   SpatialPatch,
 } from '@/features/vizworkbench/types/annotation'
+import { errorText } from '@/shared/utils/errorText'
 import {
   AnnotationDbCsvError,
   dbInfoOf,
-  parseUserDbCsv,
+  parseAnnotationDbCsv,
   type AnnotationDbCsvErrorCode,
 } from './annotationDb'
 import type { RunRequest } from './engineClient'
@@ -59,20 +60,16 @@ function post(msg: AnnotationWorkerResponse): void {
   self.postMessage(msg)
 }
 
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
-}
-
 self.onmessage = (e: MessageEvent<AnnotationWorkerRequest>) => {
   const req = e.data
   if (req.type === 'db') {
     try {
-      db = parseUserDbCsv(req.fileName, req.text)
+      db = parseAnnotationDbCsv(req.fileName, req.text)
       session = null
       post({ type: 'db', id: req.id, info: dbInfoOf(db) })
     } catch (err) {
       const code = err instanceof AnnotationDbCsvError ? err.code : null
-      post({ type: 'dbError', id: req.id, message: errorMessage(err), code })
+      post({ type: 'dbError', id: req.id, message: errorText(err), code })
     }
     return
   }
@@ -85,7 +82,7 @@ self.onmessage = (e: MessageEvent<AnnotationWorkerRequest>) => {
         ;({ patch, reread } = session.applyImage(req.axis, req.image, req.width, req.height))
       }
     } catch (err) {
-      post({ type: 'error', runKey, message: errorMessage(err) })
+      post({ type: 'error', runKey, message: errorText(err) })
     }
     post({ type: 'spatial', id: req.id, runKey, patch, reread })
     return
@@ -96,6 +93,6 @@ self.onmessage = (e: MessageEvent<AnnotationWorkerRequest>) => {
     sessionKey = runKey
     post({ type: 'result', runKey, result: session.run() })
   } catch (err) {
-    post({ type: 'error', runKey, message: errorMessage(err) })
+    post({ type: 'error', runKey, message: errorText(err) })
   }
 }

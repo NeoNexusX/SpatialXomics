@@ -9,8 +9,10 @@ Application icons are rendered through Iconify. The repository bundles the used 
 Prefer the globally registered `SvgIcon` for common business icons. Its `type` is a key from `ICON_MAP` in `src/shared/components/svgIcons.ts` and is checked by TypeScript.
 
 ```vue
-<SvgIcon type="warning" class="h-5 w-5 text-warning" />
+<SvgIcon type="warning" class="text-warning" />
 ```
+
+An icon follows the surrounding text size, 1.125em by default. That rule sits outside every `@layer` in `src/style.css`, so it takes precedence over Tailwind utilities and plain `h-*`, `w-*`, or `size-*` classes have no effect. For a fixed size add `!`, as in `size-5!`.
 
 Add an icon to `ICON_MAP` when it is reused or when business code should not depend on a concrete icon-library name.
 

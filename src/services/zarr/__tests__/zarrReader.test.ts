@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { acquireZarrReader, releaseZarrReader, ZarrReader, type NumericData } from '../zarrReader'
-import { ClusteringZarrStore } from '../../clustering/clusteringZarrStore'
+import { loadUmap } from '../../clustering/umapData'
 import type { WorkerMessage } from '../workers/jobs'
 import { OffsetsIndex } from '../offsetsIndex'
 import { ZarrFixture } from './zarrFixture'
@@ -265,7 +265,7 @@ describe('ZarrReader', () => {
 
   it('stops a pending UMAP probe without cancelling the shared main reader', async () => {
     const main = acquireZarrReader(fixture.url)
-    const overlay = new ClusteringZarrStore(fixture.url)
+    const overlay = new AbortController()
     const serve = globalThis.fetch
     let probe: AbortSignal | undefined
     vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
@@ -276,16 +276,15 @@ describe('ZarrReader', () => {
       })
     })
     try {
-      const pending = overlay.init()
+      const pending = loadUmap(fixture.url, { signal: overlay.signal })
       expect((await main.group(''))?.attrs).toEqual({ kind: 'root' })
-      overlay.dispose()
+      overlay.abort()
       await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
       expect(probe?.aborted).toBe(true)
       expect(main.disposed).toBe(false)
       expect((await main.requireArray('values')).shape).toEqual([10])
       expect(fixture.requests('zarr.json')).toHaveLength(1)
     } finally {
-      overlay.dispose()
       releaseZarrReader(main)
     }
   })
@@ -293,19 +292,10 @@ describe('ZarrReader', () => {
   it('discovers UMAP generated after a missing group or array probe without closing the run', async () => {
     await fixture.group('', { spatial_shape: [1, 1] })
     const main = acquireZarrReader(fixture.url)
-    const probe = async () => {
-      const store = new ClusteringZarrStore(fixture.url)
-      try {
-        await store.init()
-        return await store.loadUmap()
-      } finally {
-        store.dispose()
-      }
-    }
     try {
-      await expect(probe()).rejects.toThrow(/group not found/)
+      await expect(loadUmap(fixture.url)).rejects.toThrow(/group not found/)
       await fixture.group('analysis/umap', {})
-      await expect(probe()).rejects.toThrow(/missing coordinates/)
+      await expect(loadUmap(fixture.url)).rejects.toThrow(/coordinates not found/)
       await fixture.array(
         'analysis/umap/coordinates',
         'uint32',
@@ -320,7 +310,12 @@ describe('ZarrReader', () => {
         [1, 3],
         Float32Array.of(1, 0.5, 0),
       )
-      expect((await probe()).image.data).toEqual(Uint8Array.of(255, 128, 0))
+      expect(await loadUmap(fixture.url)).toMatchObject({
+        width: 1,
+        height: 1,
+        rgb: Uint8Array.of(255, 128, 0),
+        occupancy: Uint8Array.of(1),
+      })
       expect(fixture.requests('zarr.json')).toHaveLength(1)
     } finally {
       releaseZarrReader(main)

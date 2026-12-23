@@ -1,18 +1,13 @@
 <script setup lang="ts">
 /** External Markdown sources render as Inline Citation; local links retain normal navigation. */
 import { computed } from 'vue'
+import { parseHttpUrl } from './httpUrl'
 import InlineCitation from './InlineCitation.vue'
 
 const props = defineProps<{ href?: string; title?: string }>()
 const source = computed(() => {
-  if (!props.href || !/^https?:\/\//i.test(props.href)) return undefined
-  try {
-    const url = new URL(props.href)
-    if (!url.hostname || url.username || url.password) return undefined
-    return url.href
-  } catch {
-    return undefined
-  }
+  const url = parseHttpUrl(props.href)
+  return url && !url.username && !url.password ? url.href : undefined
 })
 const safeHref = computed(() => {
   if (!props.href) return undefined

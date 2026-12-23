@@ -39,8 +39,6 @@ function makeRenderer(cols = 2, rows = 2): Harness {
     intensityScale: 'linear',
     gamma: 1,
     overlayData: overlayData.value,
-    overlayWidth: colsRef.value,
-    overlayHeight: rowsRef.value,
     roiMask: roiMask.value,
     roiHighlightData: roiHighlightData.value,
   }))

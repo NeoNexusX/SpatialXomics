@@ -1,4 +1,6 @@
 /** 文献工具共享常量、参数校验、标识符去重与瞬时失败重试。 */
+import { errorText } from '@/shared/utils/errorText'
+import { sleep } from '@/shared/utils/sleep'
 
 export const MAX_ABSTRACT_CHARS = 2000
 export const MAX_KEYWORDS = 5
@@ -11,8 +13,7 @@ export const MAX_YEAR = 2100
 /** 校验查询词，返回限制在 1–10 范围内的结果数 */
 export function resultCount(query: string, maxResults: number): number {
   if (!query.trim()) throw new Error('Provide a nonempty search query')
-  if (!Number.isFinite(maxResults)) throw new Error('maxResults must be finite')
-  return Math.min(Math.max(Math.trunc(maxResults), 1), 10)
+  return Math.min(Math.max(maxResults, 1), 10)
 }
 
 /** 校验可选年份区间 */
@@ -24,8 +25,7 @@ export function validateYearRange(
     ['fromYear', fromYear],
     ['toYear', toYear],
   ] as const) {
-    if (value === undefined) continue
-    if (!Number.isInteger(value) || value < MIN_YEAR || value > MAX_YEAR) {
+    if (value !== undefined && (value < MIN_YEAR || value > MAX_YEAR)) {
       throw new Error(`${name} must be an integer between ${MIN_YEAR} and ${MAX_YEAR}`)
     }
   }
@@ -153,30 +153,7 @@ export function searchCount(maxResults: number, exclusions: Set<string>): number
 
 /** 仅对上游限流/瞬时不可用状态码做重试，不重试 400/404 等确定性错误 */
 function isRetryableHttpError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error)
-  return /^HTTP (429|502|503|504):/.test(message)
-}
-
-function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
-  if (ms <= 0) {
-    signal?.throwIfAborted()
-    return Promise.resolve()
-  }
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(signal.reason ?? new Error('Aborted'))
-      return
-    }
-    const onAbort = () => {
-      clearTimeout(timer)
-      reject(signal?.reason ?? new Error('Aborted'))
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort)
-      resolve()
-    }, ms)
-    signal?.addEventListener('abort', onAbort, { once: true })
-  })
+  return /^HTTP (429|502|503|504):/.test(errorText(error))
 }
 
 export interface RetryOptions {
@@ -226,7 +203,7 @@ export async function fetchWithRetry<T>(
         }
         throw error
       }
-      await sleepAbortable(retryDelayMs, outer)
+      await sleep(retryDelayMs, outer)
     } finally {
       if (timer) clearTimeout(timer)
     }

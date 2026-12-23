@@ -148,19 +148,3 @@ export function nextRetryDelayMs(
   }
   return backoffDelayMs(policy, retry, random)
 }
-
-/** 可取消的等待。返回 true 表示等够了，false 表示被取消 */
-export function waitForRetry(delayMs: number, signal: AbortSignal): Promise<boolean> {
-  if (signal.aborted) return Promise.resolve(false)
-  return new Promise((resolve) => {
-    const onAbort = () => {
-      clearTimeout(timer)
-      resolve(false)
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort)
-      resolve(true)
-    }, delayMs)
-    signal.addEventListener('abort', onAbort, { once: true })
-  })
-}

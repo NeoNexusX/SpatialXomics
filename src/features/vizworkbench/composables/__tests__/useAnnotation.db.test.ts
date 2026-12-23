@@ -12,15 +12,6 @@ import {
 const fake = vi.hoisted(() => ({ harness: null as FakeWorkerHarness | null }))
 const stored = vi.hoisted(() => ({ resolve: (_value: unknown) => {} }))
 
-vi.mock('../useZarrIonImage', async () => {
-  const { ref } = await import('vue')
-  return {
-    dataModeRef: ref('continuous'),
-    meanSpectrumRef: ref(null),
-    mzAxisRef: ref(null),
-    spectrumError: ref(null),
-  }
-})
 vi.mock('../useAnnotationSpatial', () => ({
   useAnnotationSpatial: () => ({ start: vi.fn(), cancel: vi.fn(), bump: vi.fn() }),
 }))
@@ -36,8 +27,8 @@ vi.mock('../../utils/annotation/dbStore', () => ({
   loadStoredDb: () => new Promise((resolve) => (stored.resolve = resolve)),
   saveStoredDb: vi.fn(async () => {}),
   clearStoredDb: vi.fn(async () => {}),
-  loadPlatformFile: vi.fn(async () => null),
-  savePlatformFile: vi.fn(async () => {}),
+  loadPlatformHandle: vi.fn(async () => null),
+  savePlatformHandle: vi.fn(async () => {}),
 }))
 vi.mock('@/features/agent/bridge/analysisContext', () => ({
   registerContextProviders: vi.fn(),
@@ -45,10 +36,11 @@ vi.mock('@/features/agent/bridge/analysisContext', () => ({
 }))
 
 import {
-  loadPlatformFile,
-  savePlatformFile,
+  loadPlatformHandle,
+  savePlatformHandle,
   saveStoredDb,
 } from '../../utils/annotation/dbStore'
+import { useToast } from '@/shared/composables/useToast'
 
 const acquisition: Acquisition = {
   polarity: 'negative',
@@ -66,19 +58,12 @@ const acquisition: Acquisition = {
 const STORED_CSV = 'ID,Name,Formula\nS1,Sorbitol,C6H14O6\nS2,Ribose,C5H10O5'
 const IMPORTED_CSV = 'ID,Name,Formula\nA1,Glucose,C6H12O6'
 
-/** jsdom 的 File 没有 arrayBuffer()；导入只用到文件名和内容 */
-function csvFile(name: string, text: string): File {
-  const bytes = new TextEncoder().encode(text)
-  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-  return { name, arrayBuffer: async () => buffer } as unknown as File
-}
-
 function setupAnnotation() {
   let ann!: ReturnType<typeof useAnnotation>
   const app = createApp({
     setup() {
       ann = useAnnotation({
-        runId: ref('db-test'),
+        runId: 'db-test',
         acquisition: ref(acquisition),
         selectedMzIndex: ref(-1),
         selectMzIndex: vi.fn(),
@@ -103,10 +88,10 @@ beforeAll(() => Promise.all([loadFeatureMessages('databases'), loadFeatureMessag
 beforeEach(async () => {
   fake.harness = await installFakeAnnotationWorker()
   // 平台库文件句柄的 mock 逐用例重置：默认「没有保存过文件」
-  vi.mocked(loadPlatformFile).mockReset()
-  vi.mocked(loadPlatformFile).mockResolvedValue(null)
-  vi.mocked(savePlatformFile).mockReset()
-  vi.mocked(savePlatformFile).mockResolvedValue(undefined)
+  vi.mocked(loadPlatformHandle).mockReset()
+  vi.mocked(loadPlatformHandle).mockResolvedValue(null)
+  vi.mocked(savePlatformHandle).mockReset()
+  vi.mocked(savePlatformHandle).mockResolvedValue(undefined)
 })
 
 afterEach(() => vi.unstubAllGlobals())
@@ -114,7 +99,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('annotation database loading (worker)', () => {
   it('applies a file imported during the restore after the restored one, in the worker too', async () => {
     const { ann, app } = setupAnnotation()
-    const importing = ann.importDbFile(csvFile('imported.csv', IMPORTED_CSV))
+    const importing = ann.importDbFile(new File([IMPORTED_CSV], 'imported.csv'))
     // 不排队的话，导入此时已经把 imported.csv 发给 worker，恢复的库反而后到
     await flushPromises()
     stored.resolve({ fileName: 'stored.csv', text: STORED_CSV })
@@ -154,10 +139,10 @@ describe('annotation database loading (worker)', () => {
       {
         suggestedFileName: 'SI_DB.csv',
         fetch: async (onProgress) => {
-          onProgress?.(11, 22)
-          onProgress?.(22, 22)
+          onProgress(11, 22)
+          onProgress(22, 22)
           seenTotal = 22
-          return { fileName: 'SI_DB.csv', bytes: new TextEncoder().encode(IMPORTED_CSV) }
+          return new TextEncoder().encode(IMPORTED_CSV)
         },
       },
       'HMDB 4.0 代谢物',
@@ -167,7 +152,7 @@ describe('annotation database loading (worker)', () => {
     await drain()
     await importing
 
-    // 库标签用传入的库名，取代后端文件名 SI_DB.csv
+    // 库标签用传入的库名
     expect(ann.db.value).toEqual({ label: 'HMDB 4.0 代谢物', count: 1 })
     expect(ann.dbState.value).toBe('ready')
     expect(fake.harness!.dbFiles).toEqual(['HMDB 4.0 代谢物'])
@@ -177,7 +162,7 @@ describe('annotation database loading (worker)', () => {
     })
     expect(seenTotal).toBe(22)
     // 浏览器不支持文件句柄时行为与以前一致：在线拉取后直接导入，不落盘
-    expect(vi.mocked(savePlatformFile)).not.toHaveBeenCalled()
+    expect(vi.mocked(savePlatformHandle)).not.toHaveBeenCalled()
     // 导入结束后进度清空、导入态复位
     expect(ann.platformFetch.value).toBeNull()
     expect(ann.importingDb.value).toBe(false)
@@ -185,28 +170,32 @@ describe('annotation database loading (worker)', () => {
     app.unmount()
   })
 
-  it('falls back to the fetched filename as the db label when the label is blank', async () => {
+  it('starts no worker and shows nothing when the page is left during a download', async () => {
     const { ann, app } = setupAnnotation()
     await flushPromises()
     stored.resolve(null)
     await drain()
 
-    const importing = ann.importPlatformDb(
+    let arrive!: (bytes: Uint8Array) => void
+    void ann.importPlatformDb(
       {
         suggestedFileName: 'SI_DB.csv',
-        fetch: async () => ({
-          fileName: 'SI_DB.csv',
-          bytes: new TextEncoder().encode(IMPORTED_CSV),
-        }),
+        fetch: () => new Promise((resolve) => (arrive = resolve)),
       },
-      '  ',
+      'HMDB 4.0 代谢物',
       'hmdb',
     )
     await drain()
-    await importing
-
-    expect(ann.db.value).toEqual({ label: 'SI_DB.csv', count: 1 })
     app.unmount()
+    vi.mocked(saveStoredDb).mockClear()
+    useToast().toasts.value = []
+
+    arrive(new TextEncoder().encode(IMPORTED_CSV))
+    await drain()
+
+    expect(fake.harness!.worker).toBeNull()
+    expect(vi.mocked(saveStoredDb)).not.toHaveBeenCalled()
+    expect(useToast().toasts.value).toEqual([])
   })
 
   it('shows the localized failure toast and keeps the previous db when the platform fetch fails', async () => {
@@ -237,16 +226,6 @@ describe('annotation database loading (worker)', () => {
     app.unmount()
   })
 })
-
-/** 假的本地 CSV 文件（File 的接口子集） */
-function fakeFile(name: string, content: string): File {
-  const b = new TextEncoder().encode(content)
-  return {
-    name,
-    size: b.byteLength,
-    arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength),
-  } as unknown as File
-}
 
 /** 假的文件句柄：记录写入的字节；权限可按用例调低 */
 function fakeHandle(
@@ -281,19 +260,19 @@ describe('platform database import with file handles (Chromium)', () => {
     stored.resolve(null)
     await drain()
 
-    const file = fakeFile('SI_DB.csv', IMPORTED_CSV)
+    const file = new File([IMPORTED_CSV], 'SI_DB.csv')
     const { handle } = fakeHandle(file)
-    vi.mocked(loadPlatformFile).mockResolvedValue({ handle, size: file.size })
-    vi.mocked(savePlatformFile).mockClear()
+    vi.mocked(loadPlatformHandle).mockResolvedValue(handle)
+    vi.mocked(savePlatformHandle).mockClear()
     const picker = vi.fn()
     vi.stubGlobal('showSaveFilePicker', picker)
     const fetchFn = vi.fn(async () => {
       throw new Error('should not download')
     })
-    const probe = vi.fn(async () => ({ fileName: 'SI_DB.csv', size: file.size }))
+    const probeSize = vi.fn(async () => file.size)
 
     const importing = ann.importPlatformDb(
-      { suggestedFileName: 'SI_DB.csv', fetch: fetchFn, probe },
+      { suggestedFileName: 'SI_DB.csv', fetch: fetchFn, probeSize },
       'HMDB 4.0 代谢物',
       'hmdb',
     )
@@ -313,17 +292,17 @@ describe('platform database import with file handles (Chromium)', () => {
     stored.resolve(null)
     await drain()
 
-    const file = fakeFile('SI_DB.csv', 'old')
+    const file = new File(['old'], 'SI_DB.csv')
     const { handle, written } = fakeHandle(file, { writable: true })
-    vi.mocked(loadPlatformFile).mockResolvedValue({ handle, size: file.size })
-    vi.mocked(savePlatformFile).mockClear()
+    vi.mocked(loadPlatformHandle).mockResolvedValue(handle)
+    vi.mocked(savePlatformHandle).mockClear()
     vi.stubGlobal('showSaveFilePicker', vi.fn())
     const fresh = new TextEncoder().encode(IMPORTED_CSV)
-    const fetchFn = vi.fn(async () => ({ fileName: 'SI_DB.csv', bytes: fresh }))
-    const probe = vi.fn(async () => ({ fileName: 'SI_DB.csv', size: 999 }))
+    const fetchFn = vi.fn(async () => fresh)
+    const probeSize = vi.fn(async () => 999)
 
     const importing = ann.importPlatformDb(
-      { suggestedFileName: 'SI_DB.csv', fetch: fetchFn, probe },
+      { suggestedFileName: 'SI_DB.csv', fetch: fetchFn, probeSize },
       'HMDB 4.0 代谢物',
       'hmdb',
     )
@@ -331,13 +310,10 @@ describe('platform database import with file handles (Chromium)', () => {
     await importing
 
     expect(fetchFn).toHaveBeenCalledTimes(1)
-    // 覆盖写回原文件，并更新记住的大小
+    // 覆盖写回原文件
     expect(written).toHaveLength(1)
     expect(Array.from(written[0]!)).toEqual(Array.from(fresh))
-    expect(vi.mocked(savePlatformFile)).toHaveBeenCalledWith('hmdb', {
-      handle,
-      size: fresh.byteLength,
-    })
+    expect(vi.mocked(savePlatformHandle)).toHaveBeenCalledWith('hmdb', handle)
     expect(ann.db.value).toEqual({ label: 'HMDB 4.0 代谢物', count: 1 })
     app.unmount()
   })
@@ -348,18 +324,15 @@ describe('platform database import with file handles (Chromium)', () => {
     stored.resolve(null)
     await drain()
 
-    const { handle, written } = fakeHandle(fakeFile('SI_DB.csv', ''))
-    vi.mocked(loadPlatformFile).mockResolvedValue(null)
-    vi.mocked(savePlatformFile).mockClear()
+    const { handle, written } = fakeHandle(new File([''], 'SI_DB.csv'))
+    vi.mocked(loadPlatformHandle).mockResolvedValue(null)
+    vi.mocked(savePlatformHandle).mockClear()
     const picker = vi.fn(async () => handle)
     vi.stubGlobal('showSaveFilePicker', picker)
     const bytes = new TextEncoder().encode(IMPORTED_CSV)
 
     const importing = ann.importPlatformDb(
-      {
-        suggestedFileName: 'SI_DB.csv',
-        fetch: async () => ({ fileName: 'SI_DB.csv', bytes }),
-      },
+      { suggestedFileName: 'SI_DB.csv', fetch: async () => bytes },
       'HMDB 4.0 代谢物',
       'hmdb',
     )
@@ -371,10 +344,7 @@ describe('platform database import with file handles (Chromium)', () => {
     )
     expect(written).toHaveLength(1)
     expect(Array.from(written[0]!)).toEqual(Array.from(bytes))
-    expect(vi.mocked(savePlatformFile)).toHaveBeenCalledWith('hmdb', {
-      handle,
-      size: bytes.byteLength,
-    })
+    expect(vi.mocked(savePlatformHandle)).toHaveBeenCalledWith('hmdb', handle)
     expect(ann.db.value).toEqual({ label: 'HMDB 4.0 代谢物', count: 1 })
     app.unmount()
   })
@@ -385,7 +355,7 @@ describe('platform database import with file handles (Chromium)', () => {
     stored.resolve(null)
     await drain()
 
-    vi.mocked(loadPlatformFile).mockResolvedValue(null)
+    vi.mocked(loadPlatformHandle).mockResolvedValue(null)
     const cancel = new Error('cancelled')
     cancel.name = 'AbortError'
     vi.stubGlobal('showSaveFilePicker', vi.fn(async () => Promise.reject(cancel)))
@@ -418,19 +388,16 @@ describe('platform database import with file handles (Chromium)', () => {
         throw new DOMException('missing', 'NotFoundError')
       },
     } as unknown as FileSystemFileHandle
-    vi.mocked(loadPlatformFile).mockResolvedValue({ handle: dead, size: 3 })
-    vi.mocked(savePlatformFile).mockClear()
+    vi.mocked(loadPlatformHandle).mockResolvedValue(dead)
+    vi.mocked(savePlatformHandle).mockClear()
 
-    const { handle: freshHandle, written } = fakeHandle(fakeFile('SI_DB.csv', ''))
+    const { handle: freshHandle, written } = fakeHandle(new File([''], 'SI_DB.csv'))
     const picker = vi.fn(async () => freshHandle)
     vi.stubGlobal('showSaveFilePicker', picker)
     const bytes = new TextEncoder().encode(IMPORTED_CSV)
 
     const importing = ann.importPlatformDb(
-      {
-        suggestedFileName: 'SI_DB.csv',
-        fetch: async () => ({ fileName: 'SI_DB.csv', bytes }),
-      },
+      { suggestedFileName: 'SI_DB.csv', fetch: async () => bytes },
       'HMDB 4.0 代谢物',
       'hmdb',
     )
@@ -440,10 +407,7 @@ describe('platform database import with file handles (Chromium)', () => {
     expect(picker).toHaveBeenCalledTimes(1)
     expect(written).toHaveLength(1)
     expect(Array.from(written[0]!)).toEqual(Array.from(bytes))
-    expect(vi.mocked(savePlatformFile)).toHaveBeenCalledWith('hmdb', {
-      handle: freshHandle,
-      size: bytes.byteLength,
-    })
+    expect(vi.mocked(savePlatformHandle)).toHaveBeenCalledWith('hmdb', freshHandle)
     expect(ann.db.value).toEqual({ label: 'HMDB 4.0 代谢物', count: 1 })
     app.unmount()
   })

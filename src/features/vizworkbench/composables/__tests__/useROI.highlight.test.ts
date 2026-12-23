@@ -66,7 +66,8 @@ describe('useROI fill and filtering', () => {
 
     roi.clearAllROIs()
     draw(rect(1, 1, 2, 2))
-    expect(roi.roiOpacities.size).toBe(0)
+    // 编号从头开始，新区域不能继承旧区域的透明度
+    expect(roi.opacityOf(roi.confirmedROIs[0]!.id)).toBe(DEFAULT_ROI_OPACITY)
   })
 
   it('keeps the ROI union when the displayed ion changes', () => {

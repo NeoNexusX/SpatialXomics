@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick, ref } from 'vue'
+import { nextTick, shallowRef } from 'vue'
+import type { File } from '@/features/datasets/types/dataset'
 
 const { showToast } = vi.hoisted(() => ({ showToast: vi.fn() }))
 const { push } = vi.hoisted(() => ({ push: vi.fn() }))
@@ -35,18 +36,18 @@ async function setup(
   methods: Record<string, string>,
   overrides: Record<string, string | number> = {},
 ) {
-  const selectedDataset = ref<unknown>(null)
+  const selectedDataset = shallowRef<File | null>(null)
   const builder = useAnalysisBuilder(selectedDataset)
   selectedDataset.value = {
     publicId: PUBLIC_ID,
     polarity: 'Positive',
     spectrumMode: 'profile',
     storageMode: 'continuous',
-  }
+  } as File
   for (const [groupKey, methodId] of Object.entries(methods))
-    builder.toggleSingle(groupKey, methodId)
+    builder.toggleMethod(groupKey, methodId)
   Object.assign(builder.methodParams, overrides)
-  // 数据集的监听器是异步触发的（回填极性等），等它跑完
+  // 清理隐藏勾选的监听器是异步触发的，等它跑完
   await nextTick()
   return builder
 }
@@ -73,7 +74,7 @@ describe('useAnalysisBuilder parameter validation', () => {
     expect(
       builder.getParamError('noise', 'savgol_numba', param('noise', 'savgol_numba', 'window')),
     ).toBe('workspace.pipeline.paramError.required')
-    expect(builder.statusBadge.value.text).toBe('workspace.summary.incomplete')
+    expect(builder.isComplete.value).toBe(false)
 
     await builder.submit()
 

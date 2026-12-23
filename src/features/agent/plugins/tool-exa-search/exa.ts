@@ -185,9 +185,7 @@ async function callExaSearch(
   const trimmed = query.trim()
   if (!trimmed || trimmed.length > 1000)
     throw new Error('Search query must contain 1–1000 characters')
-  const requested = maxResults ?? 5
-  if (!Number.isFinite(requested)) throw new Error('maxResults must be finite')
-  const count = Math.min(10, Math.max(1, Math.floor(requested)))
+  const count = Math.min(10, Math.max(1, maxResults ?? 5))
   const id = crypto.randomUUID()
   const headers = new Headers({
     'Content-Type': 'application/json',

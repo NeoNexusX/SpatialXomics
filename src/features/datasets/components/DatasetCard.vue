@@ -90,20 +90,14 @@
   </div>
 </template>
 
-<style scoped>
-/* Ensure consistent layout inside flex items */
-</style>
-
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRouter } from 'vue-router'
 import type { File } from '@/features/datasets/types/dataset'
 import type { IconType } from '@/shared/components/svgIcons'
 import { formatBytes, formatDate } from '@/shared/utils/format'
 import DatasetPreviewGallery from '@/features/datasets/components/DatasetPreviewGallery.vue'
-import { buildOverviewShareUrl } from '@/features/datasets/utils/overviewShareLink'
+import { datasetShareUrl } from '@/features/datasets/utils/shareUrl'
 import { vocabLabel } from '@/features/datasets/constants/vocabLabels'
-import { useToast } from '@/shared/composables/useToast'
 import { useCopyToClipboard } from '@/shared/composables/useCopyToClipboard'
 import { t } from '@/i18n'
 
@@ -114,15 +108,13 @@ const props = defineProps<{
   packing?: boolean
 }>()
 
-const router = useRouter()
-const { showToast } = useToast()
-const { copy } = useCopyToClipboard()
+const { copyLink } = useCopyToClipboard()
 
 const emit = defineEmits<{
   (e: 'view-overview', publicId: string): void
   (e: 'download', publicId: string): void
   (e: 'delete', publicId: string): void
-  (e: 'explore', publicId: string): void
+  (e: 'explore'): void
   (e: 'edit'): void
 }>()
 
@@ -131,17 +123,6 @@ const submitDate = computed(() => formatDate(props.dataset.submitTime))
 const formattedSize = computed(() => formatBytes(props.dataset.sizeBytes))
 
 const labelColon = (label: string) => t('common.format.labelColon', { label })
-
-// ---- 分享：公开/私有统一复制 /s/{public_id} 分享页链接（不再要求先设为公开）----
-// 复制 overview 分享链接（与 overview 页的 Share 按钮同一入口 buildOverviewShareUrl）；
-// 分享内容需登录后浏览（匿名打开由分享页就地引导登录），剪贴板不可用时弹 URL 供手动复制
-const copyShareLink = async () => {
-  const id = props.dataset.publicId
-  if (!id) return
-  const url = buildOverviewShareUrl(router, id, window.location.origin)
-  if (!url) return
-  await copy(url, { onError: () => showToast(url, 'info') })
-}
 
 const metaFields = computed(() => [
   { label: labelColon(t('common.meta.organism')), value: vocabLabel(props.dataset.organism) },
@@ -211,7 +192,7 @@ const actionItems = computed<ActionItem[]>(() => {
       icon: 'search',
       label: props.dataset.defaultRunId != null ? t('datasets.card.visualize') : t('datasets.card.explore'),
       colorClass: 'text-primary hover:text-primary-focus transition-colors',
-      onClick: () => emit('explore', props.dataset.publicId),
+      onClick: () => emit('explore'),
     },
     {
       id: 'overview',
@@ -236,14 +217,12 @@ const actionItems = computed<ActionItem[]>(() => {
         },
   )
 
-  // 分享：放在 download 之后、delete 之前。公开/私有都直接复制链接，
-  // 接收端需登录浏览。所有卡片恒有此项，同页卡片高度天然一致
   items.push({
     id: 'share',
     icon: 'share',
     label: t('common.action.share'),
     colorClass: 'text-base-content/80 hover:text-base-content transition-colors',
-    onClick: () => copyShareLink(),
+    onClick: () => copyLink(datasetShareUrl(props.dataset.publicId)),
   })
 
   if (props.isMyDataset)

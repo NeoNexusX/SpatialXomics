@@ -1,54 +1,39 @@
-import { ref } from 'vue'
+import { computed, shallowRef, type Ref } from 'vue'
 import { deleteFile } from '@/features/datasets/api/datasetApi'
+import type { ImzmlFilePair } from '../utils/imzmlHelper'
+import { sourceIdentityOf, sourceMatches } from '../utils/imzmlOssUpload'
 import {
-  hasPendingUpload,
-  loadUploadSession,
   cleanupResumable,
-  type UploadSourceIdentity,
-} from '@/features/upload/utils/uploadResume'
+  isSessionExpired,
+  loadUploadSession,
+  type UploadSession,
+} from '../utils/uploadResume'
 
-export function useUploadResume() {
-  // State
-  const pendingResume = ref(false)
-  const pendingDatasetName = ref('')
-  /**
-   * 上次上传所用的源文件身份。流式上传不再缓存 ZIP，续传必须让用户重新选择
-   * 同一对文件重新压缩，因此要把「该选哪两个」显示出来并做校验。
-   */
-  const pendingSource = ref<UploadSourceIdentity | null>(null)
+/** 没传完的上传。压缩产物不存本地，续传要重新选同一对源文件再压一遍 */
+export function useUploadResume(selectedPair: Readonly<Ref<ImzmlFilePair | null>>) {
+  const pendingSession = shallowRef<UploadSession | null>(null)
 
-  // Methods
+  /** 选对了源文件。这里只比名称和大小，最终以流水线里的哈希为准 */
+  const resumeReady = computed(
+    () =>
+      !!pendingSession.value &&
+      !!selectedPair.value &&
+      sourceMatches(pendingSession.value.source, sourceIdentityOf(selectedPair.value)),
+  )
+
   const checkResume = () => {
-    if (hasPendingUpload()) {
-      pendingResume.value = true
-      const session = loadUploadSession()
-      pendingDatasetName.value = session?.datasetName || ''
-      pendingSource.value = session?.source || null
-    } else {
-      // 没有待续传会话 —— 顺便清掉旧版本遗留在 OPFS 里的压缩缓存
-      pendingResume.value = false
-      pendingDatasetName.value = ''
-      pendingSource.value = null
-      cleanupResumable()
-    }
+    const session = loadUploadSession()
+    pendingSession.value = session && !isSessionExpired(session) ? session : null
+    // 没有可续的会话时，顺便清掉过期会话和旧版本留在 OPFS 里的压缩缓存
+    if (!pendingSession.value) void cleanupResumable()
   }
 
   const discardResume = async () => {
-    const session = loadUploadSession()
-    const filePublicId = session?.filePublicId
+    const filePublicId = pendingSession.value?.filePublicId
+    pendingSession.value = null
     await cleanupResumable()
-    if (filePublicId) {
-      await deleteFile(filePublicId).catch(() => {})
-    }
-    pendingResume.value = false
-    pendingSource.value = null
+    if (filePublicId) await deleteFile(filePublicId).catch(() => {})
   }
 
-  return {
-    pendingResume,
-    pendingDatasetName,
-    pendingSource,
-    checkResume,
-    discardResume,
-  }
+  return { pendingSession, resumeReady, checkResume, discardResume }
 }

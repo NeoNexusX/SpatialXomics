@@ -1,66 +1,55 @@
 import { computed, ref } from 'vue'
+import { t } from '@/i18n'
 import { getUserQuota } from '@/shared/api/quotaApi'
 import type { UserQuota } from '@/shared/types/quota'
+import { errorText } from '@/shared/utils/errorText'
 import { formatBytes } from '@/shared/utils/format'
 
+export interface QuotaItem {
+  label: string
+  used: string
+  limit: string
+  /** 进度条用，0–100 */
+  percent: number
+}
+
 const GB = 1024 ** 3
-const pct = (used: number, max: number) => (max ? Math.min(100, (used / max) * 100) : 0)
+const percentOf = (used = 0, limit = 0) => (limit ? Math.min(100, (used / limit) * 100) : 0)
 
+/** 按个数或次数计的配额 */
+const countItem = (label: string, used?: number, limit?: number): QuotaItem => ({
+  label,
+  used: String(used ?? '—'),
+  limit: String(limit ?? '—'),
+  percent: percentOf(used, limit),
+})
+
+/** 当前用户的四项配额，没取到时显示占位符 */
 export function useUserQuota() {
-  // State
-  const quotaData = ref<UserQuota | null>(null)
-  const loading = ref(false)
-  const error = ref<string | null>(null)
+  const quota = ref<UserQuota | null>(null)
 
-  // Computed
-  const quota = computed(() => {
-    const q = quotaData.value
-    if (!q) {
-      return {
-        uploadUsed: '—',
-        uploadMax: '—',
-        uploadPercent: 0,
-        fileCount: '—',
-        maxFiles: '—',
-        filePercent: 0,
-        procUsed: '—',
-        procMax: '—',
-        procPercent: 0,
-        downloadUsed: '—',
-        downloadMax: '—',
-        downloadPercent: 0,
-      }
-    }
-    return {
-      uploadUsed: formatBytes(q.total_uploaded_size_bytes),
-      uploadMax: `${q.max_total_file_size} GB`,
-      uploadPercent: pct(q.total_uploaded_size_bytes, q.max_total_file_size * GB),
-      fileCount: String(q.file_count),
-      maxFiles: String(q.max_files_per_user),
-      filePercent: pct(q.file_count, q.max_files_per_user),
-      procUsed: String(q.processing_count_used),
-      procMax: String(q.max_processing_count),
-      procPercent: pct(q.processing_count_used, q.max_processing_count),
-      downloadUsed: String(q.download_used),
-      downloadMax: String(q.max_download_count),
-      downloadPercent: pct(q.download_used, q.max_download_count),
-    }
+  const quotaItems = computed<QuotaItem[]>(() => {
+    const q = quota.value
+    return [
+      {
+        label: t('common.stat.storage'),
+        used: formatBytes(q?.total_uploaded_size_bytes),
+        limit: q ? `${q.max_total_file_size} GB` : '—',
+        percent: q ? percentOf(q.total_uploaded_size_bytes, q.max_total_file_size * GB) : 0,
+      },
+      countItem(t('common.stat.files'), q?.file_count, q?.max_files_per_user),
+      countItem(t('common.stat.processing'), q?.processing_count_used, q?.max_processing_count),
+      countItem(t('common.stat.downloads'), q?.download_used, q?.max_download_count),
+    ]
   })
 
-  // Methods
   async function fetchQuota() {
-    loading.value = true
-    error.value = null
     try {
-      quotaData.value = await getUserQuota()
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      console.warn('[useUserQuota] fetch failed:', msg)
-      error.value = msg
-    } finally {
-      loading.value = false
+      quota.value = await getUserQuota()
+    } catch (error) {
+      console.warn('[useUserQuota] fetch failed:', errorText(error))
     }
   }
 
-  return { quota, loading, error, fetchQuota }
+  return { quotaItems, fetchQuota }
 }

@@ -1,106 +1,96 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { refAutoReset } from '@vueuse/core'
 import { getFileMetadata, setFilePublic } from '@/features/datasets/api/datasetApi'
-import { getShareOverviewMetadata } from '@/features/datasets/api/overviewShareApi'
-import { buildPreviewImageUrl } from '@/features/datasets/utils/imageUtils'
+import { useDownloadProgress } from '@/features/datasets/composables/useDownloadProgress'
 import { mapItemToDataset } from '@/features/datasets/mappers/datasetMapper'
 import type { File } from '@/features/datasets/types/dataset'
-import { useDownloadProgress } from '@/features/datasets/composables/useDownloadProgress'
-import { getDatasetPlaceholderSvg } from '@/features/datasets/utils/datasetPlaceholder'
-import { formatBytes } from '@/shared/utils/format'
-import { extractBackendError } from '@/shared/api/httpClient'
-import { useToast } from '@/shared/composables/useToast'
-import { useRequireAuth } from '@/shared/composables/useRequireAuth'
-import { useOverviewShare } from '@/features/datasets/composables/useOverviewShare'
-import { formatVocabOrText } from '@/features/datasets/constants/vocabLabels'
+import { isValidPublicId } from '@/features/datasets/utils/publicId'
+import { datasetShareUrl } from '@/features/datasets/utils/shareUrl'
 import { t } from '@/i18n'
+import { extractBackendError } from '@/shared/api/httpClient'
+import { useCopyToClipboard } from '@/shared/composables/useCopyToClipboard'
+import { useRequireAuth } from '@/shared/composables/useRequireAuth'
+import { useToast } from '@/shared/composables/useToast'
+import { httpStatus } from '@/shared/utils/httpStatus'
 
+/** 数据集概览页。两个入口：/overview/{public_id}，以及分享链接 /s/{public_id} */
 export function useDatasetDetail() {
   const router = useRouter()
   const route = useRoute()
-  const { handleDownloadRaw, isPacking } = useDownloadProgress()
+  const { handleDownloadRaw, packingId } = useDownloadProgress()
+  const { copyLink } = useCopyToClipboard()
   const { showToast } = useToast()
 
-  // State
+  const isShareView = computed(() => route.name === 'SharedDatasetOverview')
+  /** 分享链接里不是 16 位 public_id 时为空，按无效链接处理，不发请求 */
+  const filePublicId = computed(() => {
+    if (!isShareView.value) return (route.params.publicId as string) ?? ''
+    const token = route.params.shareToken
+    return isValidPublicId(token) ? token : ''
+  })
+  // 概览在新标签页打开，读不到来源页的 history.state，来源放在 query 里
+  const source = computed<'my' | 'public'>(() =>
+    isShareView.value || route.query.source === 'public' ? 'public' : 'my',
+  )
+  const goBack = () =>
+    router.push({ name: source.value === 'public' ? 'PublicDatasets' : 'MyDatasets' })
+
   const dataset = ref<File | null>(null)
   const loading = ref(true)
-  const ticImageUrl = ref<string>('')
-  const ticImageError = ref(false)
-
-  const { isShareView, sharedToken, isShareCopied, shareCurrent } = useOverviewShare(dataset)
-  // 正常入口 public_id 来自路径参数（/overview/{public_id}，刷新不丢）；
-  // 分享页沿用 /s/{token} 解析
-  const filePublicId = computed(() =>
-    isShareView.value ? (sharedToken.value ?? '') : ((route.params.publicId as string) ?? ''),
-  )
-  // 来源列表走 query ?source=my|public（新标签页打开，history.state 不可用）；
-  // 分享页按 public 来源处理：goBack 回公开列表、需登录操作的登录回跳以 /datasets 为基准
-  const source = computed<'my' | 'public'>(() =>
-    isShareView.value ? 'public' : route.query.source === 'public' ? 'public' : 'my',
-  )
-  /** 分享 token 不是 16 位 publicId → 无效链接，不发任何请求 */
-  const isInvalidShare = computed(() => isShareView.value && !sharedToken.value)
-  /** Normal entry needs history state; shared entry needs a valid token. */
-  const isStale = computed(() => (isShareView.value ? isInvalidShare.value : !filePublicId.value))
-  /** 匿名访问分享链接被 401：渲染「登录 / 注册」引导而不是错误态 */
+  /** 未登录打开分享链接或公开数据集：显示登录/注册入口，而不是错误 */
   const requiresAuth = ref(false)
+  let requestId = 0
 
-  // Computed
-  const placeholderSvg = getDatasetPlaceholderSvg()
-
-  const goBack = () => {
-    if (source.value === 'public') {
-      router.push({ name: 'PublicDatasets' })
-    } else {
-      router.push({ name: 'MyDatasets' })
+  async function fetchDataset() {
+    const currentRequest = ++requestId
+    requiresAuth.value = false
+    dataset.value = null
+    if (!filePublicId.value) {
+      loading.value = false
+      return
+    }
+    loading.value = true
+    try {
+      const metadata = await getFileMetadata(filePublicId.value)
+      if (currentRequest === requestId) dataset.value = mapItemToDataset(metadata)
+    } catch (error) {
+      if (currentRequest !== requestId) return
+      console.error('Error fetching dataset details', error)
+      requiresAuth.value = httpStatus(error) === 401
+    } finally {
+      if (currentRequest === requestId) loading.value = false
     }
   }
 
-  /** 匿名 401 的引导落地：登录/注册后带 redirect 回来。两个入口的 URL 都自带
-   * 识别参数（/overview/{public_id} 或 /s/{token}），直接回原链接即可 */
-  const authRedirectTarget = () => route.fullPath
-  const goLogin = () => router.push({ path: '/login', query: { redirect: authRedirectTarget() } })
-  const goRegister = () =>
-    router.push({ path: '/register', query: { redirect: authRedirectTarget() } })
+  watch(filePublicId, fetchDataset, { immediate: true })
 
-  /** 下载需要登录：未登录则提示并跳转登录页，与公开数据集列表页行为一致 */
-  const { requireAuth } = useRequireAuth(() =>
-    source.value === 'public' ? '/datasets' : '/mydatasets',
-  )
+  /** 去登录或注册，完成后回到当前链接 */
+  const goAuth = (path: '/login' | '/register') =>
+    router.push({ path, query: { redirect: route.fullPath } })
 
-  const downloadCurrent = async () => {
-    const targetId = dataset.value?.publicId ?? ''
-    if (!targetId) return
-    if (!requireAuth()) return
-    await handleDownloadRaw(targetId)
+  const { requireAuth } = useRequireAuth()
+  const packing = computed(() => packingId.value === filePublicId.value)
+  const downloadCurrent = () => {
+    if (requireAuth()) return handleDownloadRaw(filePublicId.value)
   }
 
-  // Make Public
+  const isShareCopied = refAutoReset(false, 2000)
+  const shareCurrent = async () => {
+    isShareCopied.value = await copyLink(datasetShareUrl(filePublicId.value))
+  }
+
   const makingPublic = ref(false)
   const showPublicConfirm = ref(false)
-
-  const openPublicConfirm = () => {
-    showPublicConfirm.value = true
-  }
-
-  const cancelPublicConfirm = () => {
-    showPublicConfirm.value = false
-  }
-
   const confirmSetPublic = async () => {
-    const targetId = dataset.value?.publicId ?? ''
-    if (!targetId) return
+    if (!dataset.value) return
     makingPublic.value = true
     try {
-      await setFilePublic(targetId)
-      // 直接更新本地状态，避免刷新页面
-      if (dataset.value) {
-        dataset.value.isPublic = true
-      }
+      await setFilePublic(dataset.value.publicId)
+      dataset.value.isPublic = true
       showToast(t('datasets.overview.madePublic'), 'success')
     } catch (error) {
-      const message = extractBackendError(error, t('common.feedback.updateFailed'))
-      showToast(message, 'error')
+      showToast(extractBackendError(error, t('common.feedback.updateFailed')), 'error')
       console.error('Failed to set file public', error)
     } finally {
       makingPublic.value = false
@@ -108,71 +98,21 @@ export function useDatasetDetail() {
     }
   }
 
-  // ---- 分享：公开/私有统一直接复制 /s/{public_id} 链接（见 useOverviewShare.shareCurrent）；
-  //      Make Public 是独立入口，与分享解耦 ----
-
-  let requestId = 0
-
-  const fetchDatasetDetails = async () => {
-    const currentRequest = ++requestId
-    const token = sharedToken.value
-    if (!token && !filePublicId.value) {
-      dataset.value = null
-      ticImageUrl.value = ''
-      loading.value = false
-      return
-    }
-
-    loading.value = true
-    requiresAuth.value = false
-    try {
-      // 分享页取数走 overviewShareApi（登录态感知，见其头注释）
-      const share = token ? await getShareOverviewMetadata(token) : null
-      const metadata = share ? share.metadata : await getFileMetadata(filePublicId.value)
-      if (currentRequest !== requestId) return
-      dataset.value = metadata ? mapItemToDataset(metadata) : null
-      ticImageError.value = false
-      // image_path 为空 → null → 占位图；不发起注定 404 的图片请求
-      ticImageUrl.value = buildPreviewImageUrl(dataset.value?.imagePath) ?? ''
-    } catch (error) {
-      if (currentRequest !== requestId) return
-      console.error('Error fetching dataset details', error)
-      // 匿名访问（分享链接 / 公开列表进入）→ 后端 401：转成登录/注册引导
-      // （skipAuthRedirect 已挡掉全局跳转，这里能拿到错误自行处置）
-      if ((error as { response?: { status?: number } })?.response?.status === 401) {
-        requiresAuth.value = true
-      }
-      dataset.value = null
-    } finally {
-      if (currentRequest === requestId) loading.value = false
-    }
-  }
-
-  watch([filePublicId, sharedToken], fetchDatasetDetails, { immediate: true })
-
   return {
     source,
-    isShareView,
-    isStale,
-    requiresAuth,
-    goLogin,
-    goRegister,
+    goBack,
     dataset,
     loading,
-    isShareCopied,
-    ticImageUrl,
-    ticImageError,
-    placeholderSvg,
-    formatSize: formatBytes,
-    formatString: formatVocabOrText,
-    shareCurrent,
-    goBack,
+    requiresAuth,
+    goAuth,
+    /** 分享链接本身无效，区别于数据集不存在 */
+    invalidShare: computed(() => isShareView.value && !filePublicId.value),
+    packing,
     downloadCurrent,
-    isPacking,
+    isShareCopied,
+    shareCurrent,
     makingPublic,
     showPublicConfirm,
-    openPublicConfirm,
-    cancelPublicConfirm,
     confirmSetPublic,
   }
 }

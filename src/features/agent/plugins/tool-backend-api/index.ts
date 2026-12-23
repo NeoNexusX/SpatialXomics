@@ -1,45 +1,49 @@
 /**
- * 后端 API 只读工具集：复用现有 datasetApi / quotaApi 封装（走 auth_api JWT）。
+ * 后端 API 只读工具集：复用现有 datasetApi / quotaApi 封装。
  *
  * 结果 JSON 摘要化后由 ToolRuntime 统一截断到 TOOL_RESULT_CHARS。
  * axios 错误（含 401 未登录）转 isError:true 结果回喂模型，不中断 turn。
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { defineTool } from '../tools'
+import { defineTool, type ToolRunContext } from '../tools'
 import {
-  listFiles,
+  listPublicFiles,
   listUserFiles,
   getFileMetadata,
   listMyProcesses,
 } from '@/features/datasets/api/datasetApi'
+import type { FilePublicResponse, ProcessItem } from '@/features/datasets/types/dataset'
 import { getUserQuota } from '@/shared/api/quotaApi'
 import type { Page } from '@/shared/api/response'
+import { errorText } from '@/shared/utils/errorText'
+import { httpStatus } from '@/shared/utils/httpStatus'
+import { parseAlgorithms } from '@/shared/utils/methodsNormalize'
 
 /** 列表响应的统一形态：表头（总数、页码）+ 前 20 行。后端返回 { data: [...], meta: {...} } */
-function summarizeList<T>({ data, meta }: Page<T>, line: (item: T) => (string | false | undefined)[]): string {
+function summarizeList<T>({ data, meta }: Page<T>, line: (item: T) => (string | false | null | undefined)[]): string {
   const lines = data.slice(0, 20).map((item) => `- ${line(item).filter(Boolean).join(' | ')}`)
   return `total: ${meta.total_records} | page: ${meta.current_page} / ${meta.total_pages}\n${lines.join('\n') || '(empty)'}`
 }
 
-const fileLine = (f: any) => [
-  `public_id=${f.public_id ?? f.id}`,
-  f.filename ?? f.name,
-  f.size != null && `${(Number(f.size) / 1024 / 1024).toFixed(1)}MB`,
-  (f.uploaded_at || f.created_at) && String(f.uploaded_at ?? f.created_at).slice(0, 10),
+const fileLine = (f: FilePublicResponse) => [
+  `public_id=${f.public_id}`,
+  f.filename,
+  f.size != null && `${(f.size / 1024 / 1024).toFixed(1)}MB`,
+  f.uploaded_at?.slice(0, 10),
   f.status,
 ]
 
-const processLine = (p: any) => [
-  `#${p.id ?? p.run_id}`,
-  p.type ?? p.algorithm,
+const processLine = (p: ProcessItem) => [
+  `#${p.id}`,
+  p.filename,
+  parseAlgorithms(p.params_json).join(' + '),
   p.status,
-  p.created_at && String(p.created_at).slice(0, 16),
+  p.created_at.slice(0, 16),
 ]
 
 /** 对象摘要化：只保留一层字段 */
-function summarizeFields(body: any, maxFields: number, maxChars: number): string {
-  if (!body || typeof body !== 'object') return String(body)
+function summarizeFields(body: object, maxFields: number, maxChars: number): string {
   return Object.entries(body)
     .slice(0, maxFields)
     .map(
@@ -49,19 +53,13 @@ function summarizeFields(body: any, maxFields: number, maxChars: number): string
     .join('\n')
 }
 
-/** axios 错误信息提取 */
-function axiosErrorMessage(err: any): string {
-  const status = err?.response?.status
-  const detail = err?.response?.data?.detail ?? err?.response?.data?.message ?? err?.message
-  return status ? `HTTP ${status}: ${detail}` : String(detail ?? err)
-}
-
-/** 错误转成模型能读的文本，抛给 ToolRuntime 变成 isError 结果 */
+/** 失败原因带上状态码，模型据此分清没登录、没权限和参数不对；ToolRuntime 会转成 isError 结果 */
 async function request<T>(call: () => Promise<T>): Promise<T> {
   try {
     return await call()
   } catch (err) {
-    throw new Error(axiosErrorMessage(err))
+    const status = httpStatus(err)
+    throw new Error(status ? `HTTP ${status}: ${errorText(err)}` : errorText(err))
   }
 }
 
@@ -70,10 +68,17 @@ const pageParameters = {
   size: { type: 'integer', description: 'Page size, default 10, clamped 1–20.' },
 } as const
 
-const pageOf = (args: { page?: number; size?: number }) => ({
-  page: Math.max(args.page ?? 1, 1),
-  size: Math.min(Math.max(args.size ?? 10, 1), 20),
-})
+/** 分页列表工具：规范页码和页大小，请求后整理成摘要 */
+const listOf =
+  <T>(
+    fetchPage: (page: number, size: number, signal: AbortSignal) => Promise<Page<T>>,
+    line: (item: T) => (string | false | null | undefined)[],
+  ) =>
+  async (args: { page?: number; size?: number }, { signal }: ToolRunContext) => {
+    const page = Math.max(args.page ?? 1, 1)
+    const size = Math.min(Math.max(args.size ?? 10, 1), 20)
+    return summarizeList(await request(() => fetchPage(page, size, signal)), line)
+  }
 
 /** 未登录时 auth_api 请求会 401，工具层转为 isError 结果，模型据此提示用户登录。 */
 export const name = 'tool-backend-api'
@@ -84,7 +89,7 @@ export function apply(ctx: Context) {
    * list_files —— 平台公开数据集列表（分页、只读）。
    *
    * 作用：浏览公开数据。摘要形态：total | page 表头 + 前 20 行（public_id、文件名、
-   * 大小、日期、状态）。复用 datasetApi 的 listFiles（走 auth_api JWT）。
+   * 大小、日期、状态）。免登录。
    *
    * 参数：
    * - page (integer, 可选)：页码，默认 1
@@ -99,11 +104,10 @@ export function apply(ctx: Context) {
         'identifiers, names, sizes, dates and statuses; advance with page. Read-only; this lists ' +
         'entries, not file contents.',
       parameters: pageParameters,
-      async execute(args, exec) {
-        const { page, size } = pageOf(args)
-        const body = await request(() => listFiles({}, page, size, true, undefined, exec.signal))
-        return summarizeList(body, fileLine)
-      },
+      execute: listOf(
+        (page, size, signal) => listPublicFiles({}, page, size, undefined, signal),
+        fileLine,
+      ),
     }),
   )
 
@@ -126,11 +130,10 @@ export function apply(ctx: Context) {
         'with get_file_metadata using a returned public_id. Requires login — treat authorization ' +
         'errors as a sign-in issue, not as an empty list.',
       parameters: pageParameters,
-      async execute(args, exec) {
-        const { page, size } = pageOf(args)
-        const body = await request(() => listUserFiles({}, page, size, undefined, exec.signal))
-        return summarizeList(body, fileLine)
-      },
+      execute: listOf(
+        (page, size, signal) => listUserFiles({}, page, size, undefined, signal),
+        fileLine,
+      ),
     }),
   )
 
@@ -160,7 +163,7 @@ export function apply(ctx: Context) {
         },
       },
       async execute(args, exec) {
-        const body = await request(() => getFileMetadata(args.fileId!, exec.signal))
+        const body = await request(() => getFileMetadata(args.fileId, exec.signal))
         return summarizeFields(body, 30, 120) || '(empty metadata)'
       },
     }),
@@ -169,7 +172,7 @@ export function apply(ctx: Context) {
   /**
    * list_my_processes —— 当前用户分析任务/进程列表及状态（需登录）。
    *
-   * 作用：用户询问自己的分析任务时用。行摘要：#id、类型/算法、状态、创建时间。
+   * 作用：用户询问自己的分析任务时用。行摘要：#id、源文件名、预处理步骤、状态、创建时间。
    *
    * 参数：
    * - page (integer, 可选)：页码，默认 1
@@ -181,14 +184,10 @@ export function apply(ctx: Context) {
       name: 'list_my_processes',
       description:
         "List the signed-in user's analysis processes with status. Returns a paginated summary of " +
-        'process id, type/algorithm, status and creation time. Requires login; does not include full ' +
-        'task inputs or result files.',
+        'process id, source file name, preprocessing steps, status and creation time. Requires ' +
+        'login; does not include parameter values or result files.',
       parameters: pageParameters,
-      async execute(args, exec) {
-        const { page, size } = pageOf(args)
-        const body = await request(() => listMyProcesses(page, size, {}, exec.signal))
-        return summarizeList(body, processLine)
-      },
+      execute: listOf((page, size, signal) => listMyProcesses(page, size, {}, signal), processLine),
     }),
   )
 

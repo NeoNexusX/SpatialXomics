@@ -1,26 +1,21 @@
-import { useRouter } from 'vue-router'
-import { useAuthStore } from '@/shared/auth/authStore'
-import { useToast } from '@/shared/composables/useToast'
+import { useRoute, useRouter } from 'vue-router'
 import { t } from '@/i18n'
+import { useAuthStore } from '@/shared/auth/authStore'
+import { loginRoute } from '@/shared/auth/loginRedirect'
+import { useToast } from './useToast'
 
-/**
- * 需要登录的操作守卫：未登录则提示并跳转登录页（携带回跳地址）。
- * redirect 支持 getter 延迟求值，以覆盖随页面状态变化的回跳目标
- * （如 Dataset Overview 按来源页回跳 /datasets 或 /mydatasets）。
- */
-export function useRequireAuth(redirect: string | (() => string)) {
+/** 需要登录的操作：没登录就提示并跳到登录页，登录后回到当前页。返回是否可以继续 */
+export function useRequireAuth() {
+  const route = useRoute()
   const router = useRouter()
   const auth = useAuthStore()
   const { showToast } = useToast()
 
-  const requireAuth = (): boolean => {
-    if (!auth.token) {
-      showToast(t('auth.toast.loginRequired'), 'warning')
-      const target = typeof redirect === 'function' ? redirect() : redirect
-      router.push({ path: '/login', query: { redirect: target } })
-      return false
-    }
-    return true
+  function requireAuth(): boolean {
+    if (auth.token) return true
+    showToast(t('auth.toast.loginRequired'), 'warning')
+    router.push(loginRoute(route.fullPath))
+    return false
   }
 
   return { requireAuth }

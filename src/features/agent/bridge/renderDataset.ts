@@ -11,7 +11,6 @@ export function fmt(v: number | null | undefined): string {
 /** 渲染数据集概览（get_dataset 工具与 system prompt 静态段共用） */
 export function renderDataset(d: DatasetOverview): string {
   const lines = [`dataMode: ${d.dataMode}`, `dimensions: ${d.width} x ${d.height}`]
-  if (d.rowAxis) lines.push(`rowAxis: ${d.rowAxis}`)
   if (d.name) lines.push(`sampleName: ${d.name}`)
   if (d.filename) lines.push(`filename: ${d.filename}`)
   if (d.pixelCount != null) lines.push(`pixelCount: ${d.pixelCount}`)

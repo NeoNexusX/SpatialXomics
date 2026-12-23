@@ -78,8 +78,7 @@ interface DatabaseRangeControl {
   kind: 'number-range'
   key: string
   label: () => string
-  minPlaceholder: () => string
-  maxPlaceholder: () => string
+  placeholder: { min: () => string; max: () => string }
 }
 
 /** 工具栏上关键词之外的筛选控件 */
@@ -101,16 +100,14 @@ export interface DatabaseCsvImport {
   suggestedFileName: string
   /**
    * 下载整库 CSV 原始字节（写盘与解析共用同一份）；onProgress 回报累计已下载
-   * 字节数与总字节数（未知为 0），供导入按钮显示下载百分比。失败抛原始错误。
+   * 字节数与总字节数，供导入按钮显示下载百分比。失败抛原始错误。
    */
-  fetch: (
-    onProgress?: (loaded: number, total: number) => void,
-  ) => Promise<{ fileName: string; bytes: Uint8Array }>
+  fetch: (onProgress: (loaded: number, total: number) => void) => Promise<Uint8Array>
   /**
-   * 轻量探测整库文件的文件名与字节数（不下载文件体）：已保存的本地副本与它
-   * 大小不一致时视为过期、重新下载。探测失败（如后端不可用）时仍可复用本地副本。
+   * 整库文件的字节数（不下载文件体）：已保存的本地副本与它不一致时视为过期、
+   * 重新下载。探测失败（如后端不可用）时仍可复用本地副本。
    */
-  probe?: () => Promise<{ fileName: string; size: number }>
+  probeSize?: () => Promise<number>
 }
 
 /** 数据源描述符：注册进 DATABASE_SOURCES 即出现在页面 tab 中 */
@@ -121,8 +118,8 @@ export interface DatabaseSource {
   label: () => string
   /** 搜索框 placeholder */
   searchPlaceholder: () => string
-  /** 用哪一列的值当行 key（须唯一）；缺省用第一列 */
-  rowKey?: string
+  /** 用哪一列的值当行 key（须唯一） */
+  rowKey: string
   columns: DatabaseColumn[]
   /** 工具栏的额外筛选控件；缺省则只有关键词搜索 */
   filterControls?: DatabaseFilterControl[]

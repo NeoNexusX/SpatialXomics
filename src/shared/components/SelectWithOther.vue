@@ -1,10 +1,11 @@
 <template>
   <IconSelect
     :model-value="draft !== null ? 'Other' : modelValue"
-    :options="selectOptions"
+    :options="options"
+    :label-of="labelOf"
     :group-of="groupOf"
     :placeholder="placeholder"
-    :placeholder-selectable="placeholderSelectable"
+    :placeholder-selectable="optional"
     :icon-type="iconType"
     :label="label"
     :hide-label="hideLabel"
@@ -22,7 +23,7 @@
         @blur="onOtherBlur"
         class="input input-bordered input-md w-full kawaru-text-87"
         :class="{ 'input-error': error || otherError }"
-        :placeholder="otherPlaceholder"
+        :placeholder="otherPlaceholder ?? $t('common.input.specifyOther')"
         :maxlength="maxLength ?? undefined"
         :aria-label="label || undefined"
         :aria-invalid="!!(error || otherError)"
@@ -39,22 +40,20 @@
 import { computed, ref, watch } from 'vue'
 import { t } from '@/i18n'
 import IconSelect from '@/shared/components/IconSelect.vue'
+import type { IconType } from '@/shared/components/svgIcons'
 import { englishOnlyError, normalizeOtherInput } from '@/shared/utils/normalizeOtherInput'
 
 const props = withDefaults(
   defineProps<{
     modelValue: string
     options: readonly string[]
-    /**
-     * 选项的显示文字（如词表译文）。只影响显示：v-model 收发的始终是 options 里的原值，
-     * 提交给后端的仍是英文。缺省时原样显示选项值。
-     */
     groupOf?: (value: string) => string | undefined
+    /** 选项的显示文字（如词表译文），只影响显示，v-model 收发的始终是原值 */
     labelOf?: (value: string) => string
     placeholder?: string
-    placeholderSelectable?: boolean
+    /** 自填框的提示，缺省为「请填写具体内容」 */
     otherPlaceholder?: string
-    iconType?: string
+    iconType?: IconType
     label?: string
     hideLabel?: boolean
     error?: string
@@ -62,8 +61,8 @@ const props = withDefaults(
     required?: boolean
     /** null 表示交给父表单校验长度，避免浏览器截断输入。 */
     maxLength?: number | null
-    /** 允许自填框留空，选择 Other 时直接向父表单发送空串。 */
-    allowEmpty?: boolean
+    /** 可以不填：占位项能选回，自填框留空时存空串 */
+    optional?: boolean
   }>(),
   { maxLength: 50 },
 )
@@ -74,12 +73,6 @@ const emit = defineEmits<{
   (e: 'focus'): void
   (e: 'blur'): void
 }>()
-
-const selectOptions = computed(() =>
-  props.labelOf
-    ? Object.fromEntries(props.options.map((v) => [props.labelOf!(v), v]))
-    : props.options,
-)
 
 // null 表示选了词表项，空串表示已打开自填框但尚未输入。
 const draft = ref<string | null>(null)
@@ -101,7 +94,7 @@ watch(
 function onSelectChange(value: string) {
   draft.value = value === 'Other' ? '' : null
   otherError.value = ''
-  emit('update:modelValue', props.allowEmpty && value === 'Other' ? '' : value)
+  emit('update:modelValue', props.optional && value === 'Other' ? '' : value)
 }
 
 // v-model 在输入法选字结束后才写入。
@@ -117,7 +110,7 @@ const otherText = computed({
 
 function onOtherBlur() {
   draft.value = normalizeOtherInput(otherText.value)
-  if (!props.allowEmpty && !draft.value) otherError.value = t('common.input.otherRequired')
+  if (!props.optional && !draft.value) otherError.value = t('common.input.otherRequired')
   emit('blur')
 }
 </script>

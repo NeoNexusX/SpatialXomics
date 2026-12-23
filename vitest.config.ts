@@ -10,6 +10,7 @@ export default defineConfig((configEnv) =>
     defineConfig({
       test: {
         environment: 'jsdom',
+        setupFiles: ['src/__tests__/setup.ts'],
         exclude: [...configDefaults.exclude, 'e2e/**', '.claude/worktrees/**'],
         root: fileURLToPath(new URL('./', import.meta.url)),
         coverage: {

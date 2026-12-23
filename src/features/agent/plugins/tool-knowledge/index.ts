@@ -12,8 +12,7 @@ import {
   excerpt,
   getJson,
   isPng,
-  pngDataUrl,
-  pngDimensions,
+  pngToolImage,
   take,
   MAX_BATCH_QUERIES,
   EVIDENCE_BATCH_BUDGET,
@@ -21,6 +20,7 @@ import {
 } from '../tools'
 import type { ToolImage } from '../llm'
 import { hmdbLookupById } from './hmdb'
+import { errorText } from '@/shared/utils/errorText'
 
 const PUBCHEM_BASE = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug'
 const PUBCHEM_VIEW_BASE = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug_view'
@@ -158,9 +158,6 @@ export async function pubchemStructureImage(
   signal?.throwIfAborted()
   if (!response.ok) throw new Error(`structure image HTTP ${response.status}`)
   if (!isPng(bytes)) throw new Error('structure image response was not a PNG')
-  // Same decoded-size ceiling the attachment pipeline enforces; fail with a readable reason.
-  if (bytes.length > 2 * 1024 * 1024)
-    throw new Error('structure image exceeds the 2 MB image limit')
   return bytes
 }
 
@@ -338,19 +335,10 @@ export function apply(ctx: Context) {
           exec.signal?.throwIfAborted()
           try {
             const bytes = await pubchemStructureImage(cid, exec.signal)
-            const { width, height } = pngDimensions(bytes)
-            images.push({
-              dataUrl: pngDataUrl(bytes),
-              mime: 'image/png',
-              width,
-              height,
-              label: `${name} (PubChem CID ${cid})`,
-            })
+            images.push(pngToolImage(bytes, `${name} (PubChem CID ${cid})`))
           } catch (error) {
             exec.signal?.throwIfAborted()
-            unavailable.push(
-              `- ${name} (CID ${cid}): ${error instanceof Error ? error.message : String(error)}`,
-            )
+            unavailable.push(`- ${name} (CID ${cid}): ${errorText(error)}`)
           }
         }
         const body = unavailable.length
@@ -398,7 +386,7 @@ export function apply(ctx: Context) {
       },
       async execute(args, exec) {
         return pubchemSearchFormula(
-          args.formula!,
+          args.formula,
           Math.min(Math.max(args.maxResults ?? 15, 1), 25),
           exec.signal,
         )

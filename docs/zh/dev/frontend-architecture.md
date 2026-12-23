@@ -23,6 +23,28 @@
 
 这些是维护约定，不是全部由工具强制的规则。当前 ESLint 的架构规则只明确禁止旧根目录别名，如 `@/components/*`、`@/composables/*`、`@/utils/*`、`@/stores/*`、`@/types/*`、`@/constants/*`；它不会自动阻止所有跨 feature 引用。`src/features/agent` 另有一组插件边界规则，见下文。
 
+## 复用清单
+
+写新页面或新列表前先查这张表，不够用时扩展已有的，不要另写一份相近的实现。除注明外都在 `src/shared`。
+
+| 需要 | 使用 |
+| --- | --- |
+| 分页列表的请求、翻页、每页数量和过期响应 | `usePagedList`，页脚用 `PaginationFooter` |
+| 管理类表格（表头、骨架行、空态、分页） | `DataTable` |
+| 列表工具栏 | `ListToolbar`、`SearchInput`、`FilterMenu`、`SortSelect` |
+| 加载失败提示与重试、整块状态页 | `LoadErrorAlert`、`StateCard` |
+| 状态徽标 | `StatusBadge` |
+| 确认弹窗、删除流程 | `ConfirmDialog`、`useConfirmDelete` |
+| 表单控件 | `IconInput`、`IconSelect`、`SelectWithOther`、`TagInput` |
+| 表单校验和账号字段规则 | `features/auth` 的 `useFormValidation`、`validationRules.ts` |
+| 其他异步请求的先后顺序 | `useLatestRequest` |
+| 错误文字、HTTP 状态码、是否为主动取消 | `errorText`、`httpStatus`、`isAbortError` |
+| 数字、字节、日期、像素尺寸的显示 | `utils/format.ts` |
+| 下载、复制 | `utils/download.ts`、`useCopyToClipboard` |
+| 拖拽跟踪、弹层定位 | `useMouseDrag`、`useAnchoredPosition` |
+| `localStorage` 中的 JSON | `utils/jsonStorage.ts` |
+| 数据集元数据字段的名称和顺序 | `features/datasets/constants/fileMetadataFields.ts` |
+
 ## 状态边界
 
 - 临时 UI 状态放在组件内。

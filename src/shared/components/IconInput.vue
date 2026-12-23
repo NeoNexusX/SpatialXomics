@@ -27,10 +27,11 @@
         :placeholder="placeholder"
         :pattern="pattern"
         maxlength="100"
+        :aria-label="label || placeholder || undefined"
         :title="readonly ? String(modelValue) : undefined"
         :autocomplete="autocomplete"
-        @focus="onFocus"
-        @blur="onBlur"
+        @focus="emit('focus', $event)"
+        @blur="emit('blur', $event)"
       />
     </label>
 
@@ -39,7 +40,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, type PropType } from 'vue'
+import type { IconType } from './svgIcons'
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: string | number): void
@@ -51,7 +53,7 @@ const props = defineProps({
   label: { type: String, default: '' },
   modelValue: { type: [String, Number], default: '' },
   type: { type: String, default: 'text' },
-  iconType: { type: String, default: '' },
+  iconType: { type: String as PropType<IconType>, default: undefined },
   readonly: { type: Boolean, default: false },
   required: { type: Boolean, default: false },
   placeholder: { type: String, default: '' },
@@ -65,12 +67,4 @@ const value = computed({
   get: () => props.modelValue,
   set: (val) => emit('update:modelValue', val),
 })
-
-const onFocus = (e: Event) => {
-  emit('focus', e)
-}
-
-const onBlur = (e: Event) => {
-  emit('blur', e)
-}
 </script>

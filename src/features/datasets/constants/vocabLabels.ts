@@ -130,8 +130,3 @@ export function vocabLabel(value: string | null | undefined): string {
 export function formatVocabOrText(value?: string): string {
   return vocabLabel(value) || '—'
 }
-
-/** 供 IconSelect 使用的 { 显示文字: 原值 } 映射 */
-export function vocabOptionMap(values: readonly string[]): Record<string, string> {
-  return Object.fromEntries(values.map((v) => [vocabLabel(v), v]))
-}

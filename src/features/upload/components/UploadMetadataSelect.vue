@@ -1,12 +1,13 @@
 <script setup lang="ts">
+import UploadField from './UploadField.vue'
 import { vocabLabel } from '@/features/datasets/constants/vocabLabels'
 import SelectWithOther from '@/shared/components/SelectWithOther.vue'
 
 defineProps<{
   field: {
-    groupOf?: (value: string) => string | undefined
     label: string
     options: readonly string[]
+    groupOf?: (value: string) => string | undefined
     required: boolean
   }
 }>()
@@ -15,22 +16,16 @@ const value = defineModel<string>({ required: true })
 </script>
 
 <template>
-  <div class="flex flex-col">
-    <label class="label font-medium text-base-content kawaru-text-125">
-      {{ field.label }} <span v-if="field.required" class="text-error">*</span>
-    </label>
+  <UploadField :label="field.label" :required="field.required">
     <SelectWithOther
       v-model="value"
-      :options="field.options"
-      :group-of="field.groupOf"
-      :placeholder-selectable="!field.required"
-      @change="$emit('change', $event)"
-      :allow-empty="!field.required"
       :label="field.label"
       hide-label
+      :options="field.options"
+      :group-of="field.groupOf"
       :label-of="vocabLabel"
-      :placeholder="$t('common.input.selectShort')"
-      :other-placeholder="$t('common.input.specifyOther')"
+      :optional="!field.required"
+      @change="$emit('change', $event)"
     />
-  </div>
+  </UploadField>
 </template>

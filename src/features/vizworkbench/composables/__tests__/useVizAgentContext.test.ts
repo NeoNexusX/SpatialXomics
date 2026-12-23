@@ -61,7 +61,15 @@ function sources(over: { [K in keyof VizContextSources]?: Record<string, unknown
       enabled: true,
       overlayActive: true,
       channels: [
-        { id: 1, mz: 500, color: { r: 1, g: 2, b: 3 }, visible: true, loading: false, error: null },
+        {
+          id: 1,
+          mz: 500,
+          color: { r: 1, g: 2, b: 3 },
+          visible: true,
+          opacity: 1,
+          loading: false,
+          error: null,
+        },
       ],
     },
     roi: {
@@ -72,21 +80,14 @@ function sources(over: { [K in keyof VizContextSources]?: Record<string, unknown
       isRoiSelected: (id: string) => id === 'roi-2',
     },
     clustering: {
-      kmeansClusters: [],
-      kmeansK: null,
+      kmeans: null,
       kmeansComputing: false,
       selectedKmeansIds: null,
-      kmeansLabelsAvailable: false,
-      kmeansVisible: false,
+      umap: null,
       clusteringReady: true,
-      umapVisible: false,
       clusteringComputing: false,
+      shownOverlay: null,
       overlayError: null,
-      getKmeansLabels: () => null,
-      getKmeansRgb: () => null,
-      getOverlayDims: () => null,
-      getUmapRgb: () => null,
-      getUmapOccupancyMask: () => null,
     },
   }
   const result: Record<string, unknown> = {}
@@ -145,19 +146,30 @@ describe('vizContextProviders', () => {
   it('reports no KMeans before a run and lists every cluster while all are selected', () => {
     expect(vizContextProviders(sources()).kmeans()).toBeNull()
 
-    const clusters = [
-      { id: 0, color: [1, 1, 1], count: 4 },
-      { id: 1, color: [2, 2, 2], count: 6 },
-    ]
-    const all = vizContextProviders(
-      sources({ clustering: { kmeansClusters: clusters, kmeansK: 2 } }),
-    )
-    expect(all.kmeans()).toMatchObject({ k: 2, clusterSizes: [4, 6], selectedIds: [0, 1] })
+    const kmeans = {
+      k: 2,
+      grid: { runId: 'run-a', shape: [1, 2] },
+      labels: Int32Array.of(0, 1),
+      rgb: Uint8Array.of(1, 1, 1, 2, 2, 2),
+      clusters: [
+        { id: 0, color: { r: 1, g: 1, b: 1 }, count: 4 },
+        { id: 1, color: { r: 2, g: 2, b: 2 }, count: 6 },
+      ],
+    }
+    const all = vizContextProviders(sources({ clustering: { kmeans, shownOverlay: 'kmeans' } }))
+    expect(all.kmeans()).toMatchObject({
+      k: 2,
+      clusters: [
+        { id: 0, color: [1, 1, 1], count: 4 },
+        { id: 1, color: [2, 2, 2], count: 6 },
+      ],
+      selectedIds: [0, 1],
+      visible: true,
+      raster: { width: 2, height: 1, rgb: kmeans.rgb, labels: kmeans.labels },
+    })
 
     const picked = vizContextProviders(
-      sources({
-        clustering: { kmeansClusters: clusters, kmeansK: 2, selectedKmeansIds: new Set([1]) },
-      }),
+      sources({ clustering: { kmeans, selectedKmeansIds: new Set([1]) } }),
     )
     expect(picked.kmeans()?.selectedIds).toEqual([1])
   })

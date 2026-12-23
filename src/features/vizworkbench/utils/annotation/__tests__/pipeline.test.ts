@@ -287,9 +287,7 @@ describe('spatial calculation scope', () => {
     const mz = Float64Array.from([...observed].sort((a, b) => a - b))
     const session = new AnnotationSession({
       db: {
-        id: 'scope',
         label: 'Scope fixture',
-        version: '1',
         mass,
         formula: Array.from({ length: count }, (_, i) => `C${i + 1}`),
         candidates: Array.from({ length: count }, () => []),

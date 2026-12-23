@@ -1,5 +1,6 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { getColormapStops } from '@/shared/viz/colormapLut'
+import { formatIntensity } from '../utils/formatIntensity'
 import type { ZarrSession } from './useZarrIonImage'
 
 const DEFAULT_COLORMAP = 'inferno'
@@ -32,15 +33,6 @@ function imageStats(matrix: Float32Array | null) {
   }
 }
 
-/** Short intensity label for the range strip and the spectrum header. */
-export function formatIonValue(value: number): string {
-  if (value === 0) return '0'
-  if (Math.abs(value) >= 1e6) return (value / 1e6).toFixed(1) + 'e6'
-  if (Math.abs(value) >= 1e3) return (value / 1e3).toFixed(1) + 'e3'
-  if (Math.abs(value) < 0.01) return value.toExponential(1)
-  return value.toFixed(1)
-}
-
 /**
  * How the single image is drawn: colormap, intensity scale (TIC normalization
  * included), gamma and the display range. `matrix` is the image the page
@@ -50,16 +42,14 @@ export function useIonImageDisplay(zarr: ZarrSession) {
   const colormap = ref(DEFAULT_COLORMAP)
   // Keep the last usable scale during a TIC request and after a failure.
   const baseScale = ref('linear')
-  const intensityScale = computed(() =>
-    zarr.normalizationFactors && zarr.hasTic && !zarr.isProcessed ? 'tic' : baseScale.value,
-  )
+  const intensityScale = computed(() => (zarr.normalizationFactors ? 'tic' : baseScale.value))
   const gamma = ref(1)
 
-  /** The image divided by TIC while TIC normalization is on. Processed data already is a TIC image. */
+  /** The image, divided by TIC while TIC normalization is on. */
   const matrix = computed(() => {
     const source = zarr.imageMatrix
     const factors = zarr.normalizationFactors
-    if (!source || !factors || intensityScale.value !== 'tic') return source
+    if (!source || !factors) return source
     const result = new Float32Array(source.length)
     for (let i = 0; i < source.length; i++) {
       const denominator = factors[i]!
@@ -135,7 +125,7 @@ export function useIonImageDisplay(zarr: ZarrSession) {
   /** Finite min – max of the image, for the spectrum header. */
   const intensityRange = computed(() => {
     if (!matrix.value) return '--'
-    return `${formatIonValue(stats.value.min)} – ${formatIonValue(stats.value.max)}`
+    return `${formatIntensity(stats.value.min)} – ${formatIntensity(stats.value.max)}`
   })
 
   /** Reuse percentile data on reset and preserve the relative range on image changes. */
@@ -176,12 +166,13 @@ export function useIonImageDisplay(zarr: ZarrSession) {
     gamma.value = value
   }
 
+  // Each end stops at the other one: a reversed range would invert the colors.
   function setDisplayMin(value: number) {
-    displayMin.value = value
+    displayMin.value = Math.min(value, displayMax.value)
   }
 
   function setDisplayMax(value: number) {
-    displayMax.value = value
+    displayMax.value = Math.max(value, displayMin.value)
   }
 
   /** TIC normalization loads its factors on demand; the other scales switch at once. */

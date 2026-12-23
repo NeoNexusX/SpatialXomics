@@ -3,6 +3,7 @@
 import type { Session } from '../session'
 import { TOOL_RESULT_CHARS_DEFAULT, TOOL_RESULT_CHARS_EVIDENCE } from './limits'
 import type { ParameterSchemaSpec } from './schema'
+import { errorText } from '@/shared/utils/errorText'
 
 export const batchPageParameters = {
   offset: {
@@ -58,12 +59,8 @@ export async function renderBatch<T>(
   } = {},
 ): Promise<string> {
   const paginateInputs = options.paginateInputs ?? true
-  const offset = paginateInputs
-    ? Math.min(items.length, Math.max(0, Math.floor(options.offset ?? 0)))
-    : 0
-  const limit = paginateInputs
-    ? Math.min(8, Math.max(1, Math.floor(options.limit ?? 5)))
-    : items.length
+  const offset = paginateInputs ? Math.min(items.length, Math.max(0, options.offset ?? 0)) : 0
+  const limit = paginateInputs ? Math.min(8, Math.max(1, options.limit ?? 5)) : items.length
   const budget = options.maxChars ?? TOOL_RESULT_CHARS_DEFAULT - 300
   const itemBudget = options.maxCharsPerItem ?? 2500
   const sections: string[] = []
@@ -73,7 +70,7 @@ export async function renderBatch<T>(
   // offset 越过本次输入的末尾（常见于换了输入数组却沿用上一页的 nextOffset）：明确告知，
   // 空字符串会让模型以为工具出了问题。
   if (paginateInputs && items.length > 0 && offset >= items.length) {
-    return `[offset ${Math.floor(options.offset ?? 0)} is out of range for the ${items.length} inputs in this call (valid: 0–${items.length - 1}); nothing was queried. offset counts into the array passed in this call; to continue an earlier page, repeat that earlier array with its nextOffset.]`
+    return `[offset ${options.offset} is out of range for the ${items.length} inputs in this call (valid: 0–${items.length - 1}); nothing was queried. offset counts into the array passed in this call; to continue an earlier page, repeat that earlier array with its nextOffset.]`
   }
   for (let index = offset; index < Math.min(items.length, offset + limit); index++) {
     options.signal?.throwIfAborted()
@@ -93,7 +90,7 @@ export async function renderBatch<T>(
     } catch (error) {
       options.signal?.throwIfAborted()
       if (items.length === 1) throw error
-      body = `Error: ${error instanceof Error ? error.message : String(error)}`
+      body = `Error: ${errorText(error)}`
     }
     // Keep complete evidence items. Long single items remain available in the archive.
     const cap = Math.min(items.length === 1 ? budget : itemBudget, remaining)

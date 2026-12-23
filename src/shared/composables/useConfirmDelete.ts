@@ -1,56 +1,47 @@
-/**
- * Reusable delete-confirmation flow for list pages.
- *
- * Two pages (MyDatasets, WorkspacePage) had identical delete modal + confirm
- * logic copied verbatim. This composable factors out the shared state and
- * ConfirmDialog bindings so the caller only provides the actual delete function.
- */
-import { computed, reactive, ref, shallowRef } from 'vue'
+import { reactive, ref, shallowReactive } from 'vue'
 import { useToast } from '@/shared/composables/useToast'
+import { errorText } from '@/shared/utils/errorText'
 import { t } from '@/i18n'
 
-export interface UseConfirmDeleteOptions<Id> {
-  /** Called with the confirmed id; should return a promise. */
+interface ConfirmDeleteOptions<Id> {
   onDelete: (id: Id) => Promise<void>
 }
 
-export function useConfirmDelete<Id extends string | number = string>(options: UseConfirmDeleteOptions<Id>) {
+/** 列表页的删除确认：确认框的开关、正在删除的项，以及成功和失败的提示 */
+export function useConfirmDelete<Id extends string | number = string>({
+  onDelete,
+}: ConfirmDeleteOptions<Id>) {
   const { showToast } = useToast()
-
   const isOpen = ref(false)
-  const targetId = shallowRef<Id | null>(null)
-  const deleting = ref(false)
-  /** 正在删除的那一项，列表可以据此把它置灰 */
-  const deletingId = computed(() => (deleting.value ? targetId.value : null))
+  // 确认后弹窗立即关闭，前一项还没删完就能去删下一项，所以用集合
+  const deletingIds = shallowReactive(new Set<Id>())
+  let targetId: Id
 
   function open(id: Id) {
-    targetId.value = id
+    targetId = id
     isOpen.value = true
   }
 
   function cancel() {
     isOpen.value = false
-    targetId.value = null
   }
 
   async function confirm() {
-    if (targetId.value == null) return
-    const id = targetId.value
+    if (!isOpen.value) return
+    const id = targetId
     isOpen.value = false
-    deleting.value = true
+    deletingIds.add(id)
     try {
-      await options.onDelete(id)
+      await onDelete(id)
       showToast(t('common.feedback.deleted'), 'success')
-    } catch (err: any) {
-      showToast(err?.message ?? t('common.feedback.deleteFailed'), 'error')
+    } catch (err) {
+      showToast(errorText(err) || t('common.feedback.deleteFailed'), 'error')
       console.error('Delete failed:', err)
     } finally {
-      deleting.value = false
-      targetId.value = null
+      deletingIds.delete(id)
     }
   }
 
-  // reactive() 深度解包内部 ref：模板里 `deleteConfirm.isOpen` 拿到的是布尔值
-  // 而非 Ref 对象（Ref 对象永远 truthy，会让对话框关不掉、loading 永真）。
-  return reactive({ isOpen, deleting, deletingId, open, cancel, confirm })
+  // 用 reactive 包一层，模板里读 deleteConfirm.isOpen 直接得到布尔值
+  return reactive({ isOpen, deletingIds, open, cancel, confirm })
 }

@@ -1,4 +1,4 @@
-import { formatSpeed, formatETA, type ImzmlMilestone } from './imzmlHelper'
+import { formatSpeed, formatETA, type ImzmlMilestone, type UploadProgress } from './imzmlHelper'
 import { BusyClock, averageRate } from './rateMeter'
 
 /**
@@ -77,23 +77,6 @@ export class ZipSizeEstimator {
 /** 估算字节 → 总片数。至少 1 片：产物再小也要发一片（它同时是尾片，无下限） */
 function partsFromEstimate(estZipBytes: number, partSize: number): number {
   return Math.max(1, Math.ceil(estZipBytes / partSize))
-}
-
-export interface ProgressSnapshot {
-  percent: number
-  /** 已确认落到 OSS 的源字节。副行显示「已安全上传 X / Y」 */
-  doneSourceBytes: number
-  /** 端到端（源字节/s）—— 用户体感的速度，也是 ETA 的分母 */
-  speedStr: string
-  etaStr: string
-  /** 压缩（源字节/s），已扣掉被背压卡住的时间 */
-  compressSpeedStr: string
-  /** 上传（源字节/s），分母是「至少一片在飞」的时间 */
-  uploadSpeedStr: string
-  /** 谁让对方等得更久。样本不足时为 null */
-  bottleneck: 'upload' | 'compress' | null
-  /** imzML 段完成时的一次性结算，之后每次快照都原样带着（UI 常驻显示） */
-  imzmlMilestone: ImzmlMilestone | null
 }
 
 /**
@@ -292,7 +275,7 @@ export class UploadProgressMeter {
     return compressWaiting > uploadWaiting ? 'upload' : 'compress'
   }
 
-  snapshot(): ProgressSnapshot {
+  snapshot(): Omit<UploadProgress, 'message' | 'retry'> {
     const elapsed = Date.now() - this.startedAt
     const e2e = averageRate(this.sessionSource, elapsed)
     const remaining = Math.max(0, this.sourceBytes - this.doneSource)
@@ -304,6 +287,7 @@ export class UploadProgressMeter {
           ? Math.min(100, Math.round((this.doneSource / this.sourceBytes) * 100))
           : 0,
       doneSourceBytes: this.doneSource,
+      totalSourceBytes: this.sourceBytes,
       speedStr: speedText(e2e),
       etaStr: this.ackedThisSession >= ETA_MIN_PARTS && e2e > 0 ? formatETA(remaining / e2e) : '',
       compressSpeedStr: speedText(this.compressRate(elapsed)),

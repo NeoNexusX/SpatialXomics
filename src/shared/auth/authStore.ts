@@ -4,6 +4,8 @@ import { authStorage } from './authStorage'
 import { getCurrentUser, logoutApi } from './authApi'
 import { STORAGE_KEYS } from '@/shared/config'
 import { registerUnauthorizedHandler } from '@/shared/api/httpClient'
+import { errorText } from '@/shared/utils/errorText'
+import { httpStatus } from '@/shared/utils/httpStatus'
 import type { UsrProfile } from './types'
 
 // Session user shape is the backend profile; extra keys are tolerated.
@@ -32,16 +34,14 @@ export const useAuthStore = defineStore('auth', () => {
   // so a logout/login in another tab (which writes localStorage) must be
   // mirrored here or this tab would keep acting on a stale session until
   // reload. The storage event fires only in *other* tabs, never the writer.
-  if (typeof window !== 'undefined') {
-    window.addEventListener('storage', (e) => {
-      if (e.key !== null && e.key !== STORAGE_KEYS.accessToken) return
-      const live = authStorage.getToken()
-      if (live !== token.value) {
-        token.value = live
-        user.value = null // profile no longer matches the (changed) token
-      }
-    })
-  }
+  window.addEventListener('storage', (e) => {
+    if (e.key !== null && e.key !== STORAGE_KEYS.accessToken) return
+    const live = authStorage.getToken()
+    if (live !== token.value) {
+      token.value = live
+      user.value = null // profile no longer matches the (changed) token
+    }
+  })
 
   async function fetchUser(): Promise<void> {
     if (!token.value) return
@@ -49,11 +49,9 @@ export const useAuthStore = defineStore('auth', () => {
       fetchUserPromise = (async () => {
         try {
           user.value = (await getCurrentUser()) as SessionUser
-        } catch (error: any) {
+        } catch (error) {
           // Only logout on 401 Unauthorized; transient errors keep the session.
-          if (error.response?.status === 401) {
-            await logout()
-          }
+          if (httpStatus(error) === 401) await logout()
         }
       })().finally(() => {
         fetchUserPromise = null
@@ -74,10 +72,10 @@ export const useAuthStore = defineStore('auth', () => {
   async function logout() {
     try {
       if (token.value) await logoutApi()
-    } catch (error: any) {
+    } catch (error) {
       // 只打状态码/消息：打整个 AxiosError 会把含 Authorization 头的
       // error.config 一并带进控制台
-      console.error('Logout API failed:', error?.response?.status ?? error?.message ?? error)
+      console.error('Logout API failed:', httpStatus(error) ?? errorText(error))
     } finally {
       token.value = null
       user.value = null

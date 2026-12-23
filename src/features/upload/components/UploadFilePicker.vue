@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { I18nT } from 'vue-i18n'
-import type { ImzmlFilePair } from '@/features/upload/services/imzmlUploadService'
+import { computed } from 'vue'
 import { t } from '@/i18n'
+import { formatBytes } from '@/shared/utils/format'
+import type { ImzmlFilePair } from '../utils/imzmlHelper'
 
-defineProps<{
+const props = defineProps<{
   selectedPair: ImzmlFilePair | null
-  formattedSize: string
   error?: string
   pendingResume?: boolean
 }>()
@@ -15,38 +15,38 @@ const emit = defineEmits<{
   (e: 'invalid-selection', message: string): void
 }>()
 
+const selected = computed(() => {
+  if (!props.selectedPair) return null
+  const { imzml, ibd, baseName } = props.selectedPair
+  return {
+    files: `${imzml.name}, ${ibd.name}`,
+    summary: { name: baseName, size: formatBytes(imzml.size + ibd.size) },
+  }
+})
+
+const baseNameOf = (file: File) => file.name.slice(0, file.name.lastIndexOf('.'))
+
 const onFileChange = (event: Event) => {
   const input = event.target as HTMLInputElement
-  const files = input.files
-  if (!files || files.length === 0) return
+  const files = Array.from(input.files ?? [])
+  if (!files.length) return
 
-  let ibd: File | undefined
-  let imzml: File | undefined
-
-  for (let i = 0; i < files.length; i++) {
-    const file = files[i]
-    if (!file) continue
-    if (file.name.toLowerCase().endsWith('.ibd')) ibd = file
-    if (file.name.toLowerCase().endsWith('.imzml')) imzml = file
-  }
-
-  if (!ibd || !imzml) {
+  const findByExtension = (extension: string) =>
+    files.find((file) => file.name.toLowerCase().endsWith(extension))
+  const reject = (message: string) => {
     input.value = ''
-    emit('invalid-selection', t('upload.picker.errBoth'))
-    return
+    emit('invalid-selection', message)
   }
 
-  // Validate that imzML and ibd share the same base name
-  const imzmlBase = imzml.name.substring(0, imzml.name.lastIndexOf('.'))
-  const ibdBase = ibd.name.substring(0, ibd.name.lastIndexOf('.'))
-  if (imzmlBase !== ibdBase) {
-    input.value = ''
-    emit('invalid-selection', t('upload.picker.errMismatch', { imzml: imzml.name, ibd: ibd.name }))
-    return
-  }
+  const imzml = findByExtension('.imzml')
+  const ibd = findByExtension('.ibd')
+  if (!imzml || !ibd) return reject(t('upload.picker.errBoth'))
 
-  const baseName = imzmlBase || imzml.name
-  emit('pair-selected', { ibd, imzml, baseName })
+  const baseName = baseNameOf(imzml)
+  if (baseName !== baseNameOf(ibd)) {
+    return reject(t('upload.picker.errMismatch', { imzml: imzml.name, ibd: ibd.name }))
+  }
+  emit('pair-selected', { ibd, imzml, baseName: baseName || imzml.name })
 }
 </script>
 
@@ -64,59 +64,40 @@ const onFileChange = (event: Event) => {
         type="file"
         multiple
         accept=".imzml,.ibd"
-        @change="onFileChange"
         class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-:title="$t('upload.picker.chooseFiles')"
+        :title="$t('upload.picker.chooseFiles')"
+        @change="onFileChange"
       />
       <div class="flex items-center gap-3 w-full pointer-events-none">
-        <div class="btn btn-sm btn-neutral no-animation shrink-0 kawaru-text-75">{{ $t('upload.picker.chooseFiles') }}</div>
+        <div class="btn btn-sm btn-neutral no-animation shrink-0 kawaru-text-75">
+          {{ $t('upload.picker.chooseFiles') }}
+        </div>
         <span
           class="kawaru-text-112 min-w-0 flex-1 opacity-80 pointer-events-auto"
-          :class="{ 'opacity-50': !selectedPair }"
-          :title="selectedPair ? `${selectedPair.imzml.name}, ${selectedPair.ibd.name}` : ''"
+          :class="{ 'opacity-50': !selected }"
+          :title="selected?.files"
           >{{
-            selectedPair
-              ? `${selectedPair.imzml.name}, ${selectedPair.ibd.name}`
-              : pendingResume
-                ? $t('upload.picker.chooseSamePair')
-                : $t('upload.picker.noFileChosen')
+            selected?.files ??
+            (pendingResume
+              ? $t('upload.picker.chooseSamePair')
+              : $t('upload.picker.noFileChosen'))
           }}</span
         >
       </div>
     </div>
-    <div class="mt-1 kawaru-text-112">
-      <!--
-        续传时「是否就绪」由上方横幅判定（要和待续传的那对文件一致），
-        这里只报「选到了一对合法的 imzML+ibd」，不能抢着说 Ready，
-        否则会和横幅的「文件不匹配」提示自相矛盾。
-      -->
-      <I18nT
-        v-if="selectedPair && pendingResume"
-        keypath="upload.picker.selected"
-        tag="span"
-        scope="global"
-        class="text-base-content/70"
-      >
-        <template #name><span class="break-all">{{ selectedPair.baseName }}</span></template>
-        <template #size>{{ formattedSize }}</template>
-      </I18nT>
-      <I18nT
-        v-else-if="selectedPair"
-        keypath="upload.picker.ready"
-        tag="span"
-        scope="global"
-        class="text-success"
-      >
-        <template #name><span class="break-all">{{ selectedPair.baseName }}</span></template>
-        <template #size>{{ formattedSize }}</template>
-      </I18nT>
-      <span v-else class="text-base-content/60">{{ $t('upload.picker.noPair') }}</span>
+    <div class="mt-1 kawaru-text-112 break-words">
+      <span v-if="!selected" class="text-base-content/60">{{ $t('upload.picker.noPair') }}</span>
+      <!-- 续传时能不能接着传由上方横幅说明，这里只报选了什么，不说 Ready -->
+      <span v-else-if="pendingResume" class="text-base-content/70">{{
+        $t('upload.picker.selected', selected.summary)
+      }}</span>
+      <span v-else class="text-success">{{ $t('upload.picker.ready', selected.summary) }}</span>
     </div>
     <div
       v-if="error"
       class="border border-error/30 bg-error/5 text-error rounded-lg px-4 py-3 mt-3 kawaru-text-100 break-all"
     >
-      <span>{{ error }}</span>
+      {{ error }}
     </div>
   </label>
 </template>

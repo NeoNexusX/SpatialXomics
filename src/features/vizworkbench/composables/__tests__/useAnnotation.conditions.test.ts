@@ -7,20 +7,17 @@ import type { Acquisition } from '../../types/acquisition'
 import type { AnnotationResult, ScoreWeights } from '../../types/annotation'
 import type { EngineHandlers } from '../../utils/annotation/engineClient'
 import { i18n, loadCoreMessages, loadFeatureMessages } from '@/i18n'
+import {
+  dataModeRef,
+  meanSpectrumRef,
+  mzAxisRef,
+  resetZarrSharedState,
+} from '@/services/zarr/zarrSharedState'
 import { STORAGE_KEYS } from '@/shared/config/storageKeys'
 
 const engineRun = vi.hoisted(() => vi.fn())
 const engineHandlers = vi.hoisted(() => ({ current: null as EngineHandlers | null }))
 
-vi.mock('../useZarrIonImage', async () => {
-  const { ref } = await import('vue')
-  return {
-    dataModeRef: ref('continuous'),
-    meanSpectrumRef: ref(new Float32Array([1])),
-    mzAxisRef: ref(new Float64Array([181.071762])),
-    spectrumError: ref(null),
-  }
-})
 vi.mock('../useAnnotationSpatial', () => ({
   useAnnotationSpatial: () => ({ start: vi.fn(), cancel: vi.fn(), bump: vi.fn() }),
 }))
@@ -69,12 +66,11 @@ let wrappers: VueWrapper[] = []
 
 function setupAnnotation(id = RUN_ID) {
   let ann!: AnnotationController
-  const runId = ref(id)
   const wrapper = mount(
     defineComponent({
       setup() {
         ann = useAnnotation({
-          runId,
+          runId: id,
           acquisition: ref(acquisition),
           selectedMzIndex: ref(-1),
           selectMzIndex: vi.fn(),
@@ -86,7 +82,7 @@ function setupAnnotation(id = RUN_ID) {
     { global: { plugins: [i18n], stubs: { SvgIcon: true } } },
   )
   wrappers.push(wrapper)
-  return { ann, wrapper, runId }
+  return { ann, wrapper }
 }
 
 function values(wrapper: VueWrapper): string[] {
@@ -122,12 +118,16 @@ beforeAll(async () => {
 beforeEach(() => {
   localStorage.clear()
   engineRun.mockClear()
+  dataModeRef.value = 'continuous'
+  mzAxisRef.value = new Float64Array([181.071762])
+  meanSpectrumRef.value = new Float32Array([1])
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 })
 
 afterEach(() => {
   for (const wrapper of wrappers) wrapper.unmount()
   wrappers = []
+  resetZarrSharedState()
   vi.useRealTimers()
 })
 
@@ -201,7 +201,7 @@ describe('annotation score weights', () => {
     first.wrapper.unmount()
     wrappers = []
 
-    const { wrapper, runId } = setupAnnotation()
+    const { wrapper } = setupAnnotation()
     await flushPromises()
     expect(values(wrapper)).toEqual(['5', '2', '3'])
     await wrapper.get(RESET).trigger('click')
@@ -209,10 +209,17 @@ describe('annotation score weights', () => {
     expect(values(wrapper)).toEqual(['4', '2', '4'])
     expect(wrapper.find(RESET).exists()).toBe(false)
     expect(
-      JSON.parse(localStorage.getItem(STORAGE_KEYS.annotationSettings + runId.value)!),
+      JSON.parse(localStorage.getItem(STORAGE_KEYS.annotationSettings + RUN_ID)!),
     ).toMatchObject({ weights: { mass: 4, adduct: 2, spatial: 4 } })
 
-    runId.value = 'another-result'
+  })
+
+  it('keeps the weights of other result pages apart', async () => {
+    const first = setupAnnotation()
+    await flushPromises()
+    await first.wrapper.get(MASS).setValue('5')
+    await first.wrapper.get(SPATIAL).setValue('3')
+    const { wrapper } = setupAnnotation('another-result')
     await flushPromises()
     expect(values(wrapper)).toEqual(['4', '2', '4'])
   })
@@ -290,7 +297,7 @@ describe('annotation spatial calculation setting', () => {
     wrappers = []
 
     engineRun.mockClear()
-    const { wrapper, runId } = setupAnnotation()
+    const { wrapper } = setupAnnotation()
     await flushPromises()
     const input = wrapper.get('input[aria-label="Spatial scoring"]')
     expect((input.element as HTMLInputElement).value).toBe('80')
@@ -303,13 +310,8 @@ describe('annotation spatial calculation setting', () => {
       expect.objectContaining({ config: expect.objectContaining({ spatialPct: 100 }) }),
     )
     expect(
-      JSON.parse(localStorage.getItem(STORAGE_KEYS.annotationSettings + runId.value)!),
+      JSON.parse(localStorage.getItem(STORAGE_KEYS.annotationSettings + RUN_ID)!),
     ).toMatchObject({ spatialPct: 100 })
-
-    runId.value = 'another-result'
-    await flushPromises()
-    expect((input.element as HTMLInputElement).value).toBe('100')
-    expect(engineRun).toHaveBeenCalledTimes(1)
   })
 
   it.each(['-1', '100.1', '20.55'])(

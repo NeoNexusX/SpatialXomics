@@ -1,29 +1,31 @@
-import { type ImzmlFilePair, type UnifiedUploadProgress, type PartRetryInfo } from './imzmlHelper'
+import { type ImzmlFilePair, type UploadProgress, type PartRetryInfo } from './imzmlHelper'
 import { prepareUpload, NON_DETERMINISTIC_ZIP } from './imzmlCompress'
 import { preflightUpload, requestOssUpload, type OssUploadResponse } from '@/features/upload/api/uploadApi'
 import {
   saveUploadSession,
   loadUploadSession,
+  isSessionExpired,
   cleanupResumable,
   resetSessionForReupload,
   type UploadSession,
   type UploadSourceIdentity,
 } from './uploadResume'
 import { openMultipartSession, normalizeEtag, type MultipartUploadSession } from './ossMultipart'
-import { abortIntentOf, messageOf, reasonOf } from './uploadAbort'
+import { abortIntentOf } from './uploadAbort'
 import { OSS_UPLOAD, getConfig, pickPartPlan, planForPartSize } from '@/shared/config'
 import { generateDatasetFilename } from './filenameGenerator'
 import { PartQueue } from './partQueue'
 import { UploadProgressMeter } from './zipSizeEstimator'
 import { ConcurrencyGovernor } from './concurrencyGovernor'
+import { errorText } from '@/shared/utils/errorText'
 import { t } from '@/i18n'
 
-export interface UploadImzmlOssConfig {
-  files?: ImzmlFilePair
-  datasetName?: string
-  metadata?: Record<string, any>
-  signal?: AbortSignal
-  onProgress?: (progress: UnifiedUploadProgress) => void
+export interface UploadOptions {
+  files: ImzmlFilePair
+  /** 登记到后端的元数据；续传沿用上次登记的，不需要 */
+  metadata?: Record<string, unknown>
+  signal: AbortSignal
+  onProgress: (progress: UploadProgress) => void
   resume?: boolean
 }
 
@@ -55,24 +57,13 @@ const mismatchedSource = () => t('upload.error.mismatchedSource')
  *   discard-session  zip 字节不可复现 —— 这一轮 multipart 已不可信，全部丢弃
  *   reset-parts      用户主动放弃 —— 作废 OSS 分片并清空分片轮次，保留 filePublicId/STS
  *   keep-session     组件卸载 / 网络失败 / STS 过期 —— 原样保留，供续传
- *
- * 抽成纯函数是为了能单独测：三者的差别只在「保留什么」，混在 catch 里写很容易
- * 把用户取消和网络失败当成同一回事，而前者必须清掉已作废的 uploadId。
  */
-export type FailureDisposition = 'discard-session' | 'reset-parts' | 'keep-session'
+type FailureDisposition = 'discard-session' | 'reset-parts' | 'keep-session'
 
 function dispositionFor(err: unknown, zipMismatch: boolean): FailureDisposition {
-  if (zipMismatch || (err as { message?: unknown } | null)?.message === NON_DETERMINISTIC_ZIP) {
-    return 'discard-session'
-  }
+  if (zipMismatch || errorText(err) === NON_DETERMINISTIC_ZIP) return 'discard-session'
   if (abortIntentOf(err) === 'user-cancel') return 'reset-parts'
   return 'keep-session'
-}
-
-/** 超限文案：UI 预检和管线兜底共用，避免两处措辞不一致 */
-export function tooLargeMessage(sourceBytes: number): string {
-  const gb = (n: number) => `${(n / 1024 ** 3).toFixed(1)} GB`
-  return t('upload.error.tooLarge', { size: gb(sourceBytes), max: gb(OSS_UPLOAD.maxUploadBytes) })
 }
 
 /**
@@ -89,29 +80,21 @@ export function tooLargeMessage(sourceBytes: number): string {
  * 已传到 OSS 的分片不重传，前提是「同样的输入 → 同样的 zip 字节」；重新生成
  * 第一个已完成分片时用 MD5 对一次 ETag 来验证这个前提，对不上就整轮作废。
  */
-export async function uploadImzmlZipFileOSS({
+export async function uploadImzmlDataset({
   files,
-  datasetName = 'mass_dataset',
   metadata = {},
   signal,
   onProgress,
   resume = false,
-}: UploadImzmlOssConfig) {
-  if (signal?.aborted) throw reasonOf(signal)
-  if (!files) throw new Error('No files provided for upload')
-
-  // 体积上限放在算哈希之前 —— 否则会先把整个数据集读一遍才拒绝
+}: UploadOptions) {
+  signal.throwIfAborted()
   const sourceBytes = files.imzml.size + files.ibd.size
-  if (sourceBytes > OSS_UPLOAD.maxUploadBytes) {
-    throw new Error(tooLargeMessage(sourceBytes))
-  }
 
-  // ---------- 续传会话 ----------
   let session: UploadSession | null = null
   if (resume) {
     session = loadUploadSession()
     if (!session) throw new Error(t('upload.error.noSession'))
-    if (new Date(session.stsExpiration).getTime() <= Date.now()) {
+    if (isSessionExpired(session)) {
       await cleanupResumable()
       throw new Error(t('upload.error.sessionExpired'))
     }
@@ -120,21 +103,12 @@ export async function uploadImzmlZipFileOSS({
     }
   }
 
-  // -----------------------------------------------------------
   // 阶段 1：Worker 算哈希（停在压缩之前）
-  // -----------------------------------------------------------
-  onProgress?.({ stage: 'preflight', percent: 0, message: t('upload.progress.preparing') })
-  const prep = await prepareUpload(files, {
-    signal,
-    onProgress: (p) =>
-      onProgress?.({
-        stage: 'preflight',
-        percent: p.percent,
-        message: t('upload.progress.preparing'),
-        speedStr: p.speedStr,
-        etaStr: p.etaStr,
-      }),
-  })
+  const preparing = t('upload.progress.preparing')
+  onProgress({ percent: 0, message: preparing })
+  const prep = await prepareUpload(files, signal, (progress) =>
+    onProgress({ ...progress, message: preparing }),
+  )
   const fileHash = prep.fileHash
 
   let filePublicId: string
@@ -149,7 +123,7 @@ export async function uploadImzmlZipFileOSS({
       // 哈希是「是不是同一对文件」的最终判据
       if (fileHash !== session.fileHash) throw new Error(mismatchedSource())
       filePublicId = session.filePublicId
-      normalizedFilename = session.datasetName || String(datasetName || 'mass_dataset')
+      normalizedFilename = session.datasetName
       entryNames = session.entryNames
       ossData = {
         oss_sts_token: {
@@ -162,28 +136,22 @@ export async function uploadImzmlZipFileOSS({
         oss_path: session.ossPath,
         oss_region_id: session.ossRegion,
       }
-      onProgress?.({ stage: 'uploading', percent: 0, message: t('upload.progress.resuming') })
+      onProgress({ percent: 0, message: t('upload.progress.resuming') })
     } else {
       // 文件名：{hash6}_{organism}_{part}_{source}_{pixelX}_{polarity}
       normalizedFilename = generateDatasetFilename(metadata, fileHash)
 
-      // -----------------------------------------------------------
       // 阶段 2：preflight（压缩之前做，命中秒传就省掉整个压缩）
-      // -----------------------------------------------------------
-      onProgress?.({
-        stage: 'preflight',
-        percent: 100,
-        message: t('upload.progress.checkingServer'),
-      })
+      onProgress({ percent: 100, message: t('upload.progress.checkingServer') })
 
       const preflightData = await preflightUpload(
         {
+          ...metadata,
           filename: normalizedFilename,
           size: sourceBytes,
           file_verify_code: fileHash,
-          is_public: metadata.is_public ?? false,
           total_parts: 1,
-          ...metadata,
+          file_type: 'zip',
           storage_type: 'oss',
         },
         signal,
@@ -193,18 +161,11 @@ export async function uploadImzmlZipFileOSS({
 
       if (preflightData.is_reuse) {
         prep.dispose()
-        onProgress?.({
-          stage: 'completed',
-          percent: 100,
-          message: t('upload.progress.reusedOnServer'),
-        })
         return { reused: true, datasetName: normalizedFilename }
       }
 
-      // -----------------------------------------------------------
       // 阶段 3：取 OSS 凭证（压缩之前 —— 压缩产物直接就要往上传）
-      // -----------------------------------------------------------
-      onProgress?.({ stage: 'preflight', percent: 100, message: t('upload.progress.fetchingCredentials') })
+      onProgress({ percent: 100, message: t('upload.progress.fetchingCredentials') })
       ossData = await requestOssUpload(normalizedFilename, filePublicId)
 
       if (!ossData.oss_sts_token || !ossData.oss_bucket || !ossData.oss_path) {
@@ -222,9 +183,7 @@ export async function uploadImzmlZipFileOSS({
     throw err
   }
 
-  // -----------------------------------------------------------
   // 阶段 4 & 5：边压缩边直传
-  // -----------------------------------------------------------
   // 正式服为传输加速域名；测试服不配，按 region 走地域域名
   const uploadEndpoint = getConfig().oss.uploadEndpoint
   const clientOptions = {
@@ -243,24 +202,18 @@ export async function uploadImzmlZipFileOSS({
   const { default: OSS } = await import('ali-oss')
   const client = new OSS(clientOptions)
 
-  // uploadId 非空 = 有可续的分片轮次（用户取消时会被清空）。只用这一个判据，
-  // 不另设标志位 —— 两个字段表达同一件事就会有不同步的时候。
-  const canResumeParts = !!session && !!session.multipart.uploadId
-  // 片长续传时必须沿用会话里的值，否则分片边界对不上已传的内容。
-  // 并发范围也跟着**实际生效的片长**算，不能按当前档位 —— 分档阈值可能已经改过。
-  const partSize = canResumeParts ? session!.multipart.partSize : pickPartPlan(sourceBytes).partSize
-  const plan = planForPartSize(partSize)
+  // 有 uploadId 才有可续的分片（用户取消时会清空）。片长必须沿用会话里的，否则分片
+  // 边界对不上已传的内容；并发范围也按这个片长算，分档阈值可能已经改过。
+  const resumed = session?.multipart.uploadId ? session.multipart : undefined
+  const plan = resumed ? planForPartSize(resumed.partSize) : pickPartPlan(sourceBytes)
+  const { partSize } = plan
 
-  // 续传校验点：重新生成的第一个已完成分片，用它的 MD5 对上次的 ETag。
-  // 从会话取而不是从 mp 取，是为了在 openMultipartSession 之前就能建好进度表。
-  const resumeDoneParts = canResumeParts ? session!.multipart.doneParts : []
-  const doneNumbers = resumeDoneParts.map((p) => p.number).sort((a, b) => a - b)
-  const verifyPartNo = doneNumbers[0] ?? null
-  const expectedEtag = resumeDoneParts.find((p) => p.number === verifyPartNo)?.etag ?? null
+  // 续传校验：重新生成第一个已完成分片，用它的 MD5 对上次的 ETag。
+  const doneParts = [...(resumed?.doneParts ?? [])].sort((a, b) => a.number - b.number)
+  const doneNumbers = doneParts.map((part) => part.number)
+  const verifyPart = doneParts[0]
   let zipMismatch = false
 
-  // 进度口径是「已确认落到 OSS 的源字节 / File.size」，两端都精确，
-  // 不依赖 zip 产物大小的估算（估算只用来算文案里的「第几片 / 共几片」）。
   const meter = new UploadProgressMeter(partSize, sourceBytes, doneNumbers, files.imzml.size)
   const queue = new PartQueue()
   const governor = new ConcurrencyGovernor({
@@ -270,39 +223,21 @@ export async function uploadImzmlZipFileOSS({
   })
 
   const report = (retry?: PartRetryInfo | null) => {
-    if (signal?.aborted) return
-    const snap = meter.snapshot()
-    onProgress?.({
-      stage: 'uploading',
-      percent: snap.percent,
+    if (signal.aborted) return
+    onProgress({
+      ...meter.snapshot(),
       message: t('upload.progress.compressing', {
         done: meter.uploadedPartCount,
         total: meter.totalPartCount,
       }),
-      speedStr: snap.speedStr,
-      etaStr: snap.etaStr,
-      compressSpeedStr: snap.compressSpeedStr,
-      uploadSpeedStr: snap.uploadSpeedStr,
-      bottleneck: snap.bottleneck,
-      imzmlMilestone: snap.imzmlMilestone,
-      doneSourceBytes: snap.doneSourceBytes,
-      totalSourceBytes: sourceBytes,
-      // 刻意区分 undefined 与 null：undefined 表示「这条消息不携带重试状态」，
-      // 只有显式 null 才清除告警。否则照常流动的进度会把刚亮起的告警抹掉。
-      ...(retry !== undefined ? { retry } : {}),
+      // 重试状态没变时不带这个字段，否则照常流动的进度会把刚亮起的告警抹掉。
+      ...(retry !== undefined && { retry }),
     })
   }
 
   let mp: MultipartUploadSession
   try {
-    mp = await openMultipartSession(
-      client,
-      ossData.oss_path,
-      canResumeParts
-        ? { uploadId: session!.multipart.uploadId, doneParts: session!.multipart.doneParts }
-        : undefined,
-      { partTimeout: OSS_UPLOAD.partTimeout, signal, onRetry: (info) => report(info) },
-    )
+    mp = await openMultipartSession(client, ossData.oss_path, resumed, signal, report)
   } catch (err) {
     prep.dispose()
     throw err
@@ -355,7 +290,7 @@ export async function uploadImzmlZipFileOSS({
   const stopAll = (err: unknown) => {
     queue.fail(err)
     // worker 那条是字符串通道，只能降级成文案
-    prep.failCompress(messageOf(err))
+    prep.failCompress(errorText(err))
   }
 
   /**
@@ -370,7 +305,7 @@ export async function uploadImzmlZipFileOSS({
       if (!item) return
       prep.addCredits(1)
       // 抛 signal.reason 本身而不是新建 AbortError，否则会丢掉中止意图
-      if (signal?.aborted) throw signal.reason
+      signal.throwIfAborted()
       // blob 下面会被置空以尽早释放，字节数必须先取出来
       const wireBytes = item.blob!.size
       // try/finally 保证失败和中止路径也停表，否则「在飞时长」会一直走下去
@@ -438,11 +373,10 @@ export async function uploadImzmlZipFileOSS({
         maxPartCount: OSS_UPLOAD.maxPartCount,
         compressIbd: OSS_UPLOAD.compressIbd,
         donePartNumbers: doneNumbers,
-        verifyPartNo,
-        onVerify: (_partNo, md5) => {
-          const ok = !!expectedEtag && normalizeEtag(md5) === normalizeEtag(expectedEtag)
-          if (!ok) zipMismatch = true
-          return ok
+        verifyPartNo: verifyPart?.number ?? null,
+        onVerify: (md5) => {
+          zipMismatch = !verifyPart || normalizeEtag(md5) !== normalizeEtag(verifyPart.etag)
+          return !zipMismatch
         },
         // 同步入队。压缩的放行靠额度，不靠这里的返回值
         onPart: (partNo, blob) => queue.push({ partNo, blob }),
@@ -473,14 +407,12 @@ export async function uploadImzmlZipFileOSS({
     while (consumers.size > 0) await Promise.all([...consumers])
     if (consumerError) throw consumerError
 
-    onProgress?.({ stage: 'syncing', percent: 100, message: t('upload.progress.finalizing') })
+    onProgress({ percent: 100, message: t('upload.progress.finalizing') })
     await mp.complete()
-
-    onProgress?.({ stage: 'completed', percent: 100, message: t('upload.progress.complete') })
     await cleanupResumable()
 
     return { reused: false, datasetName: normalizedFilename }
-  } catch (err: any) {
+  } catch (err) {
     // 会话的处置权由这个 switch 独占。先封住 persist()，
     // 免得还在飞的消费者把已作废的 uploadId 写回去。
     const disposition = dispositionFor(err, zipMismatch)

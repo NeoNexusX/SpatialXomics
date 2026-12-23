@@ -1,6 +1,6 @@
 import type { ChatMessage } from '../llm'
 import { makeBatch, newId, type SessionStorage, type StoredBatch } from '../session-persistence'
-import { eventMessage, type SessionEvent, type SessionEventInput } from './types'
+import { eventMessage, inTurn, type SessionEvent, type SessionEventInput } from './types'
 import { parseEvent } from './schema'
 import type { SessionProjections } from '../session-projection'
 import { SurfaceFold } from './surface'
@@ -75,11 +75,7 @@ export class Session {
         this.failedBatch = batch
         throw error
       }
-      this.log = Object.freeze([...this.log, ...events.map(freezeJson)])
-      this.fold = next
-      this.derived = undefined
-      for (const event of events) this.projections?.push(this, event)
-      this.notify()
+      this.accept(events, next)
       return events
     })
     this.writes = run.catch(() => {})
@@ -90,16 +86,20 @@ export class Session {
     await this.writes
     const batch = this.failedBatch
     if (!batch) return
-    const parsed = batch.events.map(parseEvent)
+    const events = batch.events.map(parseEvent)
     const next = this.fold.clone()
-    for (const event of parsed) next.push(event, this.log)
+    for (const event of events) next.push(event, this.log)
     await this.storage.append(batch)
-    const events = parsed.map(freezeJson)
-    this.log = Object.freeze([...this.log, ...events])
-    this.fold = next
+    this.failedBatch = undefined
+    this.accept(events, next)
+  }
+
+  /** 事件已经写进存储，更新内存里的日志、折叠状态和投影 */
+  private accept(events: SessionEvent[], fold: SurfaceFold): void {
+    this.log = Object.freeze([...this.log, ...events.map(freezeJson)])
+    this.fold = fold
     this.derived = undefined
     for (const event of events) this.projections?.push(this, event)
-    this.failedBatch = undefined
     this.notify()
   }
 
@@ -125,6 +125,14 @@ export class Session {
     })
     if (isCurrent) this.derived = { nodes: [...nodes], messages }
     return [...messages]
+  }
+
+  /** 这一轮的第一个节点在表层里的位置；没有这一轮时是末尾 */
+  turnStart(turnId: string | undefined): number {
+    const { nodes } = this.fold
+    const index =
+      turnId === undefined ? -1 : nodes.findIndex((seq) => inTurn(this.log[seq]!, turnId))
+    return index < 0 ? nodes.length : index
   }
 
   async recover(): Promise<void> {
@@ -165,16 +173,13 @@ export class Session {
   }
 
   toolClosers(turnId: string): SessionEventInput[] {
-    const results = new Set(
-      this.log
-        .filter((event) => event.type === 'message' && event.turnId === turnId && event.callKey)
-        .map((event) => (event.type === 'message' ? event.callKey : undefined)),
-    )
-    const started = new Set(
-      this.log
-        .filter((event) => event.type === 'tool/start' && event.turnId === turnId)
-        .map((event) => (event.type === 'tool/start' ? event.callKey : undefined)),
-    )
+    const results = new Set<string>()
+    const started = new Set<string>()
+    for (const event of this.log) {
+      if (!inTurn(event, turnId)) continue
+      if (event.type === 'message' && event.callKey) results.add(event.callKey)
+      if (event.type === 'tool/start') started.add(event.callKey)
+    }
     const events: SessionEventInput[] = []
     for (const event of this.log) {
       if (event.type !== 'message' || event.turnId !== turnId || event.message.role !== 'assistant')

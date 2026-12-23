@@ -67,12 +67,18 @@ test('shows failed-task details and limits actions on running tasks', async ({ p
   await expect(running.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0)
 })
 
-test('expires authentication in the store and redirects to login with the original destination', async ({ page, backend }) => {
+test('sends an expired session to login and returns to the page after signing in', async ({ page, backend }) => {
   backend.userStatus = 401
   await page.goto('/workspace')
   await expect(page).toHaveURL(/\/login\?redirect=\/workspace$/)
   await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('access_token'))).toBeNull()
+
+  backend.userStatus = 200
+  await page.getByPlaceholder('Username').fill('e2e-user')
+  await page.getByPlaceholder('Password').fill('e2e-password')
+  await page.getByRole('button', { name: 'Sign In', exact: true }).click()
+  await expect(page).toHaveURL(/\/workspace$/)
 })
 
 test('drops the methods a dataset cannot run instead of submitting hidden selections', async ({ page, backend }) => {

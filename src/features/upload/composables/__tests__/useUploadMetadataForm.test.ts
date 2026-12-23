@@ -57,7 +57,7 @@ it('requires both matrix fields for MALDI but leaves the solvent empty by defaul
   form.solvent = ''
   expect(metadata.validateMetadata()).toBe('MALDI Matrix is required.')
   form.maldi_matrix = 'DHB'
-  expect(metadata.validateMetadata()).toBe('MALDI Matrix Application is required.')
+  expect(metadata.validateMetadata()).toBe('Matrix Application is required.')
   form.maldi_matrix_application = 'Other'
   expect(metadata.validateMetadata()).toContain('Please specify custom value')
 })

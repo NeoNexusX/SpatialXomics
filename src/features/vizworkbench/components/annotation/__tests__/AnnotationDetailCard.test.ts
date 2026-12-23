@@ -6,6 +6,7 @@ import {
   ANNOTATION_KEY,
   type AnnotationController,
 } from '@/features/vizworkbench/composables/useAnnotation'
+import { DEFAULT_ENGINE_CONFIG } from '@/features/vizworkbench/utils/annotation/score'
 import { i18n, loadCoreMessages, loadFeatureMessages } from '@/i18n'
 import type { IonAnnotation, Molecule } from '@/features/vizworkbench/types/annotation'
 
@@ -56,8 +57,9 @@ function mountCard(correlation: number | null | undefined) {
   const pairR = ref(correlation)
   const context: Pick<
     AnnotationController,
-    'molecules' | 'ionById' | 'pairRFor' | 'computePairOnDemand' | 'moleculeFilter'
+    'molecules' | 'ionById' | 'pairRFor' | 'computePairOnDemand' | 'moleculeFilter' | 'scoreWeights'
   > = {
+    scoreWeights: computed(() => DEFAULT_ENGINE_CONFIG.weights),
     molecules: ref(new Map([[molecule.id, molecule]])),
     ionById: computed(() => new Map([ion, sibling].map((entry) => [entry.id, entry]))),
     pairRFor: () => pairR.value,

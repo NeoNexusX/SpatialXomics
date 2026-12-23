@@ -3,7 +3,7 @@
     <h1 class="min-w-0 break-words kawaru-text-112 font-bold">
       {{ datasetName }}
     </h1>
-    <StatusBadge v-if="status" :status="status" class="shrink-0 kawaru-text-75" />
+    <StatusBadge v-if="status" :status="status" class="shrink-0 kawaru-text-87" />
   </div>
 </template>
 

@@ -9,15 +9,12 @@ import {
   type LlmFailure,
   type VisionProbeResult,
 } from '../llm'
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
+import { isRecord } from './replay'
 
 /** 错误体的字段。兼容 { error: {...} } 和直接的错误对象两种形态 */
 function errorFields(parsed: unknown) {
-  if (!isPlainObject(parsed)) return {}
-  const inner = isPlainObject(parsed.error) ? parsed.error : parsed
+  if (!isRecord(parsed)) return {}
+  const inner = isRecord(parsed.error) ? parsed.error : parsed
   const text = (value: unknown) => {
     if (typeof value !== 'string') return undefined
     const trimmed = value.trim()
@@ -25,7 +22,7 @@ function errorFields(parsed: unknown) {
   }
   // Some gateways use validation errors with loc/msg and echo the entire
   // request in input. Only the field name and diagnostic belong in the UI.
-  const validation = Array.isArray(inner.detail) ? inner.detail.find(isPlainObject) : undefined
+  const validation = Array.isArray(inner.detail) ? inner.detail.find(isRecord) : undefined
   const location = Array.isArray(validation?.loc)
     ? validation.loc.filter((part) => typeof part === 'string').join('.')
     : undefined

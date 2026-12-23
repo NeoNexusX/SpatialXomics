@@ -1,52 +1,37 @@
+import { computed, onScopeDispose, reactive, ref, shallowRef, watch, type Ref } from 'vue'
+import { ION_CHANNEL_COLORS, MAX_ION_CHANNELS } from '@/features/vizworkbench/utils/ionChannelBlend'
+import type { RGB } from '@/features/vizworkbench/utils/regionPalette'
 import { zarrErrorMessage } from '@/features/vizworkbench/utils/zarrErrorMessage'
-import { computed, reactive, ref, shallowRef, watch, type Ref } from 'vue'
 import { t } from '@/i18n'
 import { useToast } from '@/shared/composables/useToast'
-import type { RGB } from '@/features/vizworkbench/utils/regionPalette'
-import { ION_CHANNEL_COLORS, MAX_ION_CHANNELS } from '@/features/vizworkbench/utils/ionChannelBlend'
 
 /** One m/z layer in the multi-ion overlay. */
 export interface IonChannel {
   id: number
-  /** Index into ION_CHANNEL_COLORS; freed for reuse when the channel is removed. */
+  /** Index into ION_CHANNEL_COLORS; free again once the channel is removed. */
   colorIndex: number
   color: RGB
   mzIndex: number
+  /** The integration window when the channel was added. A retry keeps it. */
   tolerance: number
   mz: number
   matrix: Float32Array | null
   loading: boolean
   error: string | null
   visible: boolean
-  /** Per-layer opacity, 0..1. Optional for backwards-compatible callers. */
-  opacity?: number
-}
-
-/** Why `addCurrentMz()` refused; `addCurrentChannel()` turns this into a toast. */
-export type AddChannelResult =
-  | { ok: true; channel: IonChannel }
-  | { ok: false; reason: 'not-continuous' | 'not-ready' | 'full' | 'duplicate' }
-
-/** A visible, fully-loaded channel as consumed by the viewer (render + hover). */
-export interface ViewIonChannel {
-  id: number
-  mz: number
-  color: RGB
-  matrix: Float32Array
+  /** Per-layer opacity, 0..1. */
   opacity: number
 }
 
+type LoadedIonChannel = IonChannel & { matrix: Float32Array }
+
 export interface IonChannelDeps {
-  /** Currently selected m/z axis index (the "current m/z"). */
+  /** The m/z the Add button and batch mode take. */
   currentMzIndex: Ref<number>
-  /** Currently selected m/z value. */
   currentMz: Ref<number>
-  /** Capture the integration window when adding a channel. Retries keep that window. */
   tolerance: Ref<number>
   isContinuous: Ref<boolean>
   ready: Ref<boolean>
-  /** Loads one ion image by index. Injected for testing; wired to
-   *  `loadIonMatrixByIndex` in the app. */
   loadMatrix: (
     idx: number,
     tolerance: number,
@@ -55,83 +40,65 @@ export interface IonChannelDeps {
 }
 
 /**
- * Multi-ion channel overlay state.
- *
- * Owns a list of independently-loaded ion images shown as additive color
- * channels. Deliberately separate from `useZarrIonImage`'s single-image state
- * so switching a channel never disturbs the base ion image, ROI masks or the
- * display-range controls.
+ * Multi-ion overlay: independently loaded ion images shown as additive color
+ * channels. Separate from the single-image state, so a channel never disturbs
+ * the base ion image, the ROI masks or the display range.
  */
 export function useIonChannels(deps: IonChannelDeps) {
-  /** Mode toggle. Kept across on/off so turning the overlay off and back on
-   *  restores the same channels. */
+  const { showToast } = useToast()
+
+  /** Turning the overlay off keeps its channels. */
   const enabled = ref(false)
   /** Batch mode: every m/z picked in the spectrum is added as a channel too. */
   const batchAddMode = ref(false)
-  // shallowRef: matrices are large Float32Arrays and are replaced (never
-  // mutated), so deep reactivity would only proxy every pixel read.
+  // shallowRef: matrices are large and only ever replaced.
   const channels = shallowRef<IonChannel[]>([])
-
-  let nextId = 1
 
   /** True when the overlay should actually be rendered. */
   const overlayActive = computed(() => enabled.value && channels.value.some((c) => c.matrix))
-
-  /** True while any channel is still loading its matrix. */
   const channelsLoading = computed(() => channels.value.some((c) => c.loading))
+  /** What the canvas and the hover readout show. A new list on every change, which redraws. */
+  const shownChannels = computed(() =>
+    channels.value.filter((c): c is LoadedIonChannel => c.visible && c.matrix !== null),
+  )
+  const canAdd = computed(
+    () => deps.isContinuous.value && deps.ready.value && channels.value.length < MAX_ION_CHANNELS,
+  )
 
-  /** Lowest channel color not currently taken. */
-  function firstFreeColorIndex(list: IonChannel[]): number {
-    const used = new Set(list.map((c) => c.colorIndex))
-    for (let i = 0; i < MAX_ION_CHANNELS; i++) {
-      if (!used.has(i)) return i
-    }
-    return -1
-  }
-
-  function replace(next: IonChannel[]) {
-    channels.value = next
-  }
+  // Batch mode ends once nothing more can be added.
+  watch(canAdd, (value) => {
+    if (!value) batchAddMode.value = false
+  })
 
   function patch(id: number, fields: Partial<IonChannel>) {
-    replace(channels.value.map((c) => (c.id === id ? { ...c, ...fields } : c)))
+    channels.value = channels.value.map((c) => (c.id === id ? { ...c, ...fields } : c))
   }
 
-  // Removing a channel or resetting the page aborts its own read.
+  let nextId = 1
+  /** Each channel's latest read, aborted when the channel goes away. */
   const requests = new Map<number, AbortController>()
-  function loadInto(channelId: number, mzIndex: number, tolerance: number) {
+
+  async function load({ id, mzIndex, tolerance }: IonChannel) {
     const controller = new AbortController()
-    requests.set(channelId, controller)
-    deps
-      .loadMatrix(mzIndex, tolerance, { signal: controller.signal })
-      .then((matrix) => {
-        if (controller.signal.aborted) return
-        patch(channelId, { matrix, loading: false, error: null })
-      })
-      .catch((e: unknown) => {
-        if (controller.signal.aborted) return
-        console.error('[useIonChannels] load failed:', e)
-        patch(channelId, {
-          matrix: null,
-          loading: false,
-          error: zarrErrorMessage(e) ?? t('vizworkbench.channels.loadFailed'),
-        })
-      })
-      .finally(() => {
-        if (requests.get(channelId) === controller) requests.delete(channelId)
-      })
+    const { signal } = controller
+    requests.set(id, controller)
+    try {
+      const matrix = await deps.loadMatrix(mzIndex, tolerance, { signal })
+      if (!signal.aborted) patch(id, { matrix, loading: false })
+    } catch (e) {
+      if (signal.aborted) return
+      console.error('[useIonChannels] load failed:', e)
+      const error = zarrErrorMessage(e) ?? t('vizworkbench.channels.loadFailed')
+      patch(id, { loading: false, error })
+    }
   }
 
-  /** Add the currently selected m/z as a new channel. */
-  function addCurrentMz(): AddChannelResult {
-    if (!deps.isContinuous.value) return { ok: false, reason: 'not-continuous' }
-    if (!deps.ready.value) return { ok: false, reason: 'not-ready' }
+  /** Add the current m/z. False when it already is a channel or nothing can be added. */
+  function addCurrentMz(): boolean {
     const list = channels.value
-    if (list.length >= MAX_ION_CHANNELS) return { ok: false, reason: 'full' }
     const mzIndex = deps.currentMzIndex.value
-    if (list.some((c) => c.mzIndex === mzIndex)) return { ok: false, reason: 'duplicate' }
-
-    const colorIndex = firstFreeColorIndex(list)
+    if (!canAdd.value || list.some((c) => c.mzIndex === mzIndex)) return false
+    const colorIndex = ION_CHANNEL_COLORS.findIndex((_, i) => !list.some((c) => c.colorIndex === i))
     const channel: IonChannel = {
       id: nextId++,
       colorIndex,
@@ -145,45 +112,17 @@ export function useIonChannels(deps: IonChannelDeps) {
       visible: true,
       opacity: 1,
     }
-    replace([...list, channel])
-    loadInto(channel.id, mzIndex, channel.tolerance)
-
-    return { ok: true, channel }
+    channels.value = [...list, channel]
+    void load(channel)
+    return true
   }
 
-  function removeChannel(id: number) {
-    requests.get(id)?.abort()
-    requests.delete(id)
-    replace(channels.value.filter((c) => c.id !== id))
-  }
-
-  function toggleChannelVisible(id: number) {
-    const channel = channels.value.find((c) => c.id === id)
-    if (channel) patch(id, { visible: !channel.visible })
-  }
-
-  function updateChannelColor(id: number, color: RGB) {
-    patch(id, { color: { ...color } })
-  }
-
-  function updateChannelOpacity(id: number, opacity: number) {
-    patch(id, { opacity: Math.max(0, Math.min(1, opacity)) })
-  }
-
-  /** The Add button: add the current m/z, or say why it cannot be added. */
+  /** The Add button. It is disabled while nothing can be added, so a refusal means a duplicate. */
   function addCurrentChannel() {
-    const result = addCurrentMz()
-    if (result.ok) return
-    const messages: Record<typeof result.reason, string> = {
-      'not-continuous': t('vizworkbench.page.channelNotContinuous'),
-      'not-ready': t('vizworkbench.page.channelNotReady'),
-      full: t('vizworkbench.page.channelFull', { max: MAX_ION_CHANNELS }),
-      duplicate: t('vizworkbench.page.channelDuplicate'),
-    }
-    showToast(messages[result.reason], 'warning')
+    if (!addCurrentMz()) showToast(t('vizworkbench.page.channelDuplicate'), 'warning')
   }
 
-  /** Call after the user picks an m/z. Batch mode adds it; a peak that already is a channel is skipped quietly. */
+  /** Call after the user picks an m/z. In batch mode a peak that already is a channel is skipped quietly. */
   function addPickedMz() {
     if (batchAddMode.value) addCurrentMz()
   }
@@ -197,53 +136,39 @@ export function useIonChannels(deps: IonChannelDeps) {
     batchAddMode.value = enabled.value && canAdd.value && !batchAddMode.value
   }
 
-  function clearChannels() {
-    for (const controller of requests.values()) controller.abort()
-    requests.clear()
-    replace([])
+  function toggleChannelVisible(id: number) {
+    const channel = channels.value.find((c) => c.id === id)
+    if (channel) patch(id, { visible: !channel.visible })
   }
 
-  /** Drop every channel and leave the mode; in-flight loads are discarded. Called on unmount. */
-  function reset() {
-    clearChannels()
-    enabled.value = false
-    batchAddMode.value = false
+  function updateChannelColor(id: number, color: RGB) {
+    patch(id, { color })
   }
 
-  /** Retry a channel whose load failed. */
+  function updateChannelOpacity(id: number, opacity: number) {
+    patch(id, { opacity: Math.max(0, Math.min(1, opacity)) })
+  }
+
   function retryChannel(id: number) {
     const channel = channels.value.find((c) => c.id === id)
     if (!channel || channel.loading) return
     patch(id, { loading: true, error: null })
-    loadInto(id, channel.mzIndex, channel.tolerance)
+    void load(channel)
   }
 
-  /** Visible, fully-loaded channels in render order, for the canvas and the hover readout.
-   *  Identity changes on any add/remove/visibility/load, which drives the re-render. */
-  const hoverChannels = computed<ViewIonChannel[]>(() =>
-    channels.value
-      .filter((c) => c.visible && c.matrix)
-      .map((c) => ({
-        id: c.id,
-        mz: c.mz,
-        color: c.color,
-        matrix: c.matrix!,
-        opacity: c.opacity ?? 1,
-      })),
-  )
+  function removeChannel(id: number) {
+    requests.get(id)?.abort()
+    requests.delete(id)
+    channels.value = channels.value.filter((c) => c.id !== id)
+  }
 
-  const canAdd = computed(
-    () => deps.isContinuous.value && deps.ready.value && channels.value.length < MAX_ION_CHANNELS,
-  )
-  /** What `addCurrentMz()` would add. */
-  const currentMz = computed(() => deps.currentMz.value)
+  function clearChannels() {
+    for (const controller of requests.values()) controller.abort()
+    requests.clear()
+    channels.value = []
+  }
 
-  const { showToast } = useToast()
-
-  // Batch mode ends once nothing more can be added.
-  watch(canAdd, (value) => {
-    if (!value) batchAddMode.value = false
-  })
+  onScopeDispose(clearChannels)
 
   return reactive({
     enabled,
@@ -251,9 +176,10 @@ export function useIonChannels(deps: IonChannelDeps) {
     overlayActive,
     channelsLoading,
     canAdd,
-    currentMz,
+    /** What `addCurrentMz()` would add. */
+    currentMz: deps.currentMz,
     batchAddMode,
-    hoverChannels,
+    shownChannels,
     setEnabled,
     toggleBatchAdd,
     addCurrentMz,
@@ -265,7 +191,6 @@ export function useIonChannels(deps: IonChannelDeps) {
     updateChannelOpacity,
     retryChannel,
     clearChannels,
-    reset,
   })
 }
 

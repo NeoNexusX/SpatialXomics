@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
-  CHANNEL_BACKGROUND,
   ION_CHANNEL_COLORS,
   MAX_ION_CHANNELS,
   blendChannelImage,
   computeChannelRange,
   createRangeCache,
 } from '../ionChannelBlend'
+import { IMAGE_BACKGROUND } from '../ionScene'
 
 const RED = ION_CHANNEL_COLORS[0]!
 const GREEN = ION_CHANNEL_COLORS[1]!
@@ -62,7 +62,7 @@ describe('computeChannelRange', () => {
 describe('blendChannelImage', () => {
   it('maps a single channel to its pure color at P95', () => {
     const rgba = blendChannelImage([{ matrix: stepMatrix(10, 100), color: RED }], COLS, ROWS, {
-      background: CHANNEL_BACKGROUND,
+      background: IMAGE_BACKGROUND,
     })
     // Index 50 is a foreground pixel at the max value → full red.
     expect(pixel(rgba, 50)).toEqual([255, 0, 0, 255])
@@ -73,14 +73,14 @@ describe('blendChannelImage', () => {
       [{ matrix: stepMatrix(10, 100), color: RED, opacity: 0.5 }],
       COLS,
       ROWS,
-      { background: CHANNEL_BACKGROUND },
+      { background: IMAGE_BACKGROUND },
     )
     expect(pixel(rgba, 50)).toEqual([128, 0, 0, 255])
   })
 
   it('leaves zero pixels as the opaque background', () => {
     const rgba = blendChannelImage([{ matrix: stepMatrix(10, 100), color: RED }], COLS, ROWS, {
-      background: CHANNEL_BACKGROUND,
+      background: IMAGE_BACKGROUND,
     })
     expect(pixel(rgba, 5)).toEqual([0x0a, 0x0a, 0x0f, 255])
   })
@@ -102,7 +102,7 @@ describe('blendChannelImage', () => {
       ],
       COLS,
       ROWS,
-      { background: CHANNEL_BACKGROUND },
+      { background: IMAGE_BACKGROUND },
     )
     expect(pixel(rgba, 50)).toEqual([255, 255, 0, 255])
   })
@@ -116,7 +116,7 @@ describe('blendChannelImage', () => {
       ],
       COLS,
       ROWS,
-      { background: CHANNEL_BACKGROUND },
+      { background: IMAGE_BACKGROUND },
     )
     expect(pixel(rgba, 50)).toEqual([255, 255, 255, 255])
   })
@@ -131,7 +131,7 @@ describe('blendChannelImage', () => {
       ],
       COLS,
       ROWS,
-      { background: CHANNEL_BACKGROUND },
+      { background: IMAGE_BACKGROUND },
     )
     expect(pixel(rgba, 96)).toEqual([128, 128, 0, 255])
   })
@@ -140,7 +140,7 @@ describe('blendChannelImage', () => {
     const mask = new Uint8Array(COLS * ROWS).fill(1)
     mask[50] = 0
     const rgba = blendChannelImage([{ matrix: stepMatrix(10, 100), color: RED }], COLS, ROWS, {
-      background: CHANNEL_BACKGROUND,
+      background: IMAGE_BACKGROUND,
       mask,
     })
     expect(pixel(rgba, 50)).toEqual([0x0a, 0x0a, 0x0f, 255])
@@ -152,13 +152,13 @@ describe('blendChannelImage', () => {
       [{ matrix: new Float32Array(10).fill(100), color: RED }],
       COLS,
       ROWS,
-      { background: CHANNEL_BACKGROUND },
+      { background: IMAGE_BACKGROUND },
     )
     expect(pixel(rgba, 50)).toEqual([0x0a, 0x0a, 0x0f, 255])
   })
 
   it('produces a fully background image for no channels', () => {
-    const rgba = blendChannelImage([], COLS, ROWS, { background: CHANNEL_BACKGROUND })
+    const rgba = blendChannelImage([], COLS, ROWS, { background: IMAGE_BACKGROUND })
     expect(rgba.length).toBe(COLS * ROWS * 4)
     expect(pixel(rgba, 0)).toEqual([0x0a, 0x0a, 0x0f, 255])
   })

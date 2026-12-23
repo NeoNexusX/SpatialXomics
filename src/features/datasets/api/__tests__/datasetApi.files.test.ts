@@ -38,13 +38,12 @@ beforeEach(() => {
   getTokenMock.mockReset()
 })
 
-// 文件域对外只用 16 位 public_id；数字 file_id 仅存在于旧分享链接的 legacy 分支
 describe('datasetApi file paths (public_id)', () => {
   it('builds every auth path from the public id as-is', async () => {
     getTokenMock.mockReturnValue('token')
     authGet.mockResolvedValue({ data: {} })
     await getFileMetadata(PID)
-    expect(authGet).toHaveBeenCalledWith(`/files/${PID}/metadata`)
+    expect(authGet).toHaveBeenCalledWith(`/files/${PID}/metadata`, {})
 
     await getDownloadRaw(PID)
     expect(authGet).toHaveBeenCalledWith(`/files/${PID}/download_raw`)
@@ -67,7 +66,7 @@ describe('datasetApi file paths (public_id)', () => {
     getTokenMock.mockReturnValue('token')
     authGet.mockResolvedValue({ data: {} })
     await getFileMetadata(PID)
-    expect(authGet).toHaveBeenCalledWith(`/files/${PID}/metadata`)
+    expect(authGet).toHaveBeenCalledWith(`/files/${PID}/metadata`, {})
 
     // 匿名 → api + skipAuthRedirect：401 不触发全局跳登录，由页面就地引导
     getTokenMock.mockReturnValue(undefined)

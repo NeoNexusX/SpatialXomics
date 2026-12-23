@@ -2,6 +2,7 @@
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { downloadBlob } from '@/shared/utils/download'
+import { errorText } from '@/shared/utils/errorText'
 import { whenAgentReady } from '../bootstrap'
 import { InvalidSessionArchiveError } from '../plugins/session-archive'
 import {
@@ -45,7 +46,7 @@ export function useConversations() {
       console.warn(error)
       return t('common.agent.conversations.invalidFile')
     }
-    return error instanceof Error ? error.message : String(error)
+    return errorText(error)
   }
 
   async function refresh(): Promise<void> {
@@ -78,14 +79,17 @@ export function useConversations() {
     }
   }
 
-  async function startNew(): Promise<void> {
-    const done = await perform(async () => (await whenAgentReady()).agent.newConversation())
-    if (done) menuOpen.value = false
+  /** 换到另一段对话，成功后收起面板 */
+  async function switchTo(action: () => Promise<void>): Promise<void> {
+    if (await perform(action)) menuOpen.value = false
   }
 
-  async function open(id: string): Promise<void> {
-    const done = await perform(async () => (await whenAgentReady()).agent.openConversation(id))
-    if (done) menuOpen.value = false
+  function startNew(): Promise<void> {
+    return switchTo(async () => (await whenAgentReady()).agent.newConversation())
+  }
+
+  function open(id: string): Promise<void> {
+    return switchTo(async () => (await whenAgentReady()).agent.openConversation(id))
   }
 
   /** 给确认弹窗用：失败时抛出可以直接显示的文案 */
@@ -109,12 +113,11 @@ export function useConversations() {
     })
   }
 
-  async function importFile(file: File): Promise<void> {
-    const done = await perform(async () => {
+  function importFile(file: File): Promise<void> {
+    return switchTo(async () => {
       const ctx = await whenAgentReady()
       await ctx.agent.importConversation(await ctx.sessionArchive.unpack(file))
     })
-    if (done) menuOpen.value = false
   }
 
   return {

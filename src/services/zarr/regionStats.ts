@@ -1,4 +1,3 @@
-import { bins } from './workers/regionKernel'
 /**
  * 区域统计：对每个区域、每个 m/z 箱，求区域内像素在这个箱里的强度和（sum）
  * 与有信号的像素数（count）。continuous 和 processed 走同一套流程：
@@ -7,7 +6,7 @@ import { bins } from './workers/regionKernel'
  *    行在存储里的顺序也和空间位置无关，所以每一行单独判断、单独定位
  * 2. 行起止：只读这些行用到的 offsets chunk
  * 3. 规划：每行落在哪些数据 chunk（一行可能跨两个），按 chunk 归组、去重。
- *    到这一步就知道要读多少 chunk，交给 confirm 决定是否继续
+ *    到这一步就知道要读多少 chunk，先交给 confirm
  * 4. 扫描：按 chunk 编号顺序逐个处理，同时最多预取 window 个，读完即丢，不进缓存
  * 5. 累加：跳过 0 和非有限值；sum 累加箱内所有点；同一行在同一箱只计一次 count。
  *    按顺序处理保证跨 chunk 的行，其各段连续到达，所以「只计一次」是精确的
@@ -17,6 +16,7 @@ import { bins } from './workers/regionKernel'
  * 分箱 = round(m/z ÷ 箱宽)，并跳过 m/z ≤ 0 的点。
  */
 
+import { bins } from './workers/regionKernel'
 import type { RowGroup } from './rowGroup'
 
 export type RegionBinning = { kind: 'axis'; axis: Float64Array } | { kind: 'width'; width: number }
@@ -35,8 +35,8 @@ export interface RegionStatsOptions {
   window?: number
   signal?: AbortSignal
   onProgress?: (done: number, total: number) => void
-  /** 扫描前调用；返回 false 则放弃（抛 RegionScanDeclinedError） */
-  confirm?: (estimate: ScanEstimate) => boolean | Promise<boolean>
+  /** 扫描前调用，等它完成才开始读；要放弃就中止 signal */
+  confirm?: (estimate: ScanEstimate) => void | Promise<void>
 }
 
 export interface RegionStats {
@@ -53,14 +53,6 @@ export class RegionStatsUnavailableError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'RegionStatsUnavailableError'
-  }
-}
-
-/** 用户看了预计下载量后选择不继续 */
-export class RegionScanDeclinedError extends Error {
-  constructor() {
-    super('[regionStats] scan declined')
-    this.name = 'RegionScanDeclinedError'
   }
 }
 
@@ -153,13 +145,12 @@ export async function computeRegionStats(
           bytes += average * chunkIds.length
         }
         signal?.throwIfAborted()
-        const proceed = await options.confirm({
+        await options.confirm({
           chunks: chunkIds.length,
           requests: chunkIds.length * arrays.length,
           bytes,
         })
         signal?.throwIfAborted()
-        if (!proceed) throw new RegionScanDeclinedError()
       }
 
       // 4) + 5) 按 chunk 顺序扫描、累加

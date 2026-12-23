@@ -4,7 +4,8 @@
  * 属于首屏模块（Navbar 静态引用悬浮窗外壳），不能依赖助手的其他代码。
  */
 
-import { computed, onBeforeUnmount, reactive } from 'vue'
+import { computed, reactive } from 'vue'
+import { useMouseDrag } from '@/shared/composables/useMouseDrag'
 
 export type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
 
@@ -48,27 +49,11 @@ export function useFloatingWindow() {
     height: `${rect.height}px`,
   }))
 
-  let stopPointer: (() => void) | null = null
-
-  /** 跟踪一次按下到松开的鼠标移动，dx / dy 相对按下时的位置 */
-  function trackPointer(event: MouseEvent, onMove: (dx: number, dy: number) => void): void {
-    stopPointer?.()
-    event.preventDefault()
-    const { clientX: startX, clientY: startY } = event
-    const move = (e: MouseEvent) => onMove(e.clientX - startX, e.clientY - startY)
-    const up = () => stopPointer?.()
-    document.addEventListener('mousemove', move)
-    document.addEventListener('mouseup', up)
-    stopPointer = () => {
-      document.removeEventListener('mousemove', move)
-      document.removeEventListener('mouseup', up)
-      stopPointer = null
-    }
-  }
+  const trackMouse = useMouseDrag()
 
   function startDrag(event: MouseEvent): void {
     const { x, y } = rect
-    trackPointer(event, (dx, dy) => {
+    trackMouse(event, (dx, dy) => {
       rect.x = Math.max(0, Math.min(window.innerWidth - rect.width, x + dx))
       rect.y = Math.max(0, Math.min(window.innerHeight - rect.height, y + dy))
     })
@@ -76,7 +61,7 @@ export function useFloatingWindow() {
 
   function startResize(event: MouseEvent, direction: ResizeDirection): void {
     const { x, y, width, height } = rect
-    trackPointer(event, (dx, dy) => {
+    trackMouse(event, (dx, dy) => {
       if (direction.includes('e')) rect.width = Math.max(MIN_WIDTH, width + dx)
       if (direction.includes('w')) {
         rect.width = Math.max(MIN_WIDTH, width - dx)
@@ -89,8 +74,6 @@ export function useFloatingWindow() {
       }
     })
   }
-
-  onBeforeUnmount(() => stopPointer?.())
 
   return { panelStyle, fitToViewport, startDrag, startResize }
 }

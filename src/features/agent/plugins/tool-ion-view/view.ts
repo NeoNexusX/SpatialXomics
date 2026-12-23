@@ -2,7 +2,8 @@ import type { IonScene } from '@/features/vizworkbench/utils/ionScene'
 import { getIonViewport, getSelectedIon, type TurnPage } from '../../bridge/analysisContext'
 import { readIon, mapIonBatch, displayRange, type RasterView } from '../tool-ion-image'
 import { IonViewArgumentError, type Action } from './actions'
-import { frameBounds, initialCamera, viewTransform, type Geometry } from './geometry'
+import { initialCamera } from '@/features/vizworkbench/utils/fitTransform'
+import { frameBounds, viewTransform, type Geometry } from './geometry'
 
 type Display = Pick<IonScene, 'colormap' | 'gamma' | 'intensityScale' | 'displayMin' | 'displayMax'>
 // A page source needs the same live scene; ion and TIC sources are read again.
@@ -183,9 +184,6 @@ function rasterScene(
     matrix: ion.matrix,
     matrixCols: ion.width,
     matrixRows: ion.height,
-    overlayData: null,
-    overlayWidth: 0,
-    overlayHeight: 0,
   }
 }
 

@@ -1,7 +1,10 @@
 /**
  * 上游 PNG 的最小解码：magic bytes、IHDR 尺寸与 data URL。
- * 不依赖 canvas，所以在 jsdom 里也能用；附件管线的尺寸上限由调用方把关。
+ * 不依赖 canvas，所以在 jsdom 里也能用。
  */
+
+import { MAX_IMAGE_BYTES } from '../../utils/imageFile'
+import type { ToolImage } from '../llm'
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const
 
@@ -28,4 +31,12 @@ export function pngDataUrl(bytes: Uint8Array): string {
     binary += String.fromCharCode(...bytes.subarray(index, index + chunk))
   }
   return `data:image/png;base64,${btoa(binary)}`
+}
+
+/** A downloaded PNG as a tool image. Checks the attachment size limit here, so the error is readable. */
+export function pngToolImage(bytes: Uint8Array, label: string): ToolImage {
+  if (bytes.length > MAX_IMAGE_BYTES) {
+    throw new Error(`${label} exceeds the 2 MB image limit; use the text result instead`)
+  }
+  return { dataUrl: pngDataUrl(bytes), mime: 'image/png', ...pngDimensions(bytes), label }
 }

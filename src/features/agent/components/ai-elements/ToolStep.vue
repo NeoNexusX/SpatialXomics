@@ -1,20 +1,11 @@
 <script setup lang="ts">
-import { operationError } from './operationError'
 /** 一次工具调用：一行显示工具名和入参，展开看完整入参和结果 */
 import { computed } from 'vue'
-import { CheckIcon, CircleSlashIcon, XIcon } from '@lucide/vue'
 import type { UiPart } from '../../plugins/session-transcript'
 import { CodeBlock, CodeBlockContent } from '../ui/code-block'
-import { Spinner } from '../ui/spinner'
-import {
-  TraceCollapsible,
-  TraceCollapsibleContent,
-  TraceCollapsibleTrigger,
-  TraceDescription,
-  TraceIcon,
-  TraceLine,
-  TraceTitle,
-} from '../ui/trace'
+import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger } from '../ui/trace'
+import { operationError } from './operationError'
+import StepLine from './StepLine.vue'
 
 const props = defineProps<{ part: Extract<UiPart, { type: 'tool' }> }>()
 
@@ -26,28 +17,12 @@ const inputSummary = computed(() =>
     .join(', '),
 )
 const inputJson = computed(() => JSON.stringify(props.part.input, null, 2))
-
-const lineStatus = computed(() => {
-  if (props.part.state === 'running') return 'running'
-  return props.part.state === 'error' ? 'error' : undefined
-})
 </script>
 
 <template>
   <TraceCollapsible>
     <TraceCollapsibleTrigger class="w-full">
-      <TraceLine :status="lineStatus">
-        <TraceIcon>
-          <Spinner v-if="part.state === 'running'" />
-          <XIcon v-else-if="part.state === 'error'" />
-          <CircleSlashIcon v-else-if="part.state === 'stopped'" />
-          <CheckIcon v-else />
-        </TraceIcon>
-        <TraceTitle class="shrink-0">{{ part.name }}</TraceTitle>
-        <TraceDescription v-if="inputSummary" class="min-w-0 shrink truncate">{{
-          inputSummary
-        }}</TraceDescription>
-      </TraceLine>
+      <StepLine :state="part.state" :title="part.name" :summary="inputSummary" />
     </TraceCollapsibleTrigger>
     <TraceCollapsibleContent class="space-y-1.5">
       <CodeBlock v-if="entries.length > 0" size="sm">

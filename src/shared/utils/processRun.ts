@@ -10,3 +10,13 @@ export const RAW_CONVERT_MARKER = '__RAW_CONVERT__'
 export function isDirectRun(paramsJson: string | null | undefined): boolean {
   return paramsJson === RAW_CONVERT_MARKER
 }
+
+/** 打开 /vizworkbench 时放进 history.state 的内容，结果页进入时读一次 */
+export type VizWorkbenchState = {
+  runId: string
+  datasetName: string
+  filePublicId: string
+  methods: string[]
+  /** 数据集 Explore 入口不带 */
+  status?: string
+}

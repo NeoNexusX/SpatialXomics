@@ -30,10 +30,6 @@ export const ION_CHANNEL_COLORS: readonly RGB[] = [
 /** Hard cap on simultaneous channels (one per fixed color). */
 export const MAX_ION_CHANNELS = ION_CHANNEL_COLORS.length
 
-/** Background used when compositing onto an opaque canvas (matches the
- *  single-image renderer's backdrop). */
-export const CHANNEL_BACKGROUND: RGB = { r: 0x0a, g: 0x0a, b: 0x0f }
-
 export interface ChannelRange {
   p1: number
   p95: number

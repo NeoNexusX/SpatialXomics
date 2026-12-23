@@ -13,6 +13,7 @@ import type {
   FetchCommitHeatmapOptions,
 } from '@/features/home/types/github'
 import { GithubRateLimitError } from '@/features/home/types/github'
+import { readJson, writeJson } from '@/shared/utils/jsonStorage'
 
 /** GitHub /commits 列表里我们关心的字段 */
 interface RawCommit {
@@ -41,24 +42,6 @@ export function toDateStr(d: Date): string {
 
 function cacheKey(o: FetchCommitHeatmapOptions): string {
   return `${CACHE_PREFIX}${o.owner}/${o.repo}|${o.branch}|${o.days}`
-}
-
-function readCache(key: string): CacheEntry | null {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as CacheEntry) : null
-  } catch {
-    return null
-  }
-}
-
-function writeCache(key: string, result: CommitHeatmapResult): void {
-  try {
-    const entry: CacheEntry = { ts: Date.now(), result }
-    localStorage.setItem(key, JSON.stringify(entry))
-  } catch {
-    /* localStorage 不可用（隐私模式/超额）时静默降级 */
-  }
 }
 
 /** 真正请求 GitHub commits 并聚合成按天计数（含分页 + 限流识别）。 */
@@ -137,7 +120,7 @@ export async function fetchCommitHeatmap(o: FetchCommitHeatmapOptions): Promise<
   }
 
   const key = cacheKey(o)
-  const cached = readCache(key)
+  const cached = readJson<CacheEntry>(key)
 
   // 1) 命中未过期缓存 → 直接返回，不发请求（开发期反复刷新的关键优化）
   if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
@@ -147,7 +130,7 @@ export async function fetchCommitHeatmap(o: FetchCommitHeatmapOptions): Promise<
   // 2) 真正请求
   try {
     const result = await fetchCommitsFromGithub(o)
-    writeCache(key, result)
+    writeJson(key, { ts: Date.now(), result } satisfies CacheEntry)
     return result
   } catch (e) {
     // 3) 被限流但有旧缓存 → 用旧缓存兜底，避免整块报错

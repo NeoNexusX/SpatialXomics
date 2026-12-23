@@ -1,4 +1,5 @@
 /** Live KEGG REST access through a fixed same-origin proxy; no downloaded index. */
+import { sleep } from '@/shared/utils/sleep'
 import { abortable } from '../llm'
 import { isPng } from '../tools'
 
@@ -7,13 +8,32 @@ type Pair = [string, string]
 /** KEGG get and list accept up to ten explicit entry identifiers per request. */
 export const KEGG_ENTRY_LIMIT = 10
 
+const REQUEST_TIMEOUT_MS = 20_000
+
+export const COMPOUND_ID = /^C\d{5}$/
+export const MAP_ID = /^map\d{5}$/
+/** Compounds, reference maps and organism- or reaction-specific pathway codes. */
+const ENTRY_ID = /^(?:C\d{5}|[a-z]{2,4}\d{5})$/
+
+/** Also used for other library ids (HMDB): the KEGG prefix is optional and case is ignored. */
+export function normalizeCompoundId(value: string): string {
+  return value.trim().replace(/^cpd:/i, '').toUpperCase()
+}
+
+export function normalizeMapId(value: string): string {
+  return value
+    .trim()
+    .replace(/^path:/i, '')
+    .toLowerCase()
+}
+
 function entryIdList(ids: string[]): string {
   if (ids.length === 0 || ids.length > KEGG_ENTRY_LIMIT) {
     throw new Error(
       `KEGG get/list accepts 1–${KEGG_ENTRY_LIMIT} ids per request (received ${ids.length})`,
     )
   }
-  if (ids.some((id) => !/^(?:C\d{5}|[a-z]{2,4}\d{5})$/.test(id))) {
+  if (ids.some((id) => !ENTRY_ID.test(id))) {
     throw new Error('Invalid KEGG entry identifier')
   }
   return [...new Set(ids)].join('+')
@@ -74,7 +94,7 @@ export function parseAtext(text: string): KeggEntry[] {
   const entries = records.flatMap(({ fields }) => {
     const id = (fields.get('ENTRY')?.[0] ?? '').split(/\s+/)[0]!.replace(/^(?:cpd|path):/i, '')
     // Other records in a multi-entry response can still be valid.
-    if (!/^(?:C\d{5}|[a-z]{2,4}\d{5})$/.test(id)) return []
+    if (!ENTRY_ID.test(id)) return []
     const numberField = (key: string): number | undefined => {
       const raw = fields.get(key)?.[0]
       if (!raw) return undefined
@@ -129,10 +149,7 @@ async function schedule(signal?: AbortSignal): Promise<void> {
   const ready = queue.then(async () => {
     signal?.throwIfAborted()
     const delay = Math.max(0, lastStart + 350 - Date.now())
-    if (delay) {
-      const wait = () => new Promise<void>((resolve) => setTimeout(resolve, delay))
-      await (signal ? abortable(wait, signal) : wait())
-    }
+    if (delay) await sleep(delay, signal)
     signal?.throwIfAborted()
     lastStart = Date.now()
   })
@@ -159,32 +176,39 @@ function pairs(text: string): Pair[] {
     })
 }
 
-// PNG helpers are shared with the PubChem structure images; re-exported here so
-// existing `../kegg` imports (and their tests) keep resolving.
-export { isPng, pngDimensions, pngDataUrl } from '../tools'
-
 export class KeggClient {
   constructor(private readonly signal?: AbortSignal) {}
 
-  private async fetchText(path: string, opts: { allow404?: boolean } = {}): Promise<string> {
+  /** One rate-limited GET through the proxy. Only the caller's cancellation keeps its own reason. */
+  private async get<T>(
+    path: string,
+    accept: string,
+    label: string,
+    read: (response: Response) => Promise<T>,
+  ): Promise<{ response: Response; body: T }> {
     await schedule(this.signal)
-    const timeout = AbortSignal.timeout(20_000)
+    const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     const signal = this.signal ? AbortSignal.any([this.signal, timeout]) : timeout
-    let response: Response
-    let body: string
     try {
-      response = await fetch(`${import.meta.env.BASE_URL}kegg-rest/${path}`, {
+      const response = await fetch(`${import.meta.env.BASE_URL}kegg-rest/${path}`, {
         signal,
-        headers: { Accept: 'text/plain' },
+        headers: { Accept: accept },
       })
-      body = await response.text()
+      const body = await read(response)
+      this.signal?.throwIfAborted()
+      return { response, body }
     } catch (error) {
       this.signal?.throwIfAborted()
       throw new Error(
-        `KEGG REST request failed (network/timeout): ${(error as Error).message}. Check the /kegg-rest/ proxy to https://rest.kegg.jp.`,
+        `${label} failed (network/timeout): ${(error as Error).message}. Check the /kegg-rest/ proxy to https://rest.kegg.jp.`,
       )
     }
-    this.signal?.throwIfAborted()
+  }
+
+  private async fetchText(path: string, opts: { allow404?: boolean } = {}): Promise<string> {
+    const { response, body } = await this.get(path, 'text/plain', 'KEGG REST request', (res) =>
+      res.text(),
+    )
     if (response.status === 404 && opts.allow404) return ''
     if (!response.ok)
       throw new Error(
@@ -200,22 +224,22 @@ export class KeggClient {
 
   private async request(path: string): Promise<Pair[]> {
     const rows = pairs(await this.fetchText(path))
-    if (rows.some(([id]) => !/^(?:C\d{5}|[a-z]{2,4}\d{5})$/.test(id))) {
+    if (rows.some(([id]) => !ENTRY_ID.test(id))) {
       throw new Error('Invalid KEGG REST response: unexpected entry identifiers')
     }
     return rows
   }
 
   async findCompounds(query: string): Promise<KeggCompound[]> {
-    const id = query.trim().replace(/^cpd:/i, '').toUpperCase()
-    const rows = /^C\d{5}$/.test(id)
+    const id = normalizeCompoundId(query)
+    const rows = COMPOUND_ID.test(id)
       ? await this.list([id])
       : // No /nop: default DBGET processing ANDs multi-word queries (API manual
         // "find"). /nop would treat the whole string as one substring and return
         // nothing for e.g. "glucose phosphate".
         await this.request(`find/compound/${encodeURIComponent(query.trim())}`)
     return rows
-      .filter(([key]) => /^C\d{5}$/.test(key))
+      .filter(([key]) => COMPOUND_ID.test(key))
       .map(([key, names]) => ({
         id: key,
         names: names
@@ -226,13 +250,10 @@ export class KeggClient {
   }
 
   async findExactMass(lo: number, hi: number): Promise<{ id: string; exactMass: number }[]> {
-    if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo <= 0 || hi < lo) {
-      throw new Error('Invalid KEGG exact-mass range')
-    }
     const rows = await this.request(`find/compound/${lo.toFixed(6)}-${hi.toFixed(6)}/exact_mass`)
     return rows.map(([id, value]) => {
       const exactMass = Number(value)
-      if (!/^C\d{5}$/.test(id) || !Number.isFinite(exactMass) || exactMass <= 0) {
+      if (!COMPOUND_ID.test(id) || !Number.isFinite(exactMass) || exactMass <= 0) {
         throw new Error(
           'Invalid KEGG exact_mass response: expected a compound id and a positive mass',
         )
@@ -242,15 +263,14 @@ export class KeggClient {
   }
 
   async findPathways(query: string): Promise<Pair[]> {
-    const id = query.trim().replace(/^path:/i, '')
+    const id = normalizeMapId(query)
+    const rows = /^[a-z]{2,4}\d{5}$/.test(id)
+      ? await this.list([id])
+      : await this.request(`find/pathway/${encodeURIComponent(query.trim())}`)
     // The map-only filter applies to the id shortcut too: an organism code
     // (hsa/rn/...) resolves via list but is not a map entry, so callers see an
     // empty result and can emit the map-form hint.
-    if (/^[a-z]{2,4}\d{5}$/i.test(id))
-      return (await this.list([id.toLowerCase()])).filter(([key]) => /^map\d{5}$/.test(key))
-    return (await this.request(`find/pathway/${encodeURIComponent(query.trim())}`)).filter(
-      ([key]) => /^map\d{5}$/.test(key),
-    )
+    return rows.filter(([key]) => MAP_ID.test(key))
   }
 
   async list(ids: string[]): Promise<Pair[]> {
@@ -268,38 +288,27 @@ export class KeggClient {
    * the same /kegg-rest/ proxy as the text endpoints (www.kegg.jp is NOT proxied).
    */
   async pathwayImage(id: string): Promise<Uint8Array> {
-    if (!/^map\d{5}$/.test(id)) throw new Error('Provide a KEGG map id for the pathway image')
-    await schedule(this.signal)
-    const timeout = AbortSignal.timeout(20_000)
-    const signal = this.signal ? AbortSignal.any([this.signal, timeout]) : timeout
-    let response: Response
-    let bytes: Uint8Array
-    try {
-      response = await fetch(`${import.meta.env.BASE_URL}kegg-rest/get/${id}/image`, {
-        signal,
-        headers: { Accept: 'image/png' },
-      })
-      bytes = new Uint8Array(await response.arrayBuffer())
-    } catch (error) {
-      this.signal?.throwIfAborted()
-      throw new Error(
-        `KEGG pathway image request failed (network/timeout): ${(error as Error).message}. Check the /kegg-rest/ proxy to https://rest.kegg.jp.`,
-      )
-    }
-    this.signal?.throwIfAborted()
+    if (!MAP_ID.test(id)) throw new Error('Provide a KEGG map id for the pathway image')
+    const path = `get/${id}/image`
+    const { response, body } = await this.get(
+      path,
+      'image/png',
+      'KEGG pathway image request',
+      async (res) => new Uint8Array(await res.arrayBuffer()),
+    )
     if (!response.ok)
       throw new Error(
-        `KEGG REST HTTP ${response.status} for get/${id}/image; the map image is unavailable, not evidence about the pathway.`,
+        `KEGG REST HTTP ${response.status} for ${path}; the map image is unavailable, not evidence about the pathway.`,
       )
-    if (!isPng(bytes))
+    if (!isPng(body))
       throw new Error(
         'KEGG pathway image response was not a PNG. Configure /kegg-rest/ to forward to https://rest.kegg.jp instead of the SPA fallback.',
       )
-    return bytes
+    return body
   }
 
   async pathwayCompounds(ids: string[]): Promise<Map<string, Set<string>>> {
-    if (!ids.length || ids.some((id) => !/^map\d{5}$/.test(id))) {
+    if (!ids.length || ids.some((id) => !MAP_ID.test(id))) {
       throw new Error('Provide KEGG map ids for the compound link query')
     }
     const members = new Map(ids.map((id) => [id, new Set<string>()]))
@@ -307,7 +316,7 @@ export class KeggClient {
     for (const [map, target] of rows) {
       const compound = target.replace(/^cpd:/, '')
       const group = members.get(map)
-      if (!group || !/^C\d{5}$/.test(compound)) {
+      if (!group || !COMPOUND_ID.test(compound)) {
         throw new Error(
           'Invalid KEGG link response: expected a requested pathway and a compound id',
         )
@@ -318,12 +327,19 @@ export class KeggClient {
   }
 }
 
-export function compoundLink(id: string, label = id): string {
-  return `[${label.replace(/[\[\]]/g, '').replace(/\|/g, '\\|')}](https://www.kegg.jp/entry/${id})`
+/** Link text must not close the Markdown link or a surrounding table cell. */
+const linkLabel = (label: string) => label.replace(/[\[\]]/g, '').replace(/\|/g, '\\|')
+
+export function compoundLink(id: string): string {
+  return `[${id}](https://www.kegg.jp/entry/${id})`
+}
+
+export function pathwayUrl(id: string): string {
+  return `https://www.kegg.jp/pathway/${id}`
 }
 
 export function pathwayLink(id: string, label: string): string {
-  return `[${label.replace(/[\[\]]/g, '').replace(/\|/g, '\\|')} (${id})](https://www.kegg.jp/pathway/${id})`
+  return `[${linkLabel(label)} (${id})](${pathwayUrl(id)})`
 }
 
 export function keggSource(): string {

@@ -1,23 +1,20 @@
 /**
  * 分析上下文采集器（provider 注册表 + 各细分 get_* 工具的实现体）。
  *
- * 复用 services/zarr/zarrSharedState 的模块级共享状态（getSharedZarrContext /
- * metadataAttrsRef / polarityRef / pixelSpectrum），禁止调 useZarrIonImage()
- * 创建失步实例。
- *
- * 实例级数据（selectedIon / kmeans / annotations）由 VizWorkbench.vue 和注释面板
- * （useAnnotation）通过 registerContextProviders / unregisterContextProviders 注入。
+ * 数据集本身的状态直接读 services/zarr/zarrSharedState；页面实例里的数据（selectedIon /
+ * kmeans / annotations 等）由 VizWorkbench 和注释面板注册的 provider 提供。
  */
 
 import { readInstrument } from '@/features/datasets/constants/instruments'
 import type { PixelSpectrum } from '@/services/zarr/types/zarr'
 import {
-  getSharedZarrContext,
-  metadataAttrsRef,
-  polarityRef,
-  pixelSpectrum,
+  dataModeRef,
+  ionDims,
   meanSpectrumRef,
+  metadataAttrsRef,
   mzAxisRef,
+  pixelSpectrum,
+  polarityRef,
 } from '@/services/zarr/zarrSharedState'
 import type {
   AnalysisSelection,
@@ -56,48 +53,32 @@ export interface AnalysisContextProviders {
   } | null
   kmeans?: () => {
     k: number | null
-    clusterSizes: number[]
+    clusters: KmeansClusterView[]
+    /** 选中的簇，叠加图只画这些 */
     selectedIds: number[]
-    /** KMeans 完整视图（簇颜色/labels 可用性/computing/visible）与栅格 */
-    view?: {
-      clusters: KmeansClusterView[]
-      labelsAvailable: boolean
-      computing: boolean
-      visible: boolean
-      labels: () => Int32Array | null
-      rgb: () => Uint8Array | null
-      dims: () => { width: number; height: number } | null
-    }
+    computing: boolean
+    visible: boolean
+    /** 每个像素的颜色和簇编号（-1 = 背景）；还没有结果时为 null */
+    raster: { width: number; height: number; rgb: Uint8Array; labels: Int32Array } | null
   } | null
-  /**
-   * 注释行（一行 = 一个加合离子，空间分随后台评分逐步补全）。rows 按需构建：
-   * 每次发送都要的页面状态只读 count，不必把全部行展开一遍。weights 为本次运行的
-   * 总分权重（已归一化，用户可在注释条件里调）。panel 为 get_annotation 的
-   * 面板状态头与全量行（rank 升序稳定排序的分页口径读它，与表格筛选解耦）。
-   */
+  /** 注释结果（一行 = 一个加合离子，空间分随后台评分逐步补全） */
   annotations?: () => {
     count: number
+    /** 按需展开；内容固定在取得本对象的那一刻，之后重排或重跑不影响 */
     rows: () => AnnotationRow[]
-    /** Pin this row version now and defer projecting large candidate lists until needed. */
-    captureRows?: () => () => AnnotationRow[]
+    /** 本次运行的总分权重（已归一化，用户可在注释条件里调） */
     weights?: AnnotationScoreWeights
+    /** 面板状态头；与表格当前的筛选、排序无关的行从 rows 读 */
     panel?: () => Omit<AnnotationPanelState, 'rows'> | null
-    panelRows?: () => AnnotationRow[] | null
     /** id:rank 顺序指纹；空间评分补全可能改 rank，rank 选择器据此失效。
      *  行还没加载出来时返回 undefined——空签名不是「顺序」，不该被记为基线。 */
     orderSignature?: () => number | undefined
   } | null
-  /** UMAP 降维/聚类任务状态与栅格概要（不含逐点 embedding——量大且 LLM 用不上） */
-  umap?: () => {
-    ready: boolean
-    visible: boolean
-    computing: boolean
-    error: string | null
-    grid: { width: number; height: number }
-    /** UMAP 栅格与占用掩膜（get_umap 附图用；occupancy 独立于 RGB 颜色） */
-    rgb?: () => Uint8Array | null
-    occupancyMask?: () => Uint8Array | null
-  } | null
+  /** UMAP 任务状态与栅格（不含逐点 embedding——量大且 LLM 用不上） */
+  umap?: () => UmapSummary & {
+    /** occupancy：1 = 有嵌入点。有效点也可能是黑色，前景只看它；没有数据时为 null */
+    raster: { width: number; height: number; rgb: Uint8Array; occupancy: Uint8Array } | null
+  }
   /** 右侧数据集信息面板整体（get_dataset / get_page.dataset 用） */
   datasetInfo?: () => DatasetInfo | null
   /** 页头状态徽章（get_page.header 用；get_dataset 不含） */
@@ -166,32 +147,32 @@ export function buildAnalysisSelection() {
 // ---- 数据集段构建 ----
 
 export function buildDatasetOverview(): DatasetOverview | undefined {
-  const shared = getSharedZarrContext()
+  const dataMode = dataModeRef.value
+  const dims = ionDims.value
   const attrs = metadataAttrsRef.value
-
-  if (!shared.dataMode || !shared.ionShape) return undefined
+  if (!dataMode || !dims) return undefined
 
   // 极性展示归一：识别 +/pos/大小写等写法；无法识别保留原文（ref 优先，回退 metadata）
   const rawPolarity = polarityRef.value || attrs?.polarity
 
   const overview: DatasetOverview = {
-    dataMode: shared.dataMode,
-    width: shared.ionShape.width,
-    height: shared.ionShape.height,
-    rowAxis: shared.rowAxis ?? undefined,
+    dataMode,
+    width: dims.width,
+    height: dims.height,
     name: attrs?.name,
     filename: attrs?.filename,
     pixelCount: attrs?.spectrum_count_num,
-    pixelSizeHorizontal: attrs?.pixel_size_horizontal,
-    pixelSizeVertical: attrs?.pixel_size_vertical,
+    // 0 表示没填
+    pixelSizeHorizontal: attrs?.pixel_size_horizontal || undefined,
+    pixelSizeVertical: attrs?.pixel_size_vertical || undefined,
     ...readInstrument(attrs?.instrument_model, attrs?.analyzer),
     ionisationSource: attrs?.ionisation_source,
     polarity: normalizePolarityValue(rawPolarity) ?? rawPolarity,
   }
 
   // continuous 模式：补充 m/z 轴信息（首尾取 min/max：轴约定升序，防降序数据出现 mzMin > mzMax）
-  const mzAxis = shared.mzAxis
-  if (shared.dataMode === 'continuous' && mzAxis?.length) {
+  const mzAxis = mzAxisRef.value
+  if (dataMode === 'continuous' && mzAxis?.length) {
     const first = mzAxis[0]!
     const last = mzAxis[mzAxis.length - 1]!
     overview.mzMin = Math.min(first, last)
@@ -223,15 +204,11 @@ function captureAnnotations() {
   const state = providers.annotations?.()
   if (!state) return null
   const panel = state.panel?.()
-  const header = panel ? panelCopy({ ...panel, weights: state.weights ?? null }) : null
-  if (state.captureRows) {
-    const project = state.captureRows()
-    let rows: AnnotationRow[] | undefined
-    return { panel: header, rows: () => (rows ??= project()), pageRows: undefined }
+  let rows: AnnotationRow[] | undefined
+  return {
+    panel: panel ? panelCopy({ ...panel, weights: state.weights ?? null }) : null,
+    rows: () => (rows ??= state.rows()),
   }
-  // Older providers can read mutable state, so materialize their rows now.
-  const rows = panelCopy(state.rows())
-  return { panel: header, rows: () => rows, pageRows: panelCopy(state.panelRows?.()) }
 }
 
 /** Runtime-only inputs captured synchronously before admission. Never persist
@@ -276,9 +253,9 @@ export function captureTurnPage(
     mean: meanSpectrumRef.value,
     hasKmeans: hasKmeansContext(),
     kmeans: panelCopy(buildKmeansState()),
-    kmeansOverlay: getKmeansOverlayData(),
+    kmeansRaster: getKmeansRaster(),
     umap: buildUmapState(),
-    umapOverlay: getUmapOverlayData(),
+    umapRaster: getUmapRaster(),
     annotations: captureAnnotations(),
   }
 }
@@ -365,41 +342,12 @@ export function buildMeanSpectrumPeakWindow(
 
 // ---- KMeans 段 ----
 
-/** KMeans 完整状态（get_kmeans）：簇带颜色，view 缺省时退化为概要。 */
-export function buildKmeansState():
-  | {
-      k: number | null
-      clusters: KmeansClusterView[]
-      selectedIds: number[]
-      labelsAvailable: boolean
-      computing: boolean
-      visible: boolean
-    }
-  | undefined {
-  const p = providers.kmeans?.()
-  if (!p) return undefined
-  if (p.view) {
-    return {
-      k: p.k,
-      clusters: p.view.clusters,
-      selectedIds: p.selectedIds,
-      labelsAvailable: p.view.labelsAvailable,
-      computing: p.view.computing,
-      visible: p.view.visible,
-    }
-  }
-  return {
-    k: p.k,
-    clusters: p.clusterSizes.map((count, id) => ({
-      id,
-      color: [0, 0, 0] as [number, number, number],
-      count,
-    })),
-    selectedIds: p.selectedIds,
-    labelsAvailable: p.clusterSizes.length > 0,
-    computing: false,
-    visible: false,
-  }
+/** KMeans 完整状态（get_kmeans） */
+export function buildKmeansState() {
+  const state = providers.kmeans?.()
+  if (!state) return undefined
+  const { k, clusters, selectedIds, raster, computing, visible } = state
+  return { k, clusters, selectedIds, labelsAvailable: raster !== null, computing, visible }
 }
 
 /**
@@ -410,36 +358,24 @@ export function hasKmeansContext(): boolean {
   return providers.kmeans != null
 }
 
-/** KMeans raster inputs for the optional transparent overlay attachment. */
-export function getKmeansOverlayData() {
-  const p = providers.kmeans?.()
-  const view = p?.view
-  if (!view) return undefined
-  const rgb = view.rgb()
-  const labels = view.labels()
-  const dims = view.dims()
-  if (!rgb || !labels || !dims) return undefined
-  return { rgb, labels, dims: { ...dims }, visibleIds: new Set(p!.selectedIds) }
-}
-
-/** UMAP raster inputs for the optional transparent overlay attachment. */
-export function getUmapOverlayData() {
-  const p = providers.umap?.()
-  if (!p?.rgb || !p.occupancyMask) return undefined
-  const rgb = p.rgb()
-  const occupancy = p.occupancyMask()
-  if (!rgb || !occupancy) return undefined
-  return { rgb, occupancy, dims: { ...p.grid } }
+/** get_kmeans 附图用的栅格；还没有结果时为 null */
+export function getKmeansRaster() {
+  return providers.kmeans?.()?.raster ?? null
 }
 
 // ---- UMAP 段 ----
 
-/** Raster accessors belong to the overlay, never to the model's summary. */
+/** The raster belongs to the attached image, never to the model's summary. */
 export function buildUmapState(): UmapSummary | undefined {
-  const value = providers.umap?.()
-  if (!value) return undefined
-  const { ready, visible, computing, error, grid } = value
-  return { ready, visible, computing, error, grid: { ...grid } }
+  const state = providers.umap?.()
+  if (!state) return undefined
+  const { ready, visible, computing, error, grid } = state
+  return { ready, visible, computing, error, grid }
+}
+
+/** get_umap 附图用的栅格；还没加载时为 null */
+export function getUmapRaster() {
+  return providers.umap?.().raster ?? null
 }
 
 // ---- 单像素谱段（任意 rank 窗口） ----
@@ -521,10 +457,7 @@ export function getAnnotationWindow(
   rankTo: number,
   turn?: TurnPage,
 ): { window: AnnotationRankRange; rows: AnnotationRow[] } | undefined {
-  const annotation = turn ? null : providers.annotations?.()
-  const rows = turn
-    ? (turn.annotations?.pageRows ?? turn.annotations?.rows())
-    : (annotation?.panelRows?.() ?? annotation?.rows())
+  const rows = getAnnotationRows(turn)
   if (!rows) return undefined
   const sorted = [...rows].sort((a, b) => a.rank - b.rank)
   const total = sorted.length
@@ -623,7 +556,7 @@ export function buildPageHeader(): { datasetName: string; status: string } | und
   return providers.pageHeader?.() ?? undefined
 }
 
-/** get_ion 的完整离子视图：优先 provider 的 view（含显示参数/通道/ROI），缺省退化为选中 + 统计。 */
+/** get_ion 的完整离子视图：页面上的离子带显示参数、通道和 ROI；工具按 m/z 重读的只有统计。 */
 export function buildIonState(
   ion = getSelectedIon(),
 ): { view: IonView; matrix: Float32Array; width: number; height: number } | undefined {
@@ -637,12 +570,11 @@ export function buildIonState(
       height: ion.height,
     }
   }
-  // provider 未给 view（旧接线/测试桩）：退化为最小视图
   return {
     view: {
       mz: ion.mz,
       tolerance: ion.tolerance,
-      dataMode: getSharedZarrContext().dataMode ?? 'continuous',
+      dataMode: dataModeRef.value ?? 'continuous',
       display: {
         colormap: '',
         intensityScale: '',
@@ -665,44 +597,9 @@ export function buildIonState(
 
 // ---- 汇总 ----
 
-/**
- * 页面实时状态汇总（turn-start binding 捕获的数据源）。
- *
- * 只读 provider 的直接字段与共享 ref，**不做任何重统计**（矩阵遍历/排序），
- * 可安全地在每次工具调用时实时求值。重统计（分位数/热点/top 峰/注释明细）
- * 由各细分 get_* 工具按需承担。
- */
+/** 提问时随数据身份一起捕获的页面状态；不做矩阵统计，明细由各 get_* 工具按需计算。 */
 export function buildPageState(): PageState {
-  const state: PageState = {}
-
-  const dataset = buildDatasetOverview()
-  if (dataset) state.dataset = dataset
-
-  const ion = selectedIonTarget()
-  if (ion) state.selectedIon = ion
-
-  const kmeans = providers.kmeans?.()
-  if (kmeans) {
-    const clusters = kmeans.view?.clusters.length ?? kmeans.clusterSizes.length
-    state.kmeans = {
-      k: kmeans.k,
-      clusterCount: clusters,
-      selectedCount: kmeans.selectedIds.length,
-    }
-  }
-
-  const umap = providers.umap?.()
-  if (umap) {
-    state.umap = { ready: umap.ready, computing: umap.computing, error: umap.error != null }
-  }
-
-  const annotations = providers.annotations?.()
-  if (annotations) state.annotationCount = annotations.count
-
-  const shared = getSharedZarrContext()
-  state.meanSpectrumAvailable = !!(shared.meanChartData && shared.meanChartData.length > 0)
-
-  return state
+  return { dataset: buildDatasetOverview(), selectedIon: selectedIonTarget() }
 }
 
 /** 极性同义词归一：'+'/'pos'/大小写等写法 → 'positive'/'negative'；无法识别返回 undefined */

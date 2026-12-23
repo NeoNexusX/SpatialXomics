@@ -9,7 +9,7 @@ export interface File {
   name: string
 
   // Basic metadata
-  filename?: string // original filename
+  filename: string // original filename
   fileType?: string // file_type
   experimentType?: string // experiment_type
 
@@ -30,40 +30,30 @@ export interface File {
 
   // Technical
   sizeBytes?: number
-  storageType?: string
-  // backend returns verification code (MD5) in `file_verify_code`; frontend uses `hashMd5`
-  hashMd5?: string
 
   // Experiment / instrument
-  instrumentTypes?: string[]
   instrumentModel?: string
   polarity?: string
   ionSource?: string
   analyzer?: string
   pixelSizeHorizontal?: number
   pixelSizeVertical?: number
-  resolvingPower?: number | string
+  resolvingPower?: number
 
   // MS acquisition
   spectrumMode?: string // 'profile' | 'centroid'
   storageMode?: string // 'continuous' | 'processed'
-  mz?: number | string // target m/z for resolving power
+  mz?: number // target m/z for resolving power
 
   // Submission info
   submitTime: string // ISO string
   submitter: string
-  institution?: string
 
   status: string // 'uploading' | 'completed' | 'failed' - from backend
   isPublic: boolean
 
   // Visualization / Zarr
-  defaultRunId?: string | number | null  // 关联的可视化任务 run_id
-  runStatus?: string | null              // 可视化任务状态：pending/running/completed/failed
-
-  // UI
-  // Keep raw backend object if needed
-  raw?: any
+  defaultRunId?: string | number | null // 关联的可视化任务 run_id
 }
 
 // ── API response types (separated from api/datasetApi.ts) ──
@@ -79,20 +69,43 @@ export interface DownloadRawResponse {
   files: DownloadRawEntry[]
 }
 
-// Collection 响应中的成员行（后端模型 FilePublic，snake_case 原样）。
-// 字段清单以接口实测为准；消费方（collectionMapper）对缺字段做默认值兜底。
+type Text = string | null
+
+/**
+ * 后端的文件记录（FilePublic），列表、详情和集合成员都是它；缺的字段由 datasetMapper 补默认值。
+ * 数值字段不可为空，0 表示没填。
+ */
 export interface FilePublicResponse {
   public_id: string
-  image_path?: string | null
-  filename?: string | null
+  filename?: Text
+  file_type?: Text
   size?: number | null
-  status?: string | null
+  status?: Text
   is_public?: boolean
-  experiment_type?: string | null
-  instrument_model?: string | null
-  analyzer?: string | null
-  organism?: string | null
-  [key: string]: unknown
+  image_path?: Text
+  default_run_id?: number | null
+  uploaded_at?: Text
+  first_uploaded_by?: Text
+  experiment_type?: Text
+  organism?: Text
+  organism_part?: Text
+  condition?: Text
+  sample_growth_conditions?: Text
+  sample_stabilization?: Text
+  tissue_modification?: Text
+  maldi_matrix?: Text
+  maldi_matrix_application?: Text
+  solvent?: Text
+  polarity?: Text
+  ionisation_source?: Text
+  instrument_model?: Text
+  analyzer?: Text
+  pixel_size_horizontal?: number
+  pixel_size_vertical?: number
+  resolving_power?: number
+  mz?: number
+  spectrum_mode?: Text
+  storage_mode?: Text
 }
 
 // POST /processes/mine 列表里的一条处理记录

@@ -2,7 +2,7 @@
  * 注释面板的状态与流程。三样输入：
  *  - 峰（待注释的对象）：数据集平均轴上的点，强度取平均谱。强度为 0 的点不参与匹配，
  *    其余按强度从小到大排、去掉最低的 n%（滑动条，utils/annotation/peaks）
- *  - 注释库（被匹配的对象）：用户选择的本地库 CSV（dbStore 记住），网站不提供数据库
+ *  - 注释库（被匹配的对象）：用户选择的库 CSV，见 useAnnotationDb
  *  - 条件：采集元数据（useResultMeta 的 acquisition）推出的极性、容差、加合物
  * 条件在主线程实时解析；库 CSV 的解析与匹配、打分、FDR 都在 worker 里跑；空间评分的
  * 离子图由 useAnnotationSpatial 在主线程读取后交给 worker。
@@ -11,35 +11,21 @@
  * 表格一行 = 一个加合离子；同一分子的其他加合离子通过 moleculeId 关联，可互相跳转。
  */
 
-import { computed, onUnmounted, ref, shallowRef, watch, type InjectionKey, type Ref } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch, type InjectionKey, type Ref } from 'vue'
+import { useTimeoutFn } from '@vueuse/core'
 import {
   dataModeRef,
   meanSpectrumRef,
   mzAxisRef,
   spectrumError,
-} from '@/features/vizworkbench/composables/useZarrIonImage'
+} from '@/services/zarr/zarrSharedState'
+import { useAnnotationDb } from '@/features/vizworkbench/composables/useAnnotationDb'
 import { useAnnotationSpatial } from '@/features/vizworkbench/composables/useAnnotationSpatial'
 import {
   buildAcquisitionContext,
   normalizePolarity,
 } from '@/features/vizworkbench/utils/annotation/acquisitionContext'
 import { resolveAdducts } from '@/features/vizworkbench/utils/annotation/adductRules'
-import { AnnotationDbCsvError } from '@/features/vizworkbench/utils/annotation/annotationDb'
-import { decodeCsvBytes } from '@/features/vizworkbench/utils/annotation/csv'
-import {
-  clearStoredDb,
-  loadPlatformFile,
-  loadStoredDb,
-  savePlatformFile,
-  saveStoredDb,
-} from '@/features/vizworkbench/utils/annotation/dbStore'
-import {
-  hasPermission,
-  pickSaveHandle,
-  readHandleFile,
-  supportsFileHandles,
-  writeHandleBytes,
-} from '@/features/vizworkbench/utils/annotation/platformFile'
 import { createEngineClient } from '@/features/vizworkbench/utils/annotation/engineClient'
 import {
   adductLabel,
@@ -64,15 +50,13 @@ import {
   normalizeScoreRatio,
 } from '@/features/vizworkbench/utils/annotation/score'
 import {
-  sharedAnnotationIons,
-  sharedAnnotationMolecules,
+  annotationIons,
+  annotationMolecules,
 } from '@/features/vizworkbench/utils/annotation/sharedResults'
 import { resolveTolerance } from '@/features/vizworkbench/utils/annotation/tolerance'
 import type { Acquisition } from '@/features/vizworkbench/types/acquisition'
-import type { DatabaseCsvImport } from '@/features/databases/types/database'
 import type {
   AdductOverride,
-  AnnotationDbInfo,
   AnnotationResult,
   IonAnnotation,
   IonPatch,
@@ -89,8 +73,9 @@ import {
 } from '@/features/agent/bridge/analysisContext'
 import type { AnnotationRow } from '@/features/agent/bridge/analysisTypes'
 import { STORAGE_KEYS } from '@/shared/config/storageKeys'
-import { downloadBlob } from '@/shared/utils/download'
+import { downloadCsv } from '@/shared/utils/download'
 import { fnv1a } from '@/shared/utils/fnv1a'
+import { readJson, writeJson } from '@/shared/utils/jsonStorage'
 import { useToast } from '@/shared/composables/useToast'
 import { t } from '@/i18n'
 
@@ -100,7 +85,6 @@ export type QLevel = 'all' | 0.05 | 0.1 | 0.2
  * 同一档里都按排名
  */
 export type AnnotationSortKey = 'total' | 'q' | 'spatial' | 'error' | 'mz' | 'intensity' | 'origin'
-export type DbState = 'idle' | 'loading' | 'ready' | 'error'
 export type RunState = 'idle' | 'running' | 'done' | 'error'
 /** 平均谱：加载中 / 数据集没有（或和 m/z 轴对不上）/ 可用 */
 export type MeanState = 'loading' | 'missing' | 'ready'
@@ -117,23 +101,6 @@ interface StoredSettings {
   spatialPct?: number
   /** 总分权重比例（质量 : 加合适配度 : 空间，各 0.1–9.8，和为 10）；缺省 = 默认比例 */
   weights?: ScoreWeights
-}
-
-function readSettings(runId: string): StoredSettings | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.annotationSettings + runId)
-    return raw ? (JSON.parse(raw) as StoredSettings) : null
-  } catch {
-    return null
-  }
-}
-
-function writeSettings(runId: string, s: StoredSettings): void {
-  try {
-    localStorage.setItem(STORAGE_KEYS.annotationSettings + runId, JSON.stringify(s))
-  } catch {
-    // 存储不可用时只是不记住设置
-  }
 }
 
 function normalizeSpatialPct(value: number | null | undefined): number {
@@ -170,39 +137,43 @@ function buildSearchText(
 }
 
 export function useAnnotation(opts: {
-  runId: Ref<string>
+  runId: string
   acquisition: Ref<Acquisition>
   selectedMzIndex: Ref<number>
   selectMzIndex: (idx: number) => void | Promise<void>
 }) {
   const { showToast } = useToast()
-  let disposed = false
   /** 当前运行的编号；worker 回来的旧编号消息直接丢弃 */
   let runKey = 0
   // 每个空间任务一条 patch；合并后每 200 ms 替换一次数组，避免几百次逐条替换
   let patchQueue: SpatialPatch[] = []
-  let patchTimer: ReturnType<typeof setTimeout> | null = null
+  const patchTimer = useTimeoutFn(flushPatches, 200, { immediate: false })
 
   const engine = createEngineClient({
     onResult: (key, result) => {
-      if (key === runKey && !disposed) applyResult(result)
+      if (key === runKey) applyResult(result)
     },
     onPatch: (key, patch) => {
-      if (key === runKey && !disposed) queuePatch(patch)
+      if (key === runKey) queuePatch(patch)
     },
     onError: (key, message) => {
-      if (key !== runKey || disposed) return
+      if (key !== runKey) return
       runState.value = 'error'
       runError.value = message
     },
   })
 
-  // ---- 条件 ----------------------------------------------------------------
-  const polarityOverride = ref<'positive' | 'negative' | null>(null)
-  const tolValue = ref<number | null>(null)
-  const tolUnit = ref<'ppm' | 'Da'>('ppm')
-  const spatialPct = shallowRef(DEFAULT_ENGINE_CONFIG.spatialPct)
-  const adductOverrides = ref<Partial<Record<AdductId, AdductOverride>>>({})
+  const database = useAnnotationDb(engine)
+  const { db, importingDb } = database
+
+  // ---- 条件（初值取这个结果页上次用的） ----------------------------------------
+  const settingsKey = STORAGE_KEYS.annotationSettings + opts.runId
+  const saved = readJson<StoredSettings>(settingsKey)
+  const polarityOverride = ref(saved?.polarity ?? null)
+  const tolValue = ref(saved?.tolValue ?? null)
+  const tolUnit = ref(saved?.tolUnit ?? 'ppm')
+  const spatialPct = shallowRef(normalizeSpatialPct(saved?.spatialPct))
+  const adductOverrides = ref(saved?.overrides ?? {})
 
   function setSpatialPct(value: number | null): void {
     spatialPct.value = normalizeSpatialPct(value)
@@ -212,7 +183,7 @@ export function useAnnotation(opts: {
    * 面板上输入的权重比例（每项 0.1–9.8，和须为 10）；运行时除以三项之和得到总分权重。
    * 一次只能改一项，改的过程中和可以暂时不为 10，此时不能开始（blockedReason = 'weights'）
    */
-  const scoreRatio = shallowRef<ScoreWeights>({ ...DEFAULT_SCORE_RATIO })
+  const scoreRatio = shallowRef(storedScoreRatio(saved?.weights))
   const scoreRatioValid = computed(() => isValidScoreRatio(scoreRatio.value))
   const scoreWeights = computed(() => normalizeScoreRatio(scoreRatio.value))
   const hasCustomScoreRatio = computed(() =>
@@ -221,12 +192,10 @@ export function useAnnotation(opts: {
     ),
   )
 
-  /** 改一项比例：null = 这一项恢复默认；超出单项范围时不改，返回 false */
-  function setScoreRatio(key: keyof ScoreWeights, value: number | null): boolean {
+  /** 改一项比例：null = 这一项恢复默认；超出单项范围时不改 */
+  function setScoreRatio(key: keyof ScoreWeights, value: number | null): void {
     const v = value ?? DEFAULT_SCORE_RATIO[key]
-    if (!isValidScoreRatioPart(v)) return false
-    scoreRatio.value = { ...scoreRatio.value, [key]: v }
-    return true
+    if (isValidScoreRatioPart(v)) scoreRatio.value = { ...scoreRatio.value, [key]: v }
   }
 
   function resetScoreRatio(): void {
@@ -269,7 +238,7 @@ export function useAnnotation(opts: {
   })
 
   // ---- 峰：平均轴上强度 > 0 的点，去掉强度最低的 cutPct% ------------------------
-  const cutPct = ref(0)
+  const cutPct = ref(Math.min(MAX_CUT_PCT, Math.max(0, saved?.cutPct ?? 0)))
 
   /** 平均强度 > 0 的点按强度排好序；只在换数据集或平均谱时重算，拖滑动条不用重排 */
   const ranked = computed(() => {
@@ -296,232 +265,11 @@ export function useAnnotation(opts: {
     return spectrumError.value || meanSpectrumRef.value ? 'missing' : 'loading'
   })
 
-  // ---- 注释库 --------------------------------------------------------------
-  const dbState = ref<DbState>('idle')
-  /** 当前库的库名与分子式数（库本身在 worker 里解析和持有） */
-  const db = shallowRef<AnnotationDbInfo | null>(null)
-  /** 库每换一次加一，用来判断要不要重跑 */
-  const dbRevision = ref(0)
-  const importingDb = ref(false)
-  /** 本次导入来自哪里：文件 / 平台库；null = 没有进行中的导入（按钮各显各的 spinner） */
-  const importingKind = ref<'file' | 'platform' | null>(null)
-  /** 平台库整库 CSV 的下载进度（字节）；仅在平台导入的下载阶段非 null */
-  const platformFetch = shallowRef<{ loaded: number; total: number } | null>(null)
-  /** 最近一次换库的请求编号：晚到的旧请求结果直接丢弃 */
-  let dbRequest = 0
-  /** 恢复与导入排队依次进行：worker 按收到的顺序换库，界面按同一顺序更新，两边的当前库一致 */
-  let dbQueue: Promise<void> = Promise.resolve()
-
-  function queueDb(task: () => Promise<void>): Promise<void> {
-    const next = dbQueue.then(task)
-    dbQueue = next.catch(() => {})
-    return next
-  }
-
-  function applyDb(info: AnnotationDbInfo): void {
-    db.value = info
-    dbRevision.value++
-    dbState.value = 'ready'
-  }
-
-  /** 仅恢复用户此前选择的本地库；没有保存的库时等待用户选择 CSV */
-  function ensureDb(): Promise<void> {
-    if (dbState.value === 'loading' || dbState.value === 'ready') return Promise.resolve()
-    const request = ++dbRequest
-    dbState.value = 'loading'
-    const stale = () => disposed || request !== dbRequest
-    return queueDb(async () => {
-      try {
-        const stored = await loadStoredDb()
-        if (stale()) return
-        if (stored) {
-          let info: AnnotationDbInfo
-          try {
-            info = await engine.loadDb(stored.fileName, stored.text)
-          } catch {
-            // 解析期间清除了库：存储和状态都不再动
-            if (stale()) return
-            void clearStoredDb()
-            dbState.value = 'error'
-            return
-          }
-          if (!stale()) applyDb(info)
-          return
-        }
-        dbState.value = 'idle'
-      } catch {
-        if (!stale()) dbState.value = 'error'
-      }
-    })
-  }
-
-  function dbErrorText(e: unknown): string {
-    if (e instanceof AnnotationDbCsvError) {
-      if (e.code === 'empty') return t('vizworkbench.annotation.dbCsvEmpty')
-      if (e.code === 'noFormulaColumn') return t('vizworkbench.annotation.dbCsvNoFormula')
-      return t('vizworkbench.annotation.dbCsvNoRows')
-    }
-    return t('vizworkbench.annotation.readFailed')
-  }
-
-  /** 解析、换上并记住一个库 CSV（本地文件与平台库导入共用尾段） */
-  async function loadAndRememberDb(fileName: string, text: string, reused = false): Promise<void> {
-    const info = await engine.loadDb(fileName, text)
-    if (disposed) return
-    dbRequest++
-    applyDb(info)
-    showToast(
-      reused
-        ? t('vizworkbench.annotation.platformReused', { file: fileName, count: info.count })
-        : t('vizworkbench.annotation.dbImported', { file: fileName, count: info.count }),
-      'success',
-    )
-    void saveStoredDb({ fileName, text })
-  }
-
-  /** UTF-8 字节 → CSV 文本（写盘与解析共用同一份字节） */
-  function bytesToText(bytes: Uint8Array): string {
-    // 切片取出精确范围的 ArrayBuffer（decodeCsvBytes 只收 ArrayBuffer）
-    const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-    return decodeCsvBytes(buf as ArrayBuffer)
-  }
-
-  /** 用户通过按钮选择库 CSV；在本地读取并记住它，下次打开直接用 */
-  function importDbFile(file: File): Promise<void> {
-    importingDb.value = true
-    importingKind.value = 'file'
-    return queueDb(async () => {
-      try {
-        const text = decodeCsvBytes(await file.arrayBuffer())
-        await loadAndRememberDb(file.name, text)
-      } catch (e) {
-        showToast(dbErrorText(e), 'error')
-      } finally {
-        importingDb.value = false
-        importingKind.value = null
-      }
-    })
-  }
-
-  /** 平台库导入前的本地文件准备结果 */
-  type PlatformFilePrep =
-    /** 已保存的本地副本新鲜：直接复用，不下载 */
-    | { kind: 'reuse'; name: string; text: string }
-    /** 需要下载；handle 非空时下载后写回，null 表示不落盘（不支持/无权限） */
-    | { kind: 'download'; handle: FileSystemFileHandle | null }
-    /** 用户在「另存为」里取消：整个导入中止 */
-    | { kind: 'cancelled' }
-
-  /**
-   * 句柄相关的准备必须在点击手势内尽早执行（showSaveFilePicker / requestPermission
-   * 都要求 transient activation），因此只有 IndexedDB 读取和本地磁盘判断，网络探测
-   * 放在最后且失败不阻断——后端不可用时仍可复用已保存的文件。
-   */
-  async function preparePlatformFile(
-    db: DatabaseCsvImport,
-    sourceId: string,
-  ): Promise<PlatformFilePrep> {
-    if (!supportsFileHandles()) return { kind: 'download', handle: null }
-
-    try {
-      const stored = await loadPlatformFile(sourceId)
-      if (stored) {
-        const readable = await hasPermission(stored.handle, 'read')
-        const file = readable ? await readHandleFile(stored.handle) : null
-        if (file) {
-          // 探测只是新鲜度参考：大小一致即复用；探测失败（如服务不可用）也继续用本地副本
-          let fresh = true
-          try {
-            const info = await db.probe?.()
-            if (info && file.size !== info.size) fresh = false
-          } catch (e) {
-            console.warn('platform database probe failed, reusing the saved file:', e)
-          }
-          if (fresh) {
-            return {
-              kind: 'reuse',
-              name: file.name,
-              text: decodeCsvBytes(await file.arrayBuffer()),
-            }
-          }
-          // 过期：有写权限就下载后覆盖原文件；没有则只导入、不落盘
-          const writable = await hasPermission(stored.handle, 'readwrite')
-          return { kind: 'download', handle: writable ? stored.handle : null }
-        }
-        // 文件被删/改名/移动：让用户重新选保存位置
-      }
-
-      const handle = await pickSaveHandle(db.suggestedFileName)
-      return handle ? { kind: 'download', handle } : { kind: 'cancelled' }
-    } catch (e) {
-      // 文件 API 的意外失败（安全策略等）不阻断导入：退回在线拉取、不落盘
-      console.error('platform database file preparation failed, falling back to download:', e)
-      return { kind: 'download', handle: null }
-    }
-  }
-
-  /**
-   * 从平台数据库导入（/database 页注册了 csvImport 的库，当前 HMDB）。
-   *
-   * Chromium（File System Access API）：整库 CSV 以文件形式保存到用户选定位置
-   * （「另存为」默认下载文件夹），句柄记在 IndexedDB；再次导入（包括删掉当前库
-   * 之后）直接读已保存的文件、不重新下载——文件被删或过期才重新拉取并覆盖。
-   * 其他浏览器（Firefox/Safari）：在线拉取后直接解析导入，不落盘（与之前一致）。
-   *
-   * label 为库的显示名（点击时按当前语言取），作为导入后的库标签。
-   */
-  function importPlatformDb(db: DatabaseCsvImport, label: string, sourceId: string): Promise<void> {
-    importingDb.value = true
-    importingKind.value = 'platform'
-    platformFetch.value = null
-    // 先发起准备（手势窗口内），再排进换库队列
-    const prepared = preparePlatformFile(db, sourceId)
-    return queueDb(async () => {
-      try {
-        const prep = await prepared
-        if (prep.kind === 'cancelled') return
-        if (prep.kind === 'reuse') {
-          await loadAndRememberDb(label.trim() || prep.name, prep.text, true)
-          return
-        }
-        const { fileName, bytes } = await db.fetch((loaded, total) => {
-          platformFetch.value = { loaded, total }
-        })
-        if (prep.handle && (await writeHandleBytes(prep.handle, bytes))) {
-          void savePlatformFile(sourceId, { handle: prep.handle, size: bytes.byteLength })
-        }
-        await loadAndRememberDb(label.trim() || fileName, bytesToText(bytes))
-      } catch (e) {
-        if (e instanceof AnnotationDbCsvError) {
-          showToast(dbErrorText(e), 'error')
-        } else {
-          console.error('platform database import failed:', e)
-          showToast(t('vizworkbench.annotation.platformImportFailed'), 'error')
-        }
-      } finally {
-        importingDb.value = false
-        importingKind.value = null
-        platformFetch.value = null
-      }
-    })
-  }
-
-  /** 清除当前浏览器保存的用户库，等待重新选择 CSV */
-  function clearDb(): void {
-    dbRequest++
-    void clearStoredDb()
-    db.value = null
-    dbRevision.value++
-    dbState.value = 'idle'
-  }
-
   // ---- 运行 ----------------------------------------------------------------
-  /** 当前条件是否由用户点击按钮开始过；不保存或自动恢复 */
-  const started = ref(false)
   const runState = ref<RunState>('idle')
   const runError = ref<string | null>(null)
-  const ions = shallowRef<IonAnnotation[]>([])
-  const molecules = shallowRef<Map<number, Molecule>>(new Map())
+  const ions = annotationIons
+  const molecules = annotationMolecules
   /** 峰对 → Pearson（空间评分逐步补全） */
   const pairR = shallowRef<Map<string, number | null>>(new Map())
   /** 详情卡按需算的峰对（只展示，不计入总分） */
@@ -534,23 +282,12 @@ export function useAnnotation(opts: {
 
   const ionById = computed(() => new Map(ions.value.map((i) => [i.id, i])))
 
-  // 发布到共享引用，供区域比较富集导出等跨面板消费者读取。
-  // useAnnotation 的所有更新都是引用替换（shallowRef 天然触发）。
-  watch(
-    [ions, molecules],
-    ([i, m]) => {
-      sharedAnnotationIons.value = i
-      sharedAnnotationMolecules.value = m
-    },
-    { immediate: true },
-  )
-
   const spatial = useAnnotationSpatial({
     tolerance: () => tolerance.value,
     send: (axis, image, width, height) => engine.spatial(runKey, axis, image, width, height),
   })
 
-  /** 开始了却跑不起来的原因（面板提示） */
+  /** 条件不全、不能开始的原因 */
   const blockedReason = computed<'polarity' | 'adducts' | 'weights' | null>(() => {
     if (!context.value.polarity) return 'polarity'
     if (enabledAdducts.value.length === 0) return 'adducts'
@@ -581,12 +318,11 @@ export function useAnnotation(opts: {
   function queuePatch(patch: SpatialPatch): void {
     patchQueue.push(patch)
     if (patch.final) flushPatches()
-    else patchTimer ??= setTimeout(flushPatches, 200)
+    else if (!patchTimer.isPending.value) patchTimer.start()
   }
 
   function flushPatches(): void {
-    if (patchTimer) clearTimeout(patchTimer)
-    patchTimer = null
+    patchTimer.stop()
     const queue = patchQueue
     patchQueue = []
     if (queue.length === 0) return
@@ -620,18 +356,12 @@ export function useAnnotation(opts: {
     pendingResort.value = 0
   }
 
-  /** 当前条件；含 runId：换了结果页，峰数相同也要清除旧结果 */
+  /** 当前条件；条件不全、不能开始时为 null */
   const runInputsKey = computed(() => {
-    const p = peaks.value
-    if (!available.value || !p || !db.value || dbState.value !== 'ready') return null
-    if (blockedReason.value) return null
+    if (!available.value || !peaks.value || !db.value || blockedReason.value) return null
     const tol = tolerance.value
     const w = scoreWeights.value
     return JSON.stringify([
-      opts.runId.value,
-      p.mz.length,
-      cutPct.value,
-      dbRevision.value,
       tol.value,
       tol.unit,
       spatialPct.value,
@@ -643,16 +373,14 @@ export function useAnnotation(opts: {
   function invalidateRun(): void {
     runKey++
     spatial.cancel()
-    if (patchTimer) clearTimeout(patchTimer)
-    patchTimer = null
+    patchTimer.stop()
     resetResult()
     runState.value = 'idle'
     runError.value = null
-    started.value = false
   }
 
-  // 条件和实际峰数据变化只使旧运行失效；不会自行启动。同步作废编号，忽略晚到的旧消息。
-  watch([runInputsKey, peaks], invalidateRun, { flush: 'sync' })
+  // 条件、峰或注释库变化只使旧运行失效；不会自行启动。同步作废编号，忽略晚到的旧消息。
+  watch([runInputsKey, peaks, db], invalidateRun, { flush: 'sync' })
 
   const canStart = computed(
     () => runInputsKey.value != null && !importingDb.value && runState.value !== 'running',
@@ -660,9 +388,8 @@ export function useAnnotation(opts: {
 
   function start(): void {
     const p = peaks.value
-    if (disposed || !p || !canStart.value) return
+    if (!p || !canStart.value) return
     invalidateRun()
-    started.value = true
     runState.value = 'running'
     engine.run({
       runKey,
@@ -674,7 +401,7 @@ export function useAnnotation(opts: {
         weights: { ...scoreWeights.value },
         spatialPct: spatialPct.value,
         // 同一结果页每次跑出的 decoy 相同
-        seed: fnv1a(opts.runId.value),
+        seed: fnv1a(opts.runId),
       },
     })
   }
@@ -691,10 +418,9 @@ export function useAnnotation(opts: {
   const sortKey = ref<AnnotationSortKey>('total')
   const sortReverse = ref(false)
 
-  let searchTimer: ReturnType<typeof setTimeout> | null = null
-  watch(search, (v) => {
-    if (searchTimer) clearTimeout(searchTimer)
-    searchTimer = setTimeout(() => (searchQuery.value = v.trim().toLowerCase()), 200)
+  watch(search, (text, _previous, onCleanup) => {
+    const timer = setTimeout(() => (searchQuery.value = text.trim().toLowerCase()), 200)
+    onCleanup(() => clearTimeout(timer))
   })
 
   const adductOptions = computed(() => [...new Set(ions.value.map((i) => i.adduct))])
@@ -810,7 +536,7 @@ export function useAnnotation(opts: {
       .pairOnDemand(a.axisIndex, b.axisIndex, DEFAULT_ENGINE_CONFIG.minPixels)
       .catch(() => null)
     // 条件变了，这对峰的下标和结果都属于上一次运行
-    if (!disposed && forRun === runKey) onDemandR.value = new Map(onDemandR.value).set(key, r)
+    if (forRun === runKey) onDemandR.value = new Map(onDemandR.value).set(key, r)
   }
 
   /** 悬停或滚动到的行：把它们所在分子组的空间任务提前 */
@@ -831,41 +557,15 @@ export function useAnnotation(opts: {
       return
     }
     const csv = buildAnnotationCsv(list, molecules.value, ionById.value, pairR.value)
-    downloadBlob(
-      new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }),
-      `${opts.runId.value || 'result'}_annotations.csv`,
-    )
+    downloadCsv(csv, `${opts.runId}_annotations.csv`)
     showToast(t('vizworkbench.annotation.exported', { count: list.length }), 'success')
   }
 
-  // ---- 按结果页恢复条件 ------------------------------------------------------
-  let restoring = false
-  watch(
-    opts.runId,
-    (id) => {
-      const s = id ? readSettings(id) : null
-      restoring = true
-      tolValue.value = s?.tolValue ?? null
-      tolUnit.value = s?.tolUnit ?? 'ppm'
-      spatialPct.value = normalizeSpatialPct(s?.spatialPct)
-      scoreRatio.value = storedScoreRatio(s?.weights)
-      adductOverrides.value = s?.overrides ?? {}
-      polarityOverride.value = s?.polarity ?? null
-      cutPct.value = Math.min(MAX_CUT_PCT, Math.max(0, s?.cutPct ?? 0))
-      started.value = false
-      restoring = false
-    },
-    { immediate: true },
-  )
-
-  // 进入面板时恢复用户自己的库；没有库时显示文件选择入口。
-  void ensureDb()
-
+  // ---- 按结果页记住条件 ------------------------------------------------------
   watch(
     [tolValue, tolUnit, spatialPct, scoreRatio, adductOverrides, polarityOverride, cutPct],
-    () => {
-      if (restoring || !opts.runId.value) return
-      writeSettings(opts.runId.value, {
+    () =>
+      writeJson(settingsKey, {
         tolValue: tolValue.value,
         tolUnit: tolUnit.value,
         spatialPct: spatialPct.value,
@@ -873,8 +573,7 @@ export function useAnnotation(opts: {
         overrides: adductOverrides.value,
         polarity: polarityOverride.value,
         cutPct: cutPct.value,
-      })
-    },
+      } satisfies StoredSettings),
   )
 
   // ---- SXO-Harness -------------------------------------------------------------
@@ -919,70 +618,57 @@ export function useAnnotation(opts: {
     }
   }
 
-  // Scoring, reranking and new results replace these shallow refs. Hold their
-  // original values so a delayed tool call cannot mix two annotation runs.
-  function agentRows(list = ions.value, library = molecules.value, index = ionById.value) {
-    return list.map((ion) => toAgentRow(ion, library, index))
-  }
-
-  function captureRows() {
-    const list = ions.value
-    const library = molecules.value
-    const index = ionById.value
-    return () => agentRows(list, library, index)
-  }
-
   registerContextProviders({
-    annotations: () =>
-      runState.value !== 'idle' || ions.value.length > 0
-        ? {
-            count: ions.value.length,
-            rows: agentRows,
-            captureRows,
-            weights: { ...scoreWeights.value },
-            // get_annotation 的面板状态头：与表格筛选/排序解耦（分页读全量 ions）
-            panel: () => ({
-              summary: summary.value,
-              conditions: {
-                tolValue: tolValue.value,
-                tolUnit: tolUnit.value,
-                cutPct: cutPct.value,
-                spatialPct: spatialPct.value,
-                polarityOverride: polarityOverride.value,
-                adductOverrides: { ...adductOverrides.value },
-                scoreRatio: { ...scoreRatio.value },
-              },
-              filters: {
-                qLevel: qLevel.value,
-                adductFilter: [...adductFilter.value],
-                siblingsOnly: siblingsOnly.value,
-                moleculeFilter: moleculeFilter.value,
-                searchQuery: searchQuery.value,
-                sortKey: sortKey.value,
-                sortReverse: sortReverse.value,
-              },
-              visibleRows: rows.value.length,
-              runState: runState.value,
-              dbInfo: db.value ? { label: db.value.label, count: db.value.count } : null,
-              peakStats: peakStats.value,
-            }),
-            // 还没有行时不给签名：首次注释运行中 runState 已非 idle 但 ions 为空，
-            // 记下空签名会在打分完成、行出现时变成「rank 变了」，把整轮后续的
-            // get_annotation / by_ranks / 通路扫描全部误判为失效。
-            orderSignature: () =>
-              ions.value.length
-                ? fnv1a(ions.value.map((ion) => `${ion.id}:${ion.rank}`).join('|'))
-                : undefined,
-          }
-        : null,
+    annotations: () => {
+      if (runState.value === 'idle' && !ions.value.length) return null
+      // Scoring, reranking and new results replace these shallow refs. Hold their
+      // current values so a delayed tool call cannot mix two annotation runs.
+      const list = ions.value
+      const library = molecules.value
+      const index = ionById.value
+      return {
+        count: list.length,
+        rows: () => list.map((ion) => toAgentRow(ion, library, index)),
+        weights: { ...scoreWeights.value },
+        // get_annotation 的面板状态头：与表格筛选/排序解耦（分页读全量 ions）
+        panel: () => ({
+          summary: summary.value,
+          conditions: {
+            tolValue: tolValue.value,
+            tolUnit: tolUnit.value,
+            cutPct: cutPct.value,
+            spatialPct: spatialPct.value,
+            polarityOverride: polarityOverride.value,
+            adductOverrides: { ...adductOverrides.value },
+            scoreRatio: { ...scoreRatio.value },
+          },
+          filters: {
+            qLevel: qLevel.value,
+            adductFilter: [...adductFilter.value],
+            siblingsOnly: siblingsOnly.value,
+            moleculeFilter: moleculeFilter.value,
+            searchQuery: searchQuery.value,
+            sortKey: sortKey.value,
+            sortReverse: sortReverse.value,
+          },
+          visibleRows: rows.value.length,
+          runState: runState.value,
+          dbInfo: db.value ? { label: db.value.label, count: db.value.count } : null,
+          peakStats: peakStats.value,
+        }),
+        // 还没有行时不给签名：首次注释运行中 runState 已非 idle 但 ions 为空，
+        // 记下空签名会在打分完成、行出现时变成「rank 变了」，把整轮后续的
+        // get_annotation / by_ranks / 通路扫描全部误判为失效。
+        orderSignature: () =>
+          list.length ? fnv1a(list.map((ion) => `${ion.id}:${ion.rank}`).join('|')) : undefined,
+      }
+    },
   })
 
-  onUnmounted(() => {
-    disposed = true
-    if (searchTimer) clearTimeout(searchTimer)
-    if (patchTimer) clearTimeout(patchTimer)
+  onScopeDispose(() => {
     engine.dispose()
     unregisterContextProviders(['annotations'])
+    resetResult()
   })
 
   return {
@@ -1013,17 +699,8 @@ export function useAnnotation(opts: {
     peakStats,
     meanState,
     // 注释库
-    dbState,
-    db,
-    importingDb,
-    importingKind,
-    platformFetch,
-    ensureDb,
-    importDbFile,
-    importPlatformDb,
-    clearDb,
+    ...database,
     // 运行与结果
-    started,
     canStart,
     start,
     blockedReason,

@@ -25,42 +25,23 @@ export interface ClusteringTaskResponse {
   filename: string
 }
 
-/** A loaded RGB image (H, W, 3) uint8 raster. */
-export interface ClusteringImage {
-  /** Row-major (H * W * channels) uint8 raster. */
-  data: Uint8Array
-  height: number
-  width: number
-  channels: number
-}
-
-/**
- * Raw UMAP embedding - the n×3 float32 matrix shipped by the backend.
- *
- * The backend analysis pipeline runs two steps (UMAP reduction + scaling) and
- * stores the result in the run's zarr `analysis/umap` group:
- *   - `coordinates`      uint32[n, 2]  - tissue-pixel grid (x, y), root coordinate_base
- *   - `scaled_embedding` float32[n, 3] - 3D embedding scaled to [0, 1]
- *
- * The third step — rasterizing the embedding onto the tissue grid, where each
- * pixel takes round(scaled_embedding * 255) as RGB — is done by the FRONTEND
- * (ClusteringZarrStore.rasterizeEmbedding). The matrix is also the input for
- * the local KMeans and the scatter / lasso view.
- */
+/** Raw UMAP embedding, one 3D vector per tissue pixel. Also the input of the local KMeans. */
 export interface UmapEmbedding {
-  /** Tissue-pixel grid coordinates (x, y), 0-based (the analysis library
-   *  normalizes before writing - the root coordinate_base does NOT apply). shape [n, 2], row-major. */
+  /** Tissue-pixel grid coordinates (x, y), 0-based: the root `coordinate_base` does not apply. */
   coordinates: Uint32Array
-  /** 3D UMAP embedding scaled to [0, 1]; round(v * 255) == the image RGB. shape [n, 3], row-major. */
+  /** 3D UMAP scaled to [0, 1], row-major. */
   scaledEmbedding: Float32Array
-  /** Number of tissue pixels (coordinates.length / 2). */
+  /** Number of tissue pixels. */
   count: number
 }
 
-/** Full UMAP result: the raw embedding plus the rasterized (H, W, 3) image. */
+/** A loaded UMAP result: the embedding and its raster on the ion-image grid. */
 export interface UmapData {
-  /** Synthesized (H, W, 3) uint8 raster - colors placed at tissue pixels. */
-  image: ClusteringImage
-  /** The raw embedding this raster was synthesized from. */
+  width: number
+  height: number
+  /** Row-major (H × W × 3) uint8 raster. */
+  rgb: Uint8Array
+  /** 1 = the pixel holds an embedding point. A valid point can be black, so this decides the foreground. */
+  occupancy: Uint8Array
   embedding: UmapEmbedding
 }

@@ -3,8 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/shared/api/httpClient', () => ({
   auth_api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
-  extractBackendError: (err: any, fallback?: string) =>
-    err?.response?.data?.detail ?? err?.message ?? fallback ?? 'Collection request failed',
+  extractBackendError: (err: Error) => err.message,
 }))
 
 // 422 的提示是本地化文案：预先加载英文语言包，断言保持英文原文
@@ -14,6 +13,7 @@ import { api, auth_api } from '@/shared/api/httpClient'
 import { loadCoreMessages, loadFeatureMessages } from '@/i18n'
 import {
   addMembers,
+  collectionErrorMessage,
   createCollection,
   deleteCollection,
   getPublicCollection,
@@ -138,10 +138,10 @@ describe('collectionApi', () => {
     expect(authPatch).toHaveBeenCalledWith(`/collections/${CID}`, { name: 'Y' })
   })
 
-  it('deleteCollection maps the {public_id, deleted} response', async () => {
+  it('deleteCollection calls the DELETE endpoint', async () => {
     authDelete.mockResolvedValueOnce({ data: { public_id: CID, deleted: true } })
-    const r = await deleteCollection(CID)
-    expect(r).toEqual({ publicId: CID, deleted: true })
+    await deleteCollection(CID)
+    expect(authDelete).toHaveBeenCalledWith(`/collections/${CID}`)
   })
 
   it('addMembers posts file_public_ids and returns full detail', async () => {
@@ -160,7 +160,7 @@ describe('collectionApi', () => {
     expect(authDelete).toHaveBeenCalledWith(`/collections/${CID}/members`, {
       data: { file_public_ids: ['qW3rT5yU7iO9pA1s', 'zX9cV8bN6mL4kJ2h'] },
     })
-    expect(r).toEqual({ publicId: CID, removed: ['qW3rT5yU7iO9pA1s'], skipped: ['zX9cV8bN6mL4kJ2h'] })
+    expect(r).toMatchObject({ removed: ['qW3rT5yU7iO9pA1s'], skipped: ['zX9cV8bN6mL4kJ2h'] })
   })
 
   it('reorderMembers patches the full-rewrite order endpoint', async () => {
@@ -180,41 +180,27 @@ describe('collectionApi', () => {
     expect(d.publicId).toBe(CID)
     expect(d.memberCount).toBe(1)
   })
+})
 
-  it('wraps axios errors into CollectionApiError with status and backend detail', async () => {
-    authDelete.mockRejectedValueOnce({
-      response: { status: 409, data: { detail: 'invalid collection members' } },
-      message: 'Request failed with status code 409',
-    })
-    const err = await deleteCollection(CID).catch((e) => e)
-    expect(err.status).toBe(409)
-    expect(err.backendMessage).toBe('invalid collection members')
-    expect(err.message).toBe('invalid collection members')
+describe('collectionErrorMessage', () => {
+  const apiError = (status: number, message: string) =>
+    Object.assign(new Error(message), { response: { status } })
+
+  it('shows the backend message', () => {
+    expect(collectionErrorMessage(apiError(409, 'invalid collection members'), 'x')).toBe(
+      'invalid collection members',
+    )
   })
 
-  // 422 的 detail 是 Pydantic 的英文技术信息（不带字段名）：界面只提示一句，原文进控制台
-  it('shows one localized sentence for 422 and logs the raw validation detail', async () => {
+  // 422 的说明是 Pydantic 的英文技术信息（不带字段名）：界面只提示一句，原文进控制台
+  it('shows one localized sentence for 422 and logs the raw validation message', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const detail = [
-      {
-        type: 'datetime_from_date_parsing',
-        loc: ['body', 'publish_time'],
-        msg: 'Input should be a valid datetime or date, input is too short',
-        input: '',
-      },
-    ]
-    authPatch.mockRejectedValueOnce({
-      response: { status: 422, data: { detail } },
-      message: 'Request failed with status code 422',
-    })
+    const raw = 'Input should be a valid datetime or date, input is too short'
 
-    const err = await updateCollection(CID, { title: 'x' }).catch((e) => e)
-
-    expect(err.status).toBe(422)
-    expect(err.message).toBe(
+    expect(collectionErrorMessage(apiError(422, raw), 'x')).toBe(
       'Some fields did not pass validation. Please check them and try again.',
     )
-    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('422'), detail)
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('422'), raw)
     consoleError.mockRestore()
   })
 })

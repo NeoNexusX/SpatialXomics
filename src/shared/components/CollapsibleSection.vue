@@ -11,7 +11,6 @@
  * collapse would drop the observer/render state on reopen.
  */
 import { ref, useId } from 'vue'
-import SvgIcon from '@/shared/components/SvgIcon.vue'
 
 defineProps<{ title: string }>()
 

@@ -10,9 +10,9 @@ Back to [Data Visualization](./data-visualization).
 
 ## Info
 
-Shows dataset metadata: Polarity, Instrument Model, Analyzer, Ionisation Source, Pixel Size, Resolving Power, Matrix, Matrix Application, Solvent, Spectrum Mode, Storage Mode.
+Shows dataset metadata: Polarity, Instrument Model, Analyzer, Ionisation Source, Pixel Size, Resolving Power, MALDI Matrix, Matrix Application, Solvent, Spectrum Mode, Storage Mode.
 
-Below it, **Biological & Sample Info** shows the sample details entered at upload: organism, organism part, condition, growth conditions, stabilization, and tissue modification.
+Below it, **Biological & Sample Info** shows the sample details entered at upload: organism, organism part, condition, stabilization, growth conditions, and tissue modification.
 
 These come from the source dataset, so they also appear for preprocessed results. Fields left empty at upload are not shown. **Preprocessing** at the end of the block lists the processing methods applied to this result (e.g., "Direct conversion (no preprocessing)").
 

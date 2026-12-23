@@ -1,4 +1,7 @@
+import type { IconType } from '@/shared/components/svgIcons'
+import type { LocalizedText } from './localizedText'
 import { zarrSettings, type ZarrConfig } from './zarr'
+
 /**
  * 运行时配置（人来编辑的 public/config.json）。
  *
@@ -19,8 +22,6 @@ import { zarrSettings, type ZarrConfig } from './zarr'
  *   与 features/datasets/utils/ionSourceRules.ts。
  */
 
-import type { LocalizedText } from './localizedText'
-
 /**
  * 侧边导航栏菜单项（config.json 的 `nav` 块）。
  *
@@ -33,7 +34,7 @@ import type { LocalizedText } from './localizedText'
  * 这些权限字段是「与」关系：必须同时满足；任意一个不满足即不显示。
  * 父级（group）若被过滤掉，其 children 也整体隐藏。
  */
-export interface NavVisibility {
+interface NavVisibility {
   /** 静态总开关；缺省视为 true。设为 false 时强制隐藏，覆盖所有动态条件 */
   active?: boolean
   /** 仅登录用户可见 */
@@ -80,8 +81,8 @@ export function filterNavItems(
 interface NavChild extends NavVisibility {
   /** 路由地址 */
   to: string
-  /** 图标名（对应 SvgIcon 的 IconType） */
-  icon: string
+  /** 图标名 */
+  icon: IconType
   /** 显示文案（可按语言分写） */
   label: LocalizedText
   /** 是否在新标签页中打开（用 <a target="_blank"> 代替 <router-link>） */
@@ -89,12 +90,12 @@ interface NavChild extends NavVisibility {
 }
 
 /** 顶层菜单：普通链接 */
-export interface NavLinkItem extends NavVisibility {
+interface NavLinkItem extends NavVisibility {
   kind: 'link'
   /** 路由地址 */
   to: string
   /** 图标名 */
-  icon: string
+  icon: IconType
   /** 显示文案（可按语言分写） */
   label: LocalizedText
   /** 点击后是否关闭抽屉，默认 true（如登录/注册等可设为 false） */
@@ -107,7 +108,7 @@ export interface NavLinkItem extends NavVisibility {
 interface NavGroupItem extends NavVisibility {
   kind: 'group'
   /** 图标名 */
-  icon: string
+  icon: IconType
   /** 显示文案（可按语言分写） */
   label: LocalizedText
   /** 子菜单 */
@@ -117,11 +118,11 @@ interface NavGroupItem extends NavVisibility {
 export type NavItem = NavLinkItem | NavGroupItem
 
 /** 导航形态：navbar 顶栏 / drawer 左侧抽屉 + 悬浮按钮（FAB）/ none 不渲染任何导航 */
-export type NavMode = 'navbar' | 'drawer' | 'none'
+type NavMode = 'navbar' | 'drawer' | 'none'
 
 /** 登录后账户菜单项：link 跳转路由（navbar 头像下拉与 drawer 菜单尾部都显示）；
  *  action 触发动作（目前仅 logout，仅 navbar 头像下拉显示——drawer 形态的登出由 FAB 承担） */
-export interface NavUserLink extends NavChild {
+interface NavUserLink extends NavChild {
   kind: 'link'
 }
 
@@ -133,10 +134,10 @@ interface NavUserAction extends NavVisibility {
   label: LocalizedText
 }
 
-export type NavUserItem = NavUserLink | NavUserAction
+type NavUserItem = NavUserLink | NavUserAction
 
 /** 未登录时的登录/注册入口（仅 navbar 头像下拉显示；drawer 形态不列登录入口） */
-export interface NavGuestLink extends NavChild {
+interface NavGuestLink extends NavChild {
   /** navbar 下拉里高亮为主色，缺省普通样式 */
   primary?: boolean
 }
@@ -186,11 +187,11 @@ export function resolveNavMode(path: string): NavMode {
  * 悬浮按钮（NavFab）配置（config.json 的 `fab` 块）。
  *
  * 主按钮（main）只配置两套图标：drawer 收起时显示 `iconClosed`、展开时显示 `iconOpen`；
- * 主按钮本身就是 drawer 的开关（受控于与 NavDrawer 共享的 `open` model），不再额外派发事件。
+ * 主按钮本身就是 drawer 的开关（与 NavDrawer 共用 `open` model）。
  *
  * 子项（items）只有两种 kind：
  * - 'link'   : 跳转到 `to` 指定的路由
- * - 'action' : 触发 `action` 指定的事件（如 'toggle-theme'、'toggle-locale'、'toggle-ai'、'logout'）；
+ * - 'action' : 执行 `action` 指定的动作（如 'toggle-theme'、'toggle-locale'、'toggle-ai'、'logout'）；
  *              其中 'toggle-theme' 的图标由组件根据当前 isDark 自动在 sun/moon 之间切换，
  *              'toggle-locale' 显示将要切换到的语言简称（EN / 中），
  *              配置里的 `icon` 字段对这两者都会被忽略
@@ -199,14 +200,14 @@ export function resolveNavMode(path: string): NavMode {
  */
 interface FabMainConfig {
   /** drawer 关闭时主按钮显示的图标 */
-  iconClosed: string
+  iconClosed: IconType
   /** drawer 打开时主按钮显示的图标 */
-  iconOpen: string
+  iconOpen: IconType
 }
 
 interface FabItemBase extends NavVisibility {
   /** 图标名（'toggle-theme' / 'toggle-locale' action 会忽略此字段） */
-  icon: string
+  icon: IconType
   /** tooltip 显示文案（可按语言分写） */
   label: LocalizedText
 }
@@ -217,7 +218,7 @@ interface FabLinkItem extends FabItemBase {
   to: string
 }
 
-/** FAB 上动作型子项支持的动作枚举（与 NavFab 对外 emit 的事件一一对应） */
+/** FAB 上动作型子项支持的动作 */
 export type FabActionKind = 'toggle-theme' | 'toggle-locale' | 'toggle-ai' | 'logout'
 
 interface FabActionItem extends FabItemBase {
@@ -226,7 +227,7 @@ interface FabActionItem extends FabItemBase {
   action: FabActionKind
 }
 
-export type FabItem = FabLinkItem | FabActionItem
+type FabItem = FabLinkItem | FabActionItem
 
 interface FabConfig {
   /** 主按钮图标（必填） */
@@ -244,7 +245,7 @@ interface OssConfig {
 }
 
 /** config.json 的结构 */
-export interface AppConfig {
+interface AppConfig {
   /** 应用名称 */
   appName: string
   /** 应用版本号，如 "0.3.0" */

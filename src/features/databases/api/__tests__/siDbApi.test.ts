@@ -20,7 +20,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('listSiDb', () => {
-  it('sends a mandatory (empty by default) body with default sort in the query', async () => {
+  it('sends a mandatory (empty by default) body with paging and sort in the query', async () => {
     post.mockResolvedValue({ data: { data: [], meta: { current_page: 1, current_records: 0, total_pages: 1, total_records: 0 } } })
 
     await listSiDb()
@@ -30,31 +30,30 @@ describe('listSiDb', () => {
     })
   })
 
-  it('passes filter fields in the body and pagination/sort in the query', async () => {
+  it('passes filter fields in the body and pagination in the query', async () => {
     post.mockResolvedValue({ data: { data: [], meta: { current_page: 3, total_pages: 5, total_records: 50 } } })
 
     await listSiDb(
       { name: 'creatine', origin: 'endogenous', mass_min: 100, mass_max: 300 },
       3,
       50,
-      { sortBy: 'mass', order: 'desc' },
     )
 
     expect(post).toHaveBeenCalledWith(
       '/annotations/si-db/list',
       { name: 'creatine', origin: 'endogenous', mass_min: 100, mass_max: 300 },
-      { params: { page: 3, size: 50, sort_by: 'mass', order: 'desc' } },
+      { params: { page: 3, size: 50, sort_by: 'entry_key', order: 'asc' } },
     )
   })
 
   it('returns the unwrapped { data, meta } envelope', async () => {
     const body = {
-      data: [{ entry_key: 'HMDB0000001', name: '1-Methylhistidine', formula: 'C7H11N3O2', mass: 169.0851266, origin: 'endogenous', inchi: 'InChI=1S/...' }],
-      meta: { current_page: 1, current_records: 1, total_pages: 5635, total_records: 112691 },
+      data: [{ entry_key: 'HMDB0000001', name: '1-Methylhistidine' }],
+      meta: { current_page: 1, total_pages: 5635, total_records: 112691 },
     }
     post.mockResolvedValue({ data: body })
 
-    await expect(listSiDb({}, 1, 1)).resolves.toBe(body)
+    await expect(listSiDb({}, 1, 1)).resolves.toEqual(body)
   })
 })
 
@@ -113,11 +112,10 @@ describe('fetchSiDbCsv', () => {
     vi.stubGlobal('fetch', fetchMock)
     const progress: Array<[number, number]> = []
 
-    const res = await fetchSiDbCsv((loaded, total) => progress.push([loaded, total]))
+    const bytes = await fetchSiDbCsv((loaded, total) => progress.push([loaded, total]))
 
     expect(fetchMock).toHaveBeenCalledWith('/api/annotations/si-db/relay/download?token=x')
-    expect(res.fileName).toBe('SI_DB.csv')
-    expect(new TextDecoder().decode(res.bytes)).toBe(csv)
+    expect(new TextDecoder().decode(bytes)).toBe(csv)
     expect(progress).toEqual([
       [5, csv.length],
       [csv.length, csv.length],
@@ -131,7 +129,7 @@ describe('fetchSiDbCsv', () => {
     const body = { getReader: vi.fn() }
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, body })))
 
-    await expect(fetchSiDbCsv()).rejects.toThrow('HTTP')
+    await expect(fetchSiDbCsv(() => {})).rejects.toThrow('HTTP')
     expect(body.getReader).not.toHaveBeenCalled()
   })
 })

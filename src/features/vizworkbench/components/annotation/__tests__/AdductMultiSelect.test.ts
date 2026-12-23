@@ -21,7 +21,7 @@ function mountSelect() {
         { id: 'M+HCOO', tone: 'muted', fit: 0 },
       ],
     }),
-    template: `<AdductMultiSelect v-model="selected" :options="options" label="Adducts" empty-label="All adducts" clear-label="All adducts" />`,
+    template: `<AdductMultiSelect v-model="selected" :options="options" empty-label="All adducts" clearable />`,
   })
   return mount(Host, {
     attachTo: document.body,

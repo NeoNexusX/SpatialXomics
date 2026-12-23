@@ -6,8 +6,8 @@
  * 分子式、总分、分数拆解等放在详情卡里。悬停一行显示详情卡，并浅色高亮同分子的
  * 其他行；详情卡可以钉住。
  */
-import { computed, inject, nextTick, onUnmounted, ref, watch } from 'vue'
-import SvgIcon from '@/shared/components/SvgIcon.vue'
+import { computed, inject, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { useElementSize, useTimeoutFn } from '@vueuse/core'
 import PubChemDialog from '@/features/vizworkbench/components/PubChemDialog.vue'
 import AnnotationDetailCard from '@/features/vizworkbench/components/annotation/AnnotationDetailCard.vue'
 import OriginBadge from '@/features/vizworkbench/components/annotation/OriginBadge.vue'
@@ -15,6 +15,7 @@ import { ANNOTATION_KEY } from '@/features/vizworkbench/composables/useAnnotatio
 import {
   adductDisplay,
   adductShort,
+  correlationLevel,
   fmtMz,
   fmtPpm,
   fmtQ,
@@ -22,6 +23,7 @@ import {
   moleculeName,
   qLevelClass,
   siblingIons,
+  type CorrelationLevel,
 } from '@/features/vizworkbench/utils/annotation/format'
 import { moleculeOrigin } from '@/features/vizworkbench/utils/annotation/origin'
 import type { IonAnnotation } from '@/features/vizworkbench/types/annotation'
@@ -49,9 +51,9 @@ const {
 } = ann
 
 // ---- 虚拟滚动 ----
-const scrollEl = ref<HTMLElement | null>(null)
+const scrollEl = useTemplateRef<HTMLElement>('scrollEl')
 const scrollTop = ref(0)
-const viewportH = ref(400)
+const { height: viewportH } = useElementSize(scrollEl)
 
 const start = computed(() => Math.max(0, Math.floor(scrollTop.value / ROW_H) - OVERSCAN))
 const end = computed(() =>
@@ -65,27 +67,15 @@ const visible = computed(() =>
   }),
 )
 
-watch(
-  scrollEl,
-  (el, _prev, onCleanup) => {
-    if (!el) return
-    viewportH.value = el.clientHeight
-    const ro = new ResizeObserver(() => (viewportH.value = el.clientHeight))
-    ro.observe(el)
-    onCleanup(() => ro.disconnect())
-  },
-  { flush: 'post' },
-)
+/** 滚到的行优先补空间评分（节流） */
+const bumpTimer = useTimeoutFn(() => prioritize(visible.value.map((r) => r.ion.id)), 300, {
+  immediate: false,
+})
 
-let bumpTimer: ReturnType<typeof setTimeout> | null = null
 function onScroll(e: Event) {
   scrollTop.value = (e.target as HTMLElement).scrollTop
   if (!pinned.value) hideCard()
-  // 滚到的行优先补空间评分（节流）
-  bumpTimer ??= setTimeout(() => {
-    bumpTimer = null
-    prioritize(visible.value.map((r) => r.ion.id))
-  }, 300)
+  if (!bumpTimer.isPending.value) bumpTimer.start()
 }
 
 // 跳转：把目标行滚到视口中间
@@ -99,11 +89,11 @@ watch(scrollRequest, async (req) => {
 })
 
 // ---- 行样式 ----
-function chipClass(ion: IonAnnotation, sib: IonAnnotation): string {
-  const r = pairRFor(ion, sib)
-  if (r == null) return 'badge-ghost'
-  if (r >= 0.7) return 'badge-success badge-outline'
-  return r < 0.4 ? 'badge-ghost opacity-60' : 'badge-ghost'
+const CHIP_CLASS: Record<CorrelationLevel, string> = {
+  none: 'badge-ghost',
+  weak: 'badge-ghost opacity-60',
+  medium: 'badge-ghost',
+  strong: 'badge-success badge-outline',
 }
 
 function rowClass(ion: IonAnnotation): string {
@@ -125,18 +115,12 @@ const GAP = 8
 const cardIonId = ref<number | null>(null)
 const cardStyle = ref<Record<string, string>>({})
 const pinned = ref(false)
-let showTimer: ReturnType<typeof setTimeout> | null = null
-let hideTimer: ReturnType<typeof setTimeout> | null = null
+const showTimer = useTimeoutFn(showCard, CARD_SHOW_DELAY, { immediate: false })
+const hideTimer = useTimeoutFn(hideCard, CARD_HIDE_DELAY, { immediate: false })
 
 const cardIon = computed(() =>
   cardIonId.value != null ? (ionById.value.get(cardIonId.value) ?? null) : null,
 )
-
-function clearTimers() {
-  if (showTimer) clearTimeout(showTimer)
-  if (hideTimer) clearTimeout(hideTimer)
-  showTimer = hideTimer = null
-}
 
 /**
  * 卡片优先放在面板右侧；右侧放不下最小宽度时放左侧，用 right 定位，卡片从面板边缘
@@ -174,32 +158,28 @@ function onRowEnter(ion: IonAnnotation, e: MouseEvent) {
   hoverMoleculeId.value = ion.moleculeId
   prioritize([ion.id])
   if (pinned.value) return
-  clearTimers()
-  const el = e.currentTarget as HTMLElement
-  showTimer = setTimeout(() => {
-    cardIonId.value = ion.id
-    placeCard(el)
-  }, CARD_SHOW_DELAY)
+  hideTimer.stop()
+  showTimer.start(ion.id, e.currentTarget as HTMLElement)
 }
 
 function onRowLeave() {
   hoverMoleculeId.value = null
-  if (showTimer) clearTimeout(showTimer)
-  showTimer = null
-  if (!pinned.value) hideTimer = setTimeout(hideCard, CARD_HIDE_DELAY)
+  showTimer.stop()
+  hideCardSoon()
 }
 
-function onCardEnter() {
-  if (hideTimer) clearTimeout(hideTimer)
-  hideTimer = null
+function hideCardSoon() {
+  if (!pinned.value) hideTimer.start()
 }
 
-function onCardLeave() {
-  if (!pinned.value) hideTimer = setTimeout(hideCard, CARD_HIDE_DELAY)
+function showCard(ionId: number, rowEl: HTMLElement): void {
+  cardIonId.value = ionId
+  placeCard(rowEl)
 }
 
-function hideCard() {
-  clearTimers()
+function hideCard(): void {
+  showTimer.stop()
+  hideTimer.stop()
   cardIonId.value = null
   pinned.value = false
 }
@@ -210,18 +190,7 @@ function onCardJump(id: number) {
   if (pinned.value) cardIonId.value = id
 }
 
-// ---- PubChem ----
-const pubchemOpen = ref(false)
 const pubchemQuery = ref('')
-function openPubChem(query: string) {
-  pubchemQuery.value = query
-  pubchemOpen.value = true
-}
-
-onUnmounted(() => {
-  clearTimers()
-  if (bumpTimer) clearTimeout(bumpTimer)
-})
 </script>
 
 <template>
@@ -291,7 +260,7 @@ onUnmounted(() => {
               v-for="sib in sibs.slice(0, MAX_SIBLING_CHIPS)"
               :key="sib.id"
               class="badge h-auto px-2 py-0.5 font-mono kawaru-text-56"
-              :class="chipClass(ion, sib)"
+              :class="CHIP_CLASS[correlationLevel(pairRFor(ion, sib))]"
               :title="`${adductDisplay(sib.adduct)} ${fmtMz(sib.obsMz)} · ${$t('vizworkbench.annotation.jump')}`"
               @click.stop="jumpToIon(sib.id)"
             >
@@ -320,13 +289,13 @@ onUnmounted(() => {
       :pinned="pinned"
       class="fixed z-[60]"
       :style="cardStyle"
-      @mouseenter="onCardEnter"
-      @mouseleave="onCardLeave"
+      @mouseenter="hideTimer.stop()"
+      @mouseleave="hideCardSoon"
       @toggle-pin="pinned = !pinned"
       @close="hideCard"
       @jump="onCardJump"
-      @pubchem="openPubChem"
+      @pubchem="pubchemQuery = $event"
     />
   </Teleport>
-  <PubChemDialog :open="pubchemOpen" :query="pubchemQuery" @close="pubchemOpen = false" />
+  <PubChemDialog :query="pubchemQuery" @close="pubchemQuery = ''" />
 </template>

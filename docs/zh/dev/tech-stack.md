@@ -26,7 +26,7 @@ npm run dev
 | HTTP | Axios |
 | 国际化 | `vue-i18n`（Composition 模式），语言包按命名空间拆分为 JSON 并随路由懒加载；`@intlify/unplugin-vue-i18n` 构建优化，`@intlify/eslint-plugin-vue-i18n` 检查缺失/多余 key |
 | 上传 | `hash-wasm` 计算 MD5，`@zip.js/zip.js` 生成 ZIP64，`ali-oss` 分片上传 |
-| Zarr | 项目内的 Zarr v3/OSS reader（按对象读取，不发 Range 请求），`zstddec` 解压；兼容 MassFlow layout 1.0/1.1 |
+| Zarr | `zarrita` 解析 Zarr v3，`zstddec` 解压，`p-queue` 控制并发；从 CDN 按对象读取，不发 Range 请求；兼容 MassFlow layout 1.0/1.1 |
 | PubChem | 注释结果的化合物查询 |
 | 聚类 | 后端生成 UMAP；浏览器通过 `ml-kmeans` 在 UMAP embedding 上计算 KMeans |
 | 注释 | 无第三方依赖：元素与加合物质量表在 `src/shared/chem`；浏览器端（Worker）完成特征峰匹配、质量 / 加合适配度 / 空间（METASPACE 混乱度 + 同分子共定位）打分与 target-decoy FDR |
@@ -35,7 +35,7 @@ npm run dev
 | 规范 | ESLint 9 flat config、Prettier |
 | SXO-Harness | `@deepseek-ai/cordis` 插件运行时（工具循环、技能、连接与模型管理）；模型通信：Anthropic 官方 TypeScript SDK（`@anthropic-ai/sdk`），协议为 `/v1/messages`，只用通过多模态测试的模型；会话与图片存本机 OPFS，导出为 ZIP（`fflate` 按需加载）；联网搜索支持端点服务端 `web_search` 与 Exa 托管的 MCP（`exa_web_search`）；界面：shadcn-vue AI Elements（`reka-ui`、`@comark/vue`、`shiki`，公式用 `katex` 按需加载） |
 
-项目没有使用 `zarrita` 或 `crypto-js`。密码按表单值通过 HTTPS 提交，访问令牌由 `src/shared/auth` 管理并保存在 `localStorage`。
+密码按表单值通过 HTTPS 提交，访问令牌由 `src/shared/auth` 管理并保存在 `localStorage`。
 
 精确版本以根目录 `package.json` 和 `package-lock.json` 为准。
 

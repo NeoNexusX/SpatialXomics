@@ -1,9 +1,10 @@
 /** Vue bridge. Durable state comes exclusively from the active session projection. */
 import { computed, shallowRef } from 'vue'
+import { createGlobalState } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import type { AgentSnapshot, UploadImage } from '../plugins/agent'
 import { whenAgentReady } from '../bootstrap'
-import { buildPageState } from '../bridge/analysisContext'
+import { buildDatasetOverview } from '../bridge/analysisContext'
 
 /** UI transcript page size. The durable log retains all turns. */
 const MAX_UI_MESSAGES = 100
@@ -18,12 +19,9 @@ const snapshot = shallowRef<AgentSnapshot>({
 const visibleCount = shallowRef(MAX_UI_MESSAGES)
 const hasContext = shallowRef(false)
 const skillNames = shallowRef<string[]>([])
-let bound = false
 
-function bind(): void {
-  if (bound) return
-  bound = true
-  void whenAgentReady()
+const bind = createGlobalState(() => {
+  whenAgentReady()
     .then(async (ctx) => {
       ctx.agent.subscribe((next) => {
         if (next.sessionId !== snapshot.value.sessionId) visibleCount.value = MAX_UI_MESSAGES
@@ -39,7 +37,7 @@ function bind(): void {
     .catch((error) => {
       snapshot.value = { ...snapshot.value, phase: 'storage-error', error: String(error) }
     })
-}
+})
 
 export function useAgent() {
   bind()
@@ -85,14 +83,7 @@ export function useAgent() {
   )
 
   function refreshContext(): void {
-    const state = buildPageState()
-    hasContext.value = !!(
-      state.dataset ||
-      state.selectedIon ||
-      state.kmeans ||
-      state.annotationCount ||
-      state.meanSpectrumAvailable
-    )
+    hasContext.value = !!buildDatasetOverview()
   }
 
   async function send(text: string, images?: UploadImage[]): Promise<boolean> {
@@ -113,7 +104,7 @@ export function useAgent() {
   async function retrySave(): Promise<void> {
     await (await whenAgentReady()).agent.retrySave()
   }
-  async function loadEarlier(): Promise<void> {
+  function loadEarlier(): void {
     visibleCount.value += 50
   }
 

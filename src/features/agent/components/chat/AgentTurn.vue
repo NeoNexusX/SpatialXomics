@@ -8,6 +8,7 @@ import { RotateCcwIcon, ZapIcon } from '@lucide/vue'
 import type { UiChatItem, UiPart } from '../../plugins/session-transcript'
 import type { QuestionRecord, QuestionRecords } from '../../plugins/user-questions'
 import { totalInputTokens, type TextCitation } from '../../plugins/llm'
+import { parseHttpUrl } from '../ai-elements/httpUrl'
 import { operationError } from '../ai-elements/operationError'
 import CopyButton from '../ai-elements/CopyButton.vue'
 import IconButton from '../ai-elements/IconButton.vue'
@@ -57,15 +58,8 @@ type Block =
 function citationChips(citations: TextCitation[] = []): CitationChip[] {
   const seen = new Set<string>()
   return citations.flatMap((citation) => {
-    let href: string
-    try {
-      const url = new URL(citation.url)
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') return []
-      href = url.href
-    } catch {
-      return []
-    }
-    if (seen.has(href)) return []
+    const href = parseHttpUrl(citation.url)?.href
+    if (!href || seen.has(href)) return []
     seen.add(href)
     return [{ href, title: citation.title || href, excerpt: citation.citedText }]
   })
@@ -144,10 +138,10 @@ const usage = computed(() => {
   const input = totalInputTokens(total)
   return {
     text: `${compactCount(input)} / ${compactCount(total.outputTokens)}`,
-    input: input.toLocaleString(),
+    input: countText(input),
     cached: countText(total.cacheReadTokens),
     rate: rateText(total),
-    output: total.outputTokens.toLocaleString(),
+    output: countText(total.outputTokens),
   }
 })
 </script>
