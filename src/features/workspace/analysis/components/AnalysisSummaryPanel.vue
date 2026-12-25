@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { File } from '@/features/datasets/types/dataset'
+import FileName from '@/shared/components/FileName.vue'
 import { formatBytes } from '@/shared/utils/format'
 
 /** 新建分析右侧的摘要和提交按钮 */
@@ -23,9 +24,14 @@ const emit = defineEmits<{
     <div
       class="sticky top-6 rounded-lg border border-base-200 bg-base-100 shadow-sm overflow-hidden divide-y divide-base-200/70"
     >
-      <div class="flex items-center justify-between px-5 pt-5 pb-3">
-        <div class="kawaru-text-187 font-semibold">{{ $t('workspace.summary.title') }}</div>
-        <span class="badge kawaru-text-100" :class="complete ? 'badge-success' : 'badge-warning'">
+      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5 pt-5 pb-3">
+        <div class="flex-1 break-keep kawaru-text-150 font-semibold">
+          {{ $t('workspace.summary.title') }}
+        </div>
+        <span
+          class="badge shrink-0 whitespace-nowrap kawaru-text-100"
+          :class="complete ? 'badge-success' : 'badge-warning'"
+        >
           {{ complete ? $t('workspace.summary.ready') : $t('workspace.summary.incomplete') }}
         </span>
       </div>
@@ -39,9 +45,11 @@ const emit = defineEmits<{
             <div class="kawaru-text-112 font-medium text-base-content">{{ item.title }}</div>
             <div class="flex items-center justify-between mt-0.5 pl-3">
               <span class="kawaru-text-112 text-base-content/60">{{ item.method || '—' }}</span>
-              <span v-if="item.method" class="kawaru-text-100 text-blue-500 dark:text-blue-400"
-                >✓</span
-              >
+              <SvgIcon
+                v-if="item.method"
+                type="check"
+                class="kawaru-text-100 shrink-0 text-blue-500 dark:text-blue-400"
+              />
             </div>
           </li>
         </ul>
@@ -68,8 +76,8 @@ const emit = defineEmits<{
           {{ $t('workspace.summary.selectedDataset') }}
         </div>
         <template v-if="dataset">
-          <div class="kawaru-text-112 font-medium text-base-content break-all leading-snug">
-            {{ dataset.name }}
+          <div class="kawaru-text-112 font-medium text-base-content wrap-anywhere leading-snug">
+            <FileName :name="dataset.name" />
           </div>
           <div class="kawaru-text-100 text-base-content/50 mt-1">
             {{ formatBytes(dataset.sizeBytes) }}

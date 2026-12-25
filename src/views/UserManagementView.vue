@@ -47,7 +47,7 @@ const {
           :disabled="loading"
         >
           <span v-if="loading" class="loading loading-spinner loading-sm"></span>
-          <SvgIcon v-else type="refresh" class="h-4 w-4" />
+          <SvgIcon v-else type="refresh" />
           {{ $t('common.action.refresh') }}
         </button>
       </div>

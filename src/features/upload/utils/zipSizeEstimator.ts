@@ -151,9 +151,9 @@ export class UploadProgressMeter {
   constructor(
     private readonly partSize: number,
     private readonly sourceBytes: number,
-    resumedPartNumbers: Iterable<number> = [],
+    resumedPartNumbers: Iterable<number>,
     /** imzML entry 的源字节数。`doneSource` 越过它即触发里程碑 */
-    private readonly imzmlBytes = 0,
+    private readonly imzmlBytes: number,
   ) {
     this.resumed = new Set(resumedPartNumbers)
     // 压缩还没开始，先用源文件总量兜着；worker 一进入压缩就会发来第一个估算

@@ -19,21 +19,17 @@
           :disabled="adding"
           @click="emit('add')"
         >
-          <SvgIcon v-if="!adding" type="plus" class="w-[1em] h-[1em]" />
+          <SvgIcon v-if="!adding" type="plus" />
           <span v-else class="loading loading-spinner loading-xs"></span>
           {{ $t('collections.members.add') }}
         </button>
         <button
-          class="btn btn-sm btn-outline border-base-300 text-error kawaru-text-95"
+          class="btn btn-sm btn-outline border-base-300 text-error kawaru-text-95 max-sm:hidden"
           :disabled="!selectedIds.size || removing"
           @click="emit('remove', [...selectedIds])"
         >
-          <SvgIcon type="trash" class="w-[1em] h-[1em]" />
-          {{
-            selectedIds.size
-              ? $t('collections.members.removeSelectedCount', { count: selectedIds.size })
-              : $t('collections.members.removeSelected')
-          }}
+          <SvgIcon type="trash" />
+          {{ removeLabel }}
         </button>
       </div>
     </template>
@@ -67,21 +63,35 @@
       </template>
       <template #actions="{ item }">
         <button
-          class="btn btn-ghost btn-sm kawaru-text-95 text-primary hover:text-primary-focus"
+          class="btn btn-ghost btn-sm max-sm:btn-square max-sm:-mr-1.5 text-primary"
           :title="$t('collections.members.downloadAria', { name: item.filename })"
           :aria-label="$t('collections.members.downloadAria', { name: item.filename })"
           @click="emit('download', item.publicId)"
         >
-          <SvgIcon type="download" class="w-[1em] h-[1em]" />
+          <SvgIcon type="download" class="size-5" />
         </button>
       </template>
     </DatasetRows>
+
+    <!-- 手机上列表很长，勾选后移除按钮贴在屏幕底部，不用滚回标题处 -->
+    <div
+      v-if="manageMode && selectedIds.size"
+      class="sm:hidden sticky bottom-0 z-10 mt-4 -mx-4 -mb-4 p-4 rounded-b-xl border-t border-base-300 bg-base-100/95 dark:bg-slate-800/95 backdrop-blur"
+    >
+      <button
+        class="btn btn-error text-white w-full kawaru-text-95"
+        :disabled="removing"
+        @click="emit('remove', [...selectedIds])"
+      >
+        <SvgIcon type="trash" />
+        {{ removeLabel }}
+      </button>
+    </div>
   </SectionCard>
 </template>
 
 <script setup lang="ts">
-import { reactive, watch } from 'vue'
-import type { PropType } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import type { File } from '@/features/datasets/types/dataset'
 import { formatBytes } from '@/shared/utils/format'
 import { t } from '@/i18n'
@@ -89,16 +99,16 @@ import { COLLECTION_MEMBER_LIMIT } from '../constants/collectionLimits'
 import DatasetRows from './DatasetRows.vue'
 import SectionCard from './SectionCard.vue'
 
-const props = defineProps({
-  members: { type: Array as PropType<File[]>, required: true },
+const props = defineProps<{
+  members: File[]
   /** owner/admin 视图：显示 Add/Remove 与多选控件 */
-  manageMode: { type: Boolean, default: false },
+  manageMode?: boolean
   /** 编辑态（页头 Edit 进入）：显示调序控件（手柄拖拽 + 上移/下移） */
-  editMode: { type: Boolean, default: false },
-  adding: { type: Boolean, default: false },
-  removing: { type: Boolean, default: false },
-  reordering: { type: Boolean, default: false },
-})
+  editMode?: boolean
+  adding?: boolean
+  removing?: boolean
+  reordering?: boolean
+}>()
 
 const emit = defineEmits<{
   (e: 'add'): void
@@ -120,6 +130,12 @@ const memberDetail = (member: File) =>
 
 // ---- 多选（仅管理模式）----
 const selectedIds = reactive(new Set<string>())
+
+const removeLabel = computed(() =>
+  selectedIds.size
+    ? t('collections.members.removeSelectedCount', { count: selectedIds.size })
+    : t('collections.members.removeSelected'),
+)
 
 function toggleSelect(publicId: string) {
   if (selectedIds.has(publicId)) selectedIds.delete(publicId)

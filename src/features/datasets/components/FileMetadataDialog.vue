@@ -23,6 +23,7 @@ import {
   type FileMetadataKey,
 } from '../utils/fileMetadataPatch'
 import { extractBackendError } from '@/shared/api/httpClient'
+import FileName from '@/shared/components/FileName.vue'
 import SelectWithOther from '@/shared/components/SelectWithOther.vue'
 import { useToast } from '@/shared/composables/useToast'
 import { httpStatus } from '@/shared/utils/httpStatus'
@@ -185,8 +186,8 @@ function close() {
       <h3 :id="titleId" class="kawaru-text-112 font-bold text-base-content mb-1">
         {{ $t('datasets.metadata.title') }}
       </h3>
-      <p class="kawaru-text-81 text-base-content/50 mb-4 truncate" :title="dataset?.filename">
-        {{ dataset?.filename || dataset?.name }}
+      <p class="kawaru-text-81 text-base-content/50 mb-4 wrap-anywhere">
+        <FileName :name="dataset?.filename || dataset?.name || ''" />
       </p>
 
       <p
@@ -291,7 +292,11 @@ function close() {
           <span role="status" class="kawaru-text-75 text-base-content/60">
             {{ $t('datasets.metadata.changedCount', { count: changeCount }) }}
           </span>
-          <button class="btn btn-ghost btn-sm" :disabled="saving || !canReset" @click="reset">
+          <button
+            class="btn btn-ghost btn-sm kawaru-text-75"
+            :disabled="saving || !canReset"
+            @click="reset"
+          >
             {{ $t('common.action.reset') }}
           </button>
         </div>

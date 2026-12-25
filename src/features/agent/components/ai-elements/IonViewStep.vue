@@ -12,7 +12,7 @@ const props = defineProps<{ part: Extract<UiPart, { type: 'tool' }> }>()
 const summary = computed(() => {
   const { state, preview } = props.part
   if (state === 'running') return t('common.agent.ionView.running')
-  if (state !== 'error') return t('common.agent.ionView.stopped')
+  if (state !== 'error') return t('common.agent.stopped')
   if (preview.startsWith('TOOL_NOT_STARTED:')) return t('common.agent.ionView.skipped')
   if (preview.startsWith('TOOL_OUTCOME_UNKNOWN:')) return t('common.agent.ionView.interrupted')
   if (preview.includes('[EMPTY_BOX]')) return t('common.agent.ionView.emptyBox')

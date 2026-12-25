@@ -148,7 +148,7 @@ step 数没有固定上限。工具默认执行超时为 15 秒；模型流的�
 - 选区不拆工具调用与结果，不动正在执行的当前轮次；摘要请求保留系统提示词、工具、历史文字与图片元信息，省去图片数据，末尾追加压缩指令。
 - 成功后以结构化 checkpoint 替换 surface 中的旧区间；摘要失败保持原历史。停止或存储失败仍按各自的中断、保存规则处理。
 
-`tool-archive` 另行保存成功工具的完整文本。默认结果预算为 4,000 字符，证据类常用 12,000；超出时模型收到截断结果及 `read_archived_result` 提示，可按 offset 读回全文。这与对话摘要压缩是两个独立机制。
+`tool-archive` 另行保存成功工具的完整文本。默认结果预算为 16,000 字符，证据类常用 48,000；超出时模型收到截断结果及 `read_archived_result` 提示，可按 offset 读回全文。这与对话摘要压缩是两个独立机制。
 
 ## 工具参数与执行
 
@@ -180,6 +180,6 @@ step 数没有固定上限。工具默认执行超时为 15 秒；模型流的�
 
 工具按领域分为后端 API、页面上下文、离子图、化学知识、生物学、文献、网络搜索和技能加载。内置技能在 `plugins/skill-bundled/skills/*/SKILL.md`；技能是按需加载的工作流说明，不是另一个独立执行进程。化学、生物、文献和搜索工具在 schema 中加入引用约定，模型输出 Markdown 来源链接，由 `MarkdownLink.vue` / `InlineCitation.vue` 展示。
 
-新增工具时，在领域插件注册 `defineTool()`，有新插件则加入组合表；新增协议时实现 `LlmAdapter`、注册到 `ctx.llm`，同时扩展端点类型和 profile。系统提示词用 `ctx.systemPrompt.section()` 按确定的 key/order 组合，相同输入保持相同字节有利于端点缓存。
+新增工具时，在领域插件注册 `defineTool()`，有新插件则加入组合表。批量查询的分页和截断用 `renderBatch`，限制并发用 `mapLimit`，请求 JSON 用 `getJson`，超时用 `timeoutSignal`，输出文字或图片用 `textOrImagesOutput`，都从 `plugins/tools` 引入。新增协议时实现 `LlmAdapter`、注册到 `ctx.llm`，同时扩展端点类型和 profile。系统提示词用 `ctx.systemPrompt.section()` 按确定的 key/order 组合，相同输入保持相同字节有利于端点缓存。
 
 ESLint 检查插件只能经彼此的 `index.ts` 引用、插件不能引用 UI、SDK 只能在适配器内使用、bridge 不能依赖运行时。浏览器回归覆盖见 [测试与 E2E](./testing)。

@@ -1,14 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
-import {
-  apply as applyKnowledge,
-  chebiLookup,
-  pubchemLookupCompound,
-  pubchemSearchFormula,
-} from '../index'
+import * as knowledge from '../index'
+import { chebiLookup, pubchemLookupCompound, pubchemSearchFormula } from '../index'
 import { hmdbLookupById, formatHmdbProfile, parseHmdbXml, truncateDescription } from '../hmdb'
-import { ToolRuntime } from '../../tools'
-import { SystemPrompt } from '../../system-prompt'
+import { pngBytes, runTool, toolContext } from '../../../__tests__/toolContext'
 
 /** fetch mock：按 URL 前缀/包含串路由到固定响应 */
 function mockFetch(
@@ -132,13 +126,8 @@ function archiveResponse(body: string, status = 200): Response {
   return response
 }
 
-async function makeKnowledgeContext(): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  applyKnowledge(ctx)
-  return ctx
-}
+const callTool = async (name: string, args?: Record<string, unknown>) =>
+  runTool(await toolContext(knowledge), name, args)
 
 describe('pubchemLookupCompound', () => {
   /** PUG-View 的真实嵌套：Record → Section → Section(Record Description) → Information */
@@ -269,57 +258,27 @@ describe('pubchemLookupCompound', () => {
       return Response.json({ InformationList: { Information: [{ Synonym: [] }] } })
     })
     vi.stubGlobal('fetch', fetcher)
-    const ctx = await makeKnowledgeContext()
-    try {
-      const tool = ctx.tools.list().find((item) => item.name === 'pubchem_compound_lookup')!
-      expect(tool.description).toContain('official CID page')
-      expect(tool.description).toContain('Judge identity from the returned record as a whole')
-      const result = await ctx.tools.execute({
-        callId: 'pubchem-pages',
-        name: 'pubchem_compound_lookup',
-        arguments: { names: ['alpha', 'beta'] },
-        signal: new AbortController().signal,
-      })
-      expect(result.isError).toBe(false)
-      expect(result.content).toContain('### alpha\nname: alpha\ncid: 101')
-      expect(result.content).toContain('### beta\nname: beta\ncid: 202')
-      expect(result.content).toContain('page: https://pubchem.ncbi.nlm.nih.gov/compound/101')
-      expect(result.content).toContain('page: https://pubchem.ncbi.nlm.nih.gov/compound/202')
-    } finally {
-      await ctx.fiber.dispose()
-    }
+    const ctx = await toolContext(knowledge)
+    const tool = ctx.tools.list().find((item) => item.name === 'pubchem_compound_lookup')!
+    expect(tool.description).toContain('official CID page')
+    expect(tool.description).toContain('Judge identity from the returned record as a whole')
+    const result = await runTool(ctx, 'pubchem_compound_lookup', { names: ['alpha', 'beta'] })
+    expect(result.isError).toBe(false)
+    expect(result.content).toContain('### alpha\nname: alpha\ncid: 101')
+    expect(result.content).toContain('### beta\nname: beta\ncid: 202')
+    expect(result.content).toContain('page: https://pubchem.ncbi.nlm.nih.gov/compound/101')
+    expect(result.content).toContain('page: https://pubchem.ncbi.nlm.nih.gov/compound/202')
   })
 
   it('tells the model when offset runs past the batch instead of returning an empty result', async () => {
     const fetcher = vi.fn()
     vi.stubGlobal('fetch', fetcher)
-    const ctx = await makeKnowledgeContext()
-    try {
-      const result = await ctx.tools.execute({
-        callId: 'pubchem-offset',
-        name: 'pubchem_compound_lookup',
-        arguments: { names: ['alpha', 'beta'], offset: 5 },
-        signal: new AbortController().signal,
-      })
-      expect(result.isError).toBe(false)
-      expect(result.content).toContain('offset 5 is out of range for the 2 inputs in this call')
-      expect(fetcher).not.toHaveBeenCalled()
-    } finally {
-      await ctx.fiber.dispose()
-    }
+    const result = await callTool('pubchem_compound_lookup', { names: ['alpha', 'beta'], offset: 5 })
+    expect(result.isError).toBe(false)
+    expect(result.content).toContain('offset 5 is out of range for the 2 inputs in this call')
+    expect(fetcher).not.toHaveBeenCalled()
   })
 })
-
-/** Minimal PNG: signature + IHDR carrying width/height, padded past the header. */
-function pngBytes(width: number, height: number): Uint8Array {
-  const bytes = new Uint8Array(33)
-  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0)
-  bytes.set([0, 0, 0, 13], 8)
-  bytes.set([0x49, 0x48, 0x44, 0x52], 12) // IHDR
-  new DataView(bytes.buffer).setUint32(16, width)
-  new DataView(bytes.buffer).setUint32(20, height)
-  return bytes
-}
 
 describe('pubchem_compound_lookup withImage', () => {
   /** alpha → CID 101, beta → CID 202; PNG requests route by CID. */
@@ -339,23 +298,11 @@ describe('pubchem_compound_lookup withImage', () => {
   }
 
   const pngResponse = () =>
-    new Response(pngBytes(500, 500).buffer as ArrayBuffer, {
+    new Response(pngBytes(500, 500), {
       headers: { 'content-type': 'image/png' },
     })
 
-  async function call(args: Record<string, unknown>) {
-    const ctx = await makeKnowledgeContext()
-    try {
-      return await ctx.tools.execute({
-        callId: 'pubchem-image',
-        name: 'pubchem_compound_lookup',
-        arguments: args,
-        signal: new AbortController().signal,
-      })
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  }
+  const call = (args: Record<string, unknown>) => callTool('pubchem_compound_lookup', args)
 
   it('attaches one structure per returned CID, labelled with the queried name', async () => {
     const fetcher = stubPubChem(pngResponse)
@@ -539,19 +486,15 @@ describe('chebiLookup', () => {
   })
 
   it('documents relevance ordering and identity verification in the description', async () => {
-    const ctx = await makeKnowledgeContext()
-    try {
-      const tool = ctx.tools.list().find((item) => item.name === 'chebi_lookup')!
-      expect(tool.description).toContain('relevance ranking is not identity verification')
-      expect(tool.description).toContain('first hit may be a derivative or related compound')
-      expect(tool.description).toContain('kegg_compound')
-      expect(tool.description).toContain('pubchem_compound_lookup')
-      expect(tool.description).toContain('official page links')
-      expect(Object.keys(tool.parameters.properties)).not.toContain('query')
-      expect(tool.parameters.required).toContain('queries')
-    } finally {
-      await ctx.fiber.dispose()
-    }
+    const ctx = await toolContext(knowledge)
+    const tool = ctx.tools.list().find((item) => item.name === 'chebi_lookup')!
+    expect(tool.description).toContain('relevance ranking is not identity verification')
+    expect(tool.description).toContain('first hit may be a derivative or related compound')
+    expect(tool.description).toContain('kegg_compound')
+    expect(tool.description).toContain('pubchem_compound_lookup')
+    expect(tool.description).toContain('official page links')
+    expect(Object.keys(tool.parameters.properties)).not.toContain('query')
+    expect(tool.parameters.required).toContain('queries')
   })
 })
 
@@ -724,21 +667,11 @@ describe('sxo_hmdb_lookup archived profiles', () => {
       return url.includes('HMDB0000001') ? archiveResponse('', 404) : archiveResponse(HMDB_XML)
     })
     vi.stubGlobal('fetch', fetcher)
-    const ctx = await makeKnowledgeContext()
-    try {
-      const result = await ctx.tools.execute({
-        callId: 'hmdb-batch',
-        name: 'sxo_hmdb_lookup',
-        arguments: { ids: ['HMDB0000001', 'HMDB0003502'] },
-        signal: new AbortController().signal,
-      })
-      expect(result.isError).toBe(false)
-      expect(result.content).toContain('HTTP 404')
-      expect(result.content).toContain('Common Name: Example metabolite')
-      expect(calls).toEqual(['/sxo-refdb/hmdb/metabolites/HMDB0000001/xml', '/sxo-refdb/hmdb/metabolites/HMDB0003502/xml'])
-    } finally {
-      await ctx.fiber.dispose()
-    }
+    const result = await callTool('sxo_hmdb_lookup', { ids: ['HMDB0000001', 'HMDB0003502'] })
+    expect(result.isError).toBe(false)
+    expect(result.content).toContain('HTTP 404')
+    expect(result.content).toContain('Common Name: Example metabolite')
+    expect(calls).toEqual(['/sxo-refdb/hmdb/metabolites/HMDB0000001/xml', '/sxo-refdb/hmdb/metabolites/HMDB0003502/xml'])
   })
 
   it('degrades same-origin relay failures to links without pretending to have profile data', async () => {
@@ -798,37 +731,20 @@ describe('sxo_hmdb_lookup archived profiles', () => {
       'fetch',
       vi.fn(async () => archiveResponse(HMDB_XML)),
     )
-    const ctx = await makeKnowledgeContext()
-    try {
-      const result = await ctx.tools.execute({
-        callId: 'hmdb-mixed-batch',
-        name: 'sxo_hmdb_lookup',
-        arguments: { ids: ['HMDB0003502', 'hmdb 123'] },
-        signal: new AbortController().signal,
-      })
-      expect(result.isError).toBe(false)
-      expect(result.content).toContain('Common Name: Example metabolite')
-      expect(result.content).toContain('Error: Invalid HMDB id "hmdb 123"')
-    } finally {
-      await ctx.fiber.dispose()
-    }
+    const result = await callTool('sxo_hmdb_lookup', { ids: ['HMDB0003502', 'hmdb 123'] })
+    expect(result.isError).toBe(false)
+    expect(result.content).toContain('Common Name: Example metabolite')
+    expect(result.content).toContain('Error: Invalid HMDB id "hmdb 123"')
   })
 
   it('continues input pagination without Wayback pacing or retry budget', async () => {
     const fetcher = vi.fn(async () => archiveResponse(HMDB_XML))
     vi.stubGlobal('fetch', fetcher)
-    const ctx = await makeKnowledgeContext()
-    try {
-      const result = await ctx.tools.execute({
-        callId: 'hmdb-pagination', name: 'sxo_hmdb_lookup',
-        arguments: { ids: ['HMDB0003502', 'HMDB0000001'], limit: 1 },
-        signal: new AbortController().signal,
-      })
-      expect(result.isError).toBe(false)
-      expect(result.content).toContain('Common Name: Example metabolite')
-      expect(result.content).toContain('1 more; nextOffset=1')
-      expect(fetcher).toHaveBeenCalledTimes(1)
-    } finally { await ctx.fiber.dispose() }
+    const result = await callTool('sxo_hmdb_lookup', { ids: ['HMDB0003502', 'HMDB0000001'], limit: 1 })
+    expect(result.isError).toBe(false)
+    expect(result.content).toContain('Common Name: Example metabolite')
+    expect(result.content).toContain('1 more; nextOffset=1')
+    expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
   it('preserves caller cancellation instead of converting it to link-only success', async () => {
@@ -851,33 +767,24 @@ describe('sxo_hmdb_lookup archived profiles', () => {
 })
 
 it('exposes only accession-based HMDB parameters and validates empty input', async () => {
-  const ctx = await makeKnowledgeContext()
-  try {
-    const tool = ctx.tools.list().find((item) => item.name === 'sxo_hmdb_lookup')!
-    expect(Object.keys(tool.parameters.properties)).toEqual(
-      expect.arrayContaining(['ids', 'offset', 'limit']),
-    )
-    for (const removed of [
-      'id',
-      'query',
-      'queries',
-      'mz',
-      'mzs',
-      'polarity',
-      'ppm',
-      'maxResults',
-    ]) {
-      expect(tool.parameters.properties).not.toHaveProperty(removed)
-    }
-    const result = await ctx.tools.execute({
-      callId: 'hmdb-empty',
-      name: 'sxo_hmdb_lookup',
-      arguments: {},
-      signal: new AbortController().signal,
-    })
-    expect(result.isError).toBe(true)
-    expect(result.content).toContain('ids')
-  } finally {
-    await ctx.fiber.dispose()
+  const ctx = await toolContext(knowledge)
+  const tool = ctx.tools.list().find((item) => item.name === 'sxo_hmdb_lookup')!
+  expect(Object.keys(tool.parameters.properties)).toEqual(
+    expect.arrayContaining(['ids', 'offset', 'limit']),
+  )
+  for (const removed of [
+    'id',
+    'query',
+    'queries',
+    'mz',
+    'mzs',
+    'polarity',
+    'ppm',
+    'maxResults',
+  ]) {
+    expect(tool.parameters.properties).not.toHaveProperty(removed)
   }
+  const result = await runTool(ctx, 'sxo_hmdb_lookup')
+  expect(result.isError).toBe(true)
+  expect(result.content).toContain('ids')
 })

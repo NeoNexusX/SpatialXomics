@@ -181,6 +181,18 @@ describe('nav visibility', () => {
     expect(isNavVisible({ requireAdmin: true }, admin)).toBe(true)
   })
 
+  it('hides desktopOnly items on phones and tablets', () => {
+    expect(isNavVisible({ desktopOnly: true }, user)).toBe(true)
+    expect(isNavVisible({ desktopOnly: true }, { ...user, isMobileDevice: true })).toBe(false)
+    expect(isNavVisible({}, { ...user, isMobileDevice: true })).toBe(true)
+  })
+
+  it('keeps the assistant entry desktop-only in the shipped config', () => {
+    const { fab } = JSON.parse(readFileSync('public/config.json', 'utf8'))
+    const entry = fab.items.find((item: { action: string }) => item.action === 'toggle-ai')
+    expect(entry).toMatchObject({ requireAuth: true, desktopOnly: true })
+  })
+
   it('combines conditions with AND', () => {
     expect(isNavVisible({ requireAuth: true, requireAdmin: true }, user)).toBe(false)
     expect(isNavVisible({ requireAuth: true, requireAdmin: true }, admin)).toBe(true)

@@ -13,8 +13,8 @@
       data-testid="ion-image-viewer"
       ref="container"
       class="ion-image-viewport relative flex-1 min-h-0 bg-base-200 rounded-lg border border-base-300 overflow-hidden"
-      :class="cursorClass"
-      @mousedown="onMouseDown"
+      :class="[cursorClass, { 'touch-pinch-zoom': camera.zoom > 1 }]"
+      @pointerdown="onPointerDown"
       @wheel.prevent="onWheel"
       @click="onClick"
       @mousemove="onHover"
@@ -59,17 +59,16 @@
       <!-- 缩放控件 -->
       <div
         class="zoom-controls absolute flex items-center bg-base-100/80 backdrop-blur-sm border border-base-300"
-        @mousedown.stop
         @click.stop
       >
         <button
           type="button"
           class="zoom-control-button flex items-center justify-center hover:bg-base-300 text-base-content/70"
-          :title="$t('vizworkbench.toolbar.zoomOut')"
-          :aria-label="$t('vizworkbench.toolbar.zoomOut')"
+          :title="$t('common.action.zoomOut')"
+          :aria-label="$t('common.action.zoomOut')"
           @click="zoomOut"
         >
-          <SvgIcon type="minus" class="zoom-control-icon" />
+          <SvgIcon type="minus" class="size-[1.25em]" />
         </button>
         <span class="w-[3.5em] leading-none font-mono text-center text-base-content/60">
           {{ camera.zoom.toFixed(1) }}x
@@ -77,11 +76,11 @@
         <button
           type="button"
           class="zoom-control-button flex items-center justify-center hover:bg-base-300 text-base-content/70"
-          :title="$t('vizworkbench.toolbar.zoomIn')"
-          :aria-label="$t('vizworkbench.toolbar.zoomIn')"
+          :title="$t('common.action.zoomIn')"
+          :aria-label="$t('common.action.zoomIn')"
           @click="zoomIn"
         >
-          <SvgIcon type="plus" class="zoom-control-icon" />
+          <SvgIcon type="plus" class="size-[1.25em]" />
         </button>
         <button
           v-if="camera.zoom > 1"
@@ -227,7 +226,7 @@ const cursorClass = computed(() => {
   return camera.value.zoom > 1 && !props.zarr.isProcessed ? 'cursor-grab' : 'cursor-crosshair'
 })
 
-// ---- 鼠标：缩放、拖动平移、点选像素、悬停 ----
+// ---- 鼠标和手指：缩放、拖动平移、点选像素、悬停 ----
 
 /** 鼠标在视口内的位置；画布贴着边框内沿，所以要减掉边框 */
 function viewportPoint(e: MouseEvent) {
@@ -254,10 +253,14 @@ function onWheel(e: WheelEvent) {
   zoomBy(e.deltaY < 0 ? 1.2 : 1 / 1.2, x, y)
 }
 
-let pressed = { x: 0, y: 0 }
+/** 按下的位置；手指点按会有几像素抖动，不能按鼠标的标准算拖动 */
+let pressed = { x: 0, y: 0, slop: 0 }
 
-function onMouseDown(e: MouseEvent) {
-  pressed = { x: e.clientX, y: e.clientY }
+function onPointerDown(e: PointerEvent) {
+  const touch = e.pointerType === 'touch'
+  pressed = { x: e.clientX, y: e.clientY, slop: touch ? 12 : 3 }
+  // 手指拖动时没有悬停，上一次点按留下的读数会停在原处
+  if (touch) hover.value = null
   if (!props.roi.editor.drawing) startPan(e)
 }
 
@@ -265,7 +268,7 @@ function onClick(e: MouseEvent) {
   if (props.roi.editor.drawing || !props.display.matrix?.length) return
   // 放大后拖动是平移，松开时的 click 不算点选
   const moved = Math.max(Math.abs(e.clientX - pressed.x), Math.abs(e.clientY - pressed.y))
-  if (camera.value.zoom > 1 && moved > 3) return
+  if (camera.value.zoom > 1 && moved > pressed.slop) return
   const cell = cellAt(viewportPoint(e))
   if (cell) emit('select-pixel', cell.col, cell.row)
 }
@@ -345,11 +348,5 @@ function exportImage(format: IonImageFormat) {
   block-size: var(--zoom-control-size);
   border-radius: 0.35em;
   font-size: inherit;
-}
-
-/* A class rule: utility classes cannot override the icon size set in style.css. */
-.zoom-control-icon {
-  inline-size: 1.25em;
-  block-size: 1.25em;
 }
 </style>

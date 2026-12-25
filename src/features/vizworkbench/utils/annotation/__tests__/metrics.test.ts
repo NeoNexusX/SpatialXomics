@@ -74,7 +74,7 @@ describe('measureOfChaos (level sets)', () => {
     const img = new Float32Array(200).fill(1)
     img[0] = 1000
     img[1] = 0
-    const out = hotspotClip(img, 99)
+    const out = hotspotClip(img)
     expect(out[0]).toBe(1)
     expect(out[1]).toBe(0)
   })

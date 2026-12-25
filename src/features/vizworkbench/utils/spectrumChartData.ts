@@ -1,6 +1,17 @@
 /** One [m/z, intensity] pair; a chart's points ascend by m/z. */
 export type ChartPoint = [mz: number, intensity: number]
 
+/** 谱图上的 m/z 统一显示 8 位小数 */
+export function formatSpectrumMz(mz: number): string {
+  return mz.toFixed(8)
+}
+
+/** 提示框里的强度也是 8 位小数。归一化后的强度会小到 1e-6 以下，改用科学计数，免得显示成 0 */
+export function formatSpectrumIntensity(intensity: number): string {
+  const tiny = intensity !== 0 && Math.abs(intensity) < 1e-6
+  return tiny ? intensity.toExponential(8) : intensity.toFixed(8)
+}
+
 /**
  * Build ECharts [m/z, intensity] pairs from index-aligned m/z / intensity
  * arrays. Non-finite intensities are always dropped.

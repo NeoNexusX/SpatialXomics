@@ -162,7 +162,7 @@ const SLIDERS = [
             class="btn btn-xs btn-primary shrink-0 kawaru-text-75"
             @click="comparison.confirmDownload()"
           >
-            {{ $t('vizworkbench.compare.continueDownload') }}
+            {{ $t('common.action.continue') }}
           </button>
         </div>
 

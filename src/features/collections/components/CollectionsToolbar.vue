@@ -83,7 +83,7 @@ const filterFields = computed<FilterField[]>(() => {
       </label>
 
       <!-- 后端只支持按更新时间倒序，没有排序参数，这里只说明当前顺序 -->
-      <SortSelect model-value="updated" class="md:w-64">
+      <SortSelect model-value="updated" class="md:w-auto">
         <option value="updated">{{ $t('collections.toolbar.sortUpdated') }}</option>
       </SortSelect>
     </template>

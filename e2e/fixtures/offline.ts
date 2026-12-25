@@ -77,38 +77,24 @@ export function sseText(text: string): string {
   return sse([{ type: 'text', text }], 'end_turn')
 }
 
-export function sseTool(name: string, input: Record<string, unknown> = {}): string {
-  return sse([{ type: 'tool_use', id: 'e2e-tool-call', name, input }], 'tool_use')
+export function sseTool(name: string, input: Record<string, unknown> = {}, id = 'e2e-tool-call'): string {
+  return sse([{ type: 'tool_use', id, name, input }], 'tool_use')
 }
 
-/** 端点执行的 web_search：调用的入参分段到达，结果块一开始就是完整的，然后是正文 */
+/** 端点执行的 web_search：调用和结果都在同一条回复里，然后是正文 */
 export function sseWebSearch(query: string, results: { title: string; url: string }[], answer: string): string {
-  const call = { type: 'server_tool_use', id: 'e2e-search', name: 'web_search', input: {} }
-  const result = {
-    type: 'web_search_tool_result', tool_use_id: 'e2e-search',
-    content: results.map((item) => ({ type: 'web_search_result', ...item, encrypted_content: 'e2e-enc', page_age: null })),
-  }
-  const events: Record<string, unknown>[] = [
-    { type: 'message_start', message: {
-      id: 'e2e-message', type: 'message', role: 'assistant', model: MODEL, content: [],
-      stop_reason: null, stop_sequence: null, usage: { input_tokens: 50, output_tokens: 0 },
-    } },
-    { type: 'content_block_start', index: 0, content_block: call },
-    { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ query }) } },
-    { type: 'content_block_stop', index: 0 },
-    { type: 'content_block_start', index: 1, content_block: result },
-    { type: 'content_block_stop', index: 1 },
-    { type: 'content_block_start', index: 2, content_block: { type: 'text', text: '' } },
-    { type: 'content_block_delta', index: 2, delta: { type: 'text_delta', text: answer } },
-    { type: 'content_block_stop', index: 2 },
-    { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null },
-      usage: { output_tokens: 12, server_tool_use: { web_search_requests: 1 } } },
-    { type: 'message_stop' },
-  ]
-  return events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('')
+  return sse([
+    { type: 'server_tool_use', id: 'e2e-search', name: 'web_search', input: { query } },
+    {
+      type: 'web_search_tool_result', tool_use_id: 'e2e-search',
+      content: results.map((item) => ({ type: 'web_search_result', ...item, encrypted_content: 'e2e-enc', page_age: null })),
+    },
+    { type: 'text', text: answer },
+  ], 'end_turn', { server_tool_use: { web_search_requests: 1 } })
 }
 
-function sse(blocks: Record<string, unknown>[], stopReason: string): string {
+/** 正文和工具入参分段到达；其他块（搜索结果）一开始就是完整的 */
+function sse(blocks: Record<string, unknown>[], stopReason: string, usage: Record<string, unknown> = {}): string {
   const events: Record<string, unknown>[] = [{
     type: 'message_start', message: {
       id: 'e2e-message', type: 'message', role: 'assistant', model: MODEL, content: [],
@@ -116,17 +102,23 @@ function sse(blocks: Record<string, unknown>[], stopReason: string): string {
     },
   }]
   blocks.forEach((block, index) => {
-    const isText = block.type === 'text'
-    events.push(
-      { type: 'content_block_start', index, content_block: isText ? { type: 'text', text: '' } : { ...block, input: {} } },
-      { type: 'content_block_delta', index, delta: isText
-        ? { type: 'text_delta', text: block.text }
-        : { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } },
-      { type: 'content_block_stop', index },
-    )
+    if (block.type === 'text') {
+      events.push(
+        { type: 'content_block_start', index, content_block: { type: 'text', text: '' } },
+        { type: 'content_block_delta', index, delta: { type: 'text_delta', text: block.text } },
+      )
+    } else if ('input' in block) {
+      events.push(
+        { type: 'content_block_start', index, content_block: { ...block, input: {} } },
+        { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } },
+      )
+    } else {
+      events.push({ type: 'content_block_start', index, content_block: block })
+    }
+    events.push({ type: 'content_block_stop', index })
   })
   events.push(
-    { type: 'message_delta', delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 12 } },
+    { type: 'message_delta', delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 12, ...usage } },
     { type: 'message_stop' },
   )
   return events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('')

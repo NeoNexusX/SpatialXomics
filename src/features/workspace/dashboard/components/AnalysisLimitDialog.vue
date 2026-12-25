@@ -1,9 +1,9 @@
 <template>
   <ConfirmDialog
     :open="reminderOpen"
-    :title="$t('workspace.dashboard.analysisLimitTitle')"
-    :message="$t('workspace.dashboard.analysisLimitMessage', { limit })"
-    :confirm-label="$t('workspace.dashboard.analysisLimitContinue')"
+    :title="$t('common.analysisLimit.title')"
+    :message="$t('common.analysisLimit.message', { limit })"
+    :confirm-label="$t('common.analysisLimit.continue')"
     @confirm="proceed"
     @cancel="dismissReminder"
   />

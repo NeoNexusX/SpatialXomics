@@ -291,24 +291,24 @@ function exportDifferences() {
           <div v-if="pageCount > 1" class="ml-auto flex items-center gap-1">
             <button
               type="button"
-              class="btn btn-sm btn-square btn-ghost kawaru-text-75"
+              class="btn btn-sm btn-square btn-ghost"
               :aria-label="$t('common.action.prev')"
               :disabled="page === 0"
               @click="page--"
             >
-              <SvgIcon type="chevron_left" />
+              <SvgIcon type="chevron_left" class="size-5" />
             </button>
             <span class="font-mono text-base-content kawaru-text-81"
               >{{ page + 1 }}/{{ pageCount }}</span
             >
             <button
               type="button"
-              class="btn btn-sm btn-square btn-ghost kawaru-text-75"
+              class="btn btn-sm btn-square btn-ghost"
               :aria-label="$t('common.action.next')"
               :disabled="page === pageCount - 1"
               @click="page++"
             >
-              <SvgIcon type="chevron_right" />
+              <SvgIcon type="chevron_right" class="size-5" />
             </button>
           </div>
         </div>

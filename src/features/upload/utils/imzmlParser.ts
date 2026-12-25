@@ -4,11 +4,12 @@ import {
   instrumentByAccession,
   instrumentOf,
 } from '@/features/datasets/constants/instruments'
+import type { Polarity } from '@/shared/chem/polarity'
 
 type Param = { accession: string; name: string; value: string }
 
 export type ImzMLMSSettings = {
-  polarity?: 'positive' | 'negative'
+  polarity?: Polarity
   instrumentModel?: string
   ionSource?: string
   analyzer?: string
@@ -77,7 +78,7 @@ function firstMatch<T>(table: Record<string, T>, ids: Set<string>): T | undefine
   return Object.entries(table).find(([id]) => ids.has(id))?.[1]
 }
 
-function parsePolarity(params: Param[]): 'positive' | 'negative' | undefined {
+function parsePolarity(params: Param[]): Polarity | undefined {
   for (const { accession } of params) {
     if (accession === 'MS:1000130') return 'positive'
     if (accession === 'MS:1000129') return 'negative'

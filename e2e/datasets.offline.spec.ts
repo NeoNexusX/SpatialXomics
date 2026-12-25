@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { test, expect, fileRecord, CDN_ORIGIN } from './fixtures/offline.js'
 
 const PUBLIC_ID = 'E2eDataset000001'
@@ -29,6 +29,75 @@ test('switching lists resets search, cards and personal actions without reloadin
   await expect(privateCard).toBeVisible()
   await expect(refresh).toBeVisible()
   await expect(page.getByPlaceholder('Search my datasets')).toHaveValue('')
+})
+
+// 放不下时换排版，图片不缩小
+test.describe('narrow layouts', () => {
+  const box = async (locator: Locator) => (await locator.boundingBox())!
+  const bottom = (b: { y: number; height: number }) => b.y + b.height
+
+  test('cards stack name, picture, details and actions by their own width', async ({ page, backend }) => {
+    backend.files = [fileRecord(PUBLIC_ID)]
+    await page.goto('/datasets')
+    const share = page.getByRole('button', { name: 'Share', exact: true })
+    await expect(share).toBeVisible()
+    const measure = async () => ({
+      name: await box(page.locator('h3[aria-label^="Dataset name:"]')),
+      picture: await box(page.locator('figure')),
+      details: await box(page.locator('p', { hasText: 'Human (Homo sapiens)' })),
+      share: await box(share),
+    })
+
+    // 平板是两列，每张卡片和手机上一样窄
+    for (const width of [390, 820]) {
+      await page.setViewportSize({ width, height: 1000 })
+      const { name, picture, details, share } = await measure()
+      expect(picture.y).toBeGreaterThanOrEqual(bottom(name))
+      expect(details.y).toBeGreaterThanOrEqual(bottom(picture))
+      expect(share.y).toBeGreaterThanOrEqual(bottom(details))
+      expect(picture.width).toBeGreaterThan(300)
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const { picture, details, share: action } = await measure()
+    expect(details.x).toBeGreaterThanOrEqual(picture.x + picture.width)
+    expect(action.x).toBeGreaterThanOrEqual(details.x + details.width)
+    expect(picture.width).toBeGreaterThan(240)
+  })
+
+  test('collection members stack on phones and are removed from a bottom bar', async ({ page }) => {
+    let members = ['A', 'B', 'C', 'D'].map((id) =>
+      fileRecord(`E2eMember000000${id}`, { filename: `Section_${id}.imzML` }),
+    )
+    await page.route('**/api/collections/**', async (route) => {
+      if (route.request().method() === 'DELETE') {
+        const { file_public_ids: removed } = route.request().postDataJSON() as { file_public_ids: string[] }
+        members = members.filter((member) => !removed.includes(member.public_id))
+        return route.fulfill({ json: { removed, skipped: [] } })
+      }
+      await route.fulfill({ json: {
+        public_id: 'E2eCollection001', name: 'Atlas', owner_username: 'e2e-user', member_count: members.length, members,
+      } })
+    })
+    await page.setViewportSize({ width: 390, height: 800 })
+    await page.goto('/collections/overview/E2eCollection001')
+
+    // 名称和下载按钮之间隔着整行宽的大图
+    const name = page.getByText('Section_A.imzML')
+    await expect(name).toBeVisible()
+    const download = await box(page.getByRole('button', { name: 'Download Section_A.imzML' }))
+    expect(download.y - bottom(await box(name))).toBeGreaterThan(200)
+
+    const remove = page.getByRole('button', { name: /^Remove Selected/ })
+    await expect(remove).toHaveCount(0)
+    await page.getByRole('checkbox', { name: 'Select Section_A.imzML' }).check()
+    await expect(remove).toHaveText('Remove Selected (1)')
+    await expect(remove).toBeInViewport()
+    await remove.click()
+    await expect(name).toHaveCount(0)
+    await expect(page.getByText('Section_B.imzML')).toBeVisible()
+    await expect(remove).toHaveCount(0)
+  })
 })
 
 test.describe('guest access', () => {

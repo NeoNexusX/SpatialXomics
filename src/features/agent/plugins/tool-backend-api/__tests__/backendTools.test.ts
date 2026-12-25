@@ -1,7 +1,5 @@
-import { Context } from '@deepseek-ai/cordis'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { SystemPrompt } from '../../system-prompt'
-import { ToolRuntime } from '../../tools'
+import { afterEach, expect, it, vi } from 'vitest'
+import { runTool, toolContext } from '../../../__tests__/toolContext'
 import * as backend from '../index'
 import {
   listPublicFiles,
@@ -19,25 +17,9 @@ vi.mock('@/features/datasets/api/datasetApi', () => ({
   listMyProcesses: vi.fn(),
 }))
 vi.mock('@/shared/api/quotaApi', () => ({ getUserQuota: vi.fn() }))
-let ctx: Context
-beforeEach(async () => {
-  ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(backend)
-})
-afterEach(async () => {
-  await ctx.fiber.dispose()
-  vi.clearAllMocks()
-})
+afterEach(() => vi.clearAllMocks())
 
-const run = (name: string, args = {}) =>
-  ctx.tools.execute({
-    name,
-    arguments: args,
-    callId: 'test',
-    signal: new AbortController().signal,
-  })
+const run = async (name: string, args?: object) => runTool(await toolContext(backend), name, args)
 
 it('preserves public_id through list to metadata and exposes pagination', async () => {
   const publicId = '0012345678901234'

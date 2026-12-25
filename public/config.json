@@ -243,7 +243,8 @@
         "icon": "sparkles",
         "label": "SXO-Harness",
         "active": true,
-        "requireAuth": true
+        "requireAuth": true,
+        "desktopOnly": true
       },
       {
         "kind": "action",

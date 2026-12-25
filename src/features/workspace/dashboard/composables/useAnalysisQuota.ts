@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef } from 'vue'
 import { ANALYSIS_LIMIT, countNonDirectProcesses } from '@/features/datasets/api/datasetApi'
 import { useToast } from '@/shared/composables/useToast'
-import { loadFeatureMessages, t } from '@/i18n'
+import { t } from '@/i18n'
 
 /**
  * 新建分析前的数量检查。
@@ -29,14 +29,6 @@ export interface AnalysisQuotaResult {
   failed: boolean
 }
 
-/**
- * 本模块的文案都在 workspace 语言包里，而它随路由懒加载、晚于路由守卫；
- * 守卫中止导航后不会再有人加载它，所以用之前先确保已加载。
- */
-export function loadAnalysisQuotaMessages() {
-  return loadFeatureMessages('workspace')
-}
-
 /** 查询一次数量，供路由守卫和工作台按钮共用；并发调用复用同一个请求。 */
 export function inspectAnalysisQuota(): Promise<AnalysisQuotaResult> {
   if (inflight) return inflight
@@ -48,8 +40,7 @@ export function inspectAnalysisQuota(): Promise<AnalysisQuotaResult> {
       return { overLimit: count >= ANALYSIS_LIMIT, failed: false }
     } catch (e) {
       console.error('Failed to check analysis quota:', e)
-      await loadAnalysisQuotaMessages()
-      showToast(t('workspace.dashboard.analysisCheckFailed'), 'error')
+      showToast(t('common.analysisLimit.checkFailed'), 'error')
       return { overLimit: false, failed: true }
     } finally {
       checking.value = false

@@ -164,7 +164,6 @@
       "backToMy": "Back to My Datasets",
       "invalidShare": "Invalid share link",
       "invalidShareDesc": "This public overview link is invalid.",
-      "noData": "No data available",
       "noDataDesc": "The dataset information could not be found, is private, or has been deleted.",
       "makePublic": "Make Public",
       "linkCopied": "Link Copied",

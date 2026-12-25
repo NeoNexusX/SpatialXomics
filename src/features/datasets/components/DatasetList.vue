@@ -38,9 +38,8 @@ const editingDataset = shallowRef<File | null>(null)
 <template>
   <div>
     <!-- Loading state -->
-    <div v-if="loading" class="flex flex-col gap-4">
-      <div class="skeleton h-40 rounded-xl"></div>
-      <div class="skeleton h-40 rounded-xl"></div>
+    <div v-if="loading" class="grid gap-6 md:grid-cols-2">
+      <div v-for="i in 2" :key="i" class="skeleton h-80 rounded-xl"></div>
     </div>
 
     <LoadErrorAlert
@@ -58,25 +57,21 @@ const editingDataset = shallowRef<File | null>(null)
     </div>
 
     <!-- Data list -->
-    <div v-else class="flex flex-wrap gap-6 justify-start">
-      <div
+    <div v-else class="grid gap-6 md:grid-cols-2">
+      <DatasetCard
         v-for="dataset in datasets"
         :key="dataset.publicId"
-        class="w-full md:w-[calc(50%-12px)] flex-shrink-0"
         :class="{ 'opacity-50 pointer-events-none': deletingIds?.has(dataset.publicId) }"
-      >
-        <DatasetCard
-          :dataset="dataset"
-          :is-my-dataset="isMyDataset"
-          :can-edit="canEdit"
-          :packing="packingId === dataset.publicId"
-          @view-overview="$emit('view-overview', $event)"
-          @download="$emit('download', $event)"
-          @delete="$emit('delete', $event)"
-          @explore="$emit('explore', dataset)"
-          @edit="editingDataset = dataset"
-        />
-      </div>
+        :dataset="dataset"
+        :is-my-dataset="isMyDataset"
+        :can-edit="canEdit"
+        :packing="packingId === dataset.publicId"
+        @view-overview="$emit('view-overview', $event)"
+        @download="$emit('download', $event)"
+        @delete="$emit('delete', $event)"
+        @explore="$emit('explore', dataset)"
+        @edit="editingDataset = dataset"
+      />
     </div>
 
     <FileMetadataDialog

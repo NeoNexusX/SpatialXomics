@@ -8,6 +8,12 @@
  * 结果回喂模型，不中断 turn。
  */
 
+/** signal 中止或过了 ms 毫秒，返回的信号都会中止 */
+export function timeoutSignal(ms: number, signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(ms)
+  return signal ? AbortSignal.any([signal, timeout]) : timeout
+}
+
 /** fetch + 状态检查 + 可读错误，JSON 与文本端点共用 */
 async function fetchChecked(url: string, accept: string, init?: RequestInit): Promise<Response> {
   init?.signal?.throwIfAborted()
@@ -64,7 +70,7 @@ export function take(list: unknown[], n: number): unknown[] {
 }
 
 /** 安全截断字符串（摘要用） */
-export function excerpt(s: unknown, max = 600): string {
+export function excerpt(s: unknown, max: number): string {
   const str = typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : ''
   return str.length > max ? `${str.slice(0, max)}…` : str
 }

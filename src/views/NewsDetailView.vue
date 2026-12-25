@@ -35,7 +35,7 @@ watch(() => route.params.id, () => window.scrollTo(0, 0), { immediate: true })
         to="/news"
         class="inline-flex items-center gap-1.5 kawaru-text-87 text-base-content/55 transition-colors hover:text-viridis-ink"
       >
-        <SvgIcon type="back" class="w-[0.9em] h-[0.9em]" />
+        <SvgIcon type="back" />
         {{ $t('news.title') }}
       </router-link>
 

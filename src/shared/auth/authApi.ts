@@ -22,13 +22,8 @@ export async function usrSignupApi(usr: UsrSignup) {
 }
 
 // Send verification code endpoint
-export async function sendEmailCode(email: string, purpose: string = 'register') {
-  const payload = {
-    email: email,
-    send_time: new Date().toISOString(),
-    purpose: purpose,
-  }
-
+export async function sendEmailCode(email: string, purpose: string) {
+  const payload = { email, send_time: new Date().toISOString(), purpose }
   return unwrap(api.post('/emailsmtprequest', payload))
 }
 

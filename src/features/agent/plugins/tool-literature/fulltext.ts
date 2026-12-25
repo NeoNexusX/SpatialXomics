@@ -29,7 +29,6 @@ export interface EuropePmcFulltextOptions {
   section?: FulltextSection
   keywords?: string[]
   signal?: AbortSignal
-  attemptTimeoutMs?: number
   retryDelayMs?: number
 }
 
@@ -318,7 +317,7 @@ export function parseJatsFulltext(
 /** 读取 Europe PMC 开放获取文章的 JATS 全文 XML（同会话按 PMCID 缓存，换 section/keywords 免重复拉取） */
 export async function europepmcFulltext(
   rawPmcid: string,
-  options: EuropePmcFulltextOptions = {},
+  options: EuropePmcFulltextOptions,
 ): Promise<string> {
   const pmcid = normalizePmcid(rawPmcid)
   let xml = fulltextXmlCache.get(pmcid)
@@ -327,8 +326,7 @@ export async function europepmcFulltext(
     try {
       xml = await fetchWithRetry((signal) => getText(url, { signal }), {
         signal: options.signal,
-        attemptTimeoutMs: options.attemptTimeoutMs ?? 40000,
-        maxAttempts: 2,
+        timeoutMs: 40_000,
         retryDelayMs: options.retryDelayMs ?? 1500,
       })
     } catch (error) {

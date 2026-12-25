@@ -1,8 +1,7 @@
 /** Live KEGG tools. Detail/search calls make one upstream request; the pathway annotation scan batches member records under the shared rate limiter. */
 import type { Context } from '@deepseek-ai/cordis'
-import { defineTool, pngToolImage, TOOL_RESULT_CHARS_EVIDENCE } from '../tools'
-import { rankWindowMeta, resolveRankWindow } from '../../bridge/analysisTypes'
-import { getAnnotationRows, type TurnPage } from '../../bridge/analysisContext'
+import { defineTool, pngToolImage, textOrImagesOutput, TOOL_RESULT_CHARS_EVIDENCE } from '../tools'
+import { rankWindowMeta, resolveRankWindow, type AnnotationRow } from '../../bridge/analysisTypes'
 import {
   COMPOUND_ID,
   KEGG_ENTRY_LIMIT,
@@ -16,7 +15,13 @@ import {
   pathwayUrl,
   type KeggEntry,
 } from './kegg'
-import { massShifts, neutralMassRange, PathwayMemberIndex, rankMassHits } from './match'
+import {
+  loadedAnnotationRows,
+  massShifts,
+  neutralMassRange,
+  PathwayMemberIndex,
+  rankMassHits,
+} from './match'
 
 export * from './match'
 
@@ -130,18 +135,15 @@ const KEGG_SCAN_BUDGET_MS = 150_000
 /** 反向扫描：通路成员 × 全量注释，而不是只查当前审查窗口。 */
 export async function keggPathwayAnnotations(
   pathwayId: string,
-  signal?: AbortSignal,
+  rows: AnnotationRow[],
   memberOffset = 0,
-  turn?: TurnPage,
+  signal?: AbortSignal,
 ): Promise<string> {
   const map = normalizeMapId(pathwayId)
   if (!MAP_ID.test(map)) throw new Error('Provide a KEGG reference pathway id such as map00010')
   if (!Number.isInteger(memberOffset) || memberOffset < 0) {
     throw new Error('memberOffset must be a non-negative integer')
   }
-  const rows = getAnnotationRows(turn)
-  if (!rows?.length)
-    throw new Error('Annotation data is unavailable; load annotations before scanning a pathway')
   const client = new KeggClient(signal)
   const groups = await client.pathwayCompounds([map])
   const memberIds = [...(groups.get(map) ?? [])].sort()
@@ -407,10 +409,7 @@ export function apply(ctx: Context) {
         const image = pngToolImage(await client.pathwayImage(map), `KEGG pathway map ${map}`)
         return { text, images: [image] }
       },
-      output: {
-        render: (_args, value) => (typeof value === 'string' ? value : value.text),
-        images: (_args, value) => (typeof value === 'string' ? undefined : value.images),
-      },
+      output: textOrImagesOutput,
     }),
   )
 
@@ -446,9 +445,9 @@ export function apply(ctx: Context) {
       execute(args, exec) {
         return keggPathwayAnnotations(
           args.pathwayId,
+          loadedAnnotationRows(exec.turnPage),
+          args.memberOffset,
           exec.signal,
-          args.memberOffset ?? 0,
-          exec.turnPage,
         )
       },
     }),

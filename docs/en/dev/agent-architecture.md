@@ -146,7 +146,7 @@ Web search has two tools, and the model switches between them as needed. `web_se
 - Regions preserve tool call/result pairs and protect the active turn. Summary requests use the system prompt, tools, text, and image metadata without image data, then append compaction instructions.
 - Success replaces the old model surface region with a structured checkpoint. Summary failure keeps the original history; cancellation and storage failures retain their respective interruption and save semantics.
 
-Separately, `tool-archive` persists successful tool text. Default result limits are 4,000 characters, commonly 12,000 for evidence tools. Truncated results carry a `read_archived_result` reference so the model can retrieve windows by offset. Archiving is independent of conversation compaction.
+Separately, `tool-archive` persists successful tool text. Default result limits are 16,000 characters, commonly 48,000 for evidence tools. Truncated results carry a `read_archived_result` reference so the model can retrieve windows by offset. Archiving is independent of conversation compaction.
 
 ## Tool parameters and execution
 
@@ -178,6 +178,6 @@ A call copies and freezes its arguments, runs the `tools/pre-execute` gate, exec
 
 Tool domains cover backend APIs, page context, ion images, chemistry, biology, literature, web search, and skill loading. Bundled `SKILL.md` files live under `plugins/skill-bundled/skills/`; a skill is an on-demand workflow instruction, not a separate execution process. Evidence tools include citation conventions in their schemas; Markdown links render through `MarkdownLink.vue` and `InlineCitation.vue`.
 
-To add a tool, register a `defineTool()` definition in its domain plugin and add any new plugin to the bundle. A new protocol implements `LlmAdapter`, registers with `ctx.llm`, and extends endpoint types and profiles. Prompt contributions use deterministic `ctx.systemPrompt.section()` keys and ordering to preserve stable bytes for endpoint caching.
+To add a tool, register a `defineTool()` definition in its domain plugin and add any new plugin to the bundle. Import the shared helpers from `plugins/tools`: `renderBatch` pages and truncates batch results, `mapLimit` limits concurrency, `getJson` requests JSON, `timeoutSignal` sets a timeout, and `textOrImagesOutput` declares text or image output. A new protocol implements `LlmAdapter`, registers with `ctx.llm`, and extends endpoint types and profiles. Prompt contributions use deterministic `ctx.systemPrompt.section()` keys and ordering to preserve stable bytes for endpoint caching.
 
 ESLint enforces plugin public entry points, prohibits plugin-to-UI imports, isolates SDK imports to the adapter, and keeps the bridge runtime-free. Browser coverage is described in [Testing and E2E](./testing).

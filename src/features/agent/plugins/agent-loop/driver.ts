@@ -11,6 +11,7 @@ import type {
   AgentDriver,
   AgentPhase,
   AttemptContext,
+  GuardedCall,
   RequestRecovery,
   StoredToolResult,
   ToolResultContext,
@@ -101,12 +102,8 @@ export class LoopDriver implements AgentDriver {
     this.notify()
   }
 
-  private guard(
-    binding: AnalysisBinding,
-    toolName?: string,
-    selection?: AnalysisBinding['selection'],
-  ): void {
-    this.ctx.bail('agent/guard', binding, toolName, selection)
+  private guard(binding: AnalysisBinding, call?: GuardedCall): void {
+    this.ctx.bail('agent/guard', binding, call)
   }
 
   private describe(error: unknown, connection?: TurnPlan['connection']): string {
@@ -329,7 +326,7 @@ export class LoopDriver implements AgentDriver {
           this.status('executing-tools')
           for (const tool of calls) {
             signal.throwIfAborted()
-            this.guard(plan.binding, tool.name, plan.turnPage?.selection)
+            this.guard(plan.binding, { tool: tool.name, selection: plan.turnPage.selection })
             const input = parseToolArguments(tool.arguments)
             await this.session.commit([
               {

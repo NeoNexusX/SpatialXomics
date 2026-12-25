@@ -62,7 +62,6 @@ export interface ItemRegistration {
 }
 
 export interface QuestionnaireRootContext {
-  activeItem: ComputedRef<ItemRegistration | null>
   activeItemName: ComputedRef<string | null>
   activeItemRequired: ComputedRef<boolean | null>
   activeItemStatus: ComputedRef<QuestionnaireItemStatus | null>
@@ -81,7 +80,6 @@ export interface QuestionnaireRootContext {
 }
 
 export interface QuestionnaireItemContext {
-  active: ComputedRef<boolean>
   /** Bumped after a controlled answer interaction so every control re-syncs. */
   controlSyncVersion: Ref<number>
   disabled: ComputedRef<boolean>
@@ -91,7 +89,6 @@ export interface QuestionnaireItemContext {
   name: ComputedRef<string>
   registerAnswerControl: (registration: AnswerControlRegistration) => () => void
   registerAnswerSelection: (answerId: string, defaultSelected: boolean) => () => void
-  registerDescription: (descriptionId: string) => () => void
   registerError: (errorId: string) => () => void
   /** Only used when the title does not render as the fieldset legend. */
   registerTitle: (titleId: string) => () => void

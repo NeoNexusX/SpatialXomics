@@ -1,5 +1,5 @@
 <template>
-  <!-- 标签 95 档、控件文字 87 档、图标 kawaru-field-icon，外层不设基准字号。
+  <!-- 标签 95 档、控件文字 87 档，外层不设基准字号。
        内层 .input 必须显式挂档位——daisyUI 给它写死了 .875rem。 -->
   <div class="form-control">
     <template v-if="label">
@@ -14,7 +14,7 @@
       <SvgIcon
         v-if="iconType"
         :type="iconType"
-        class="kawaru-field-icon mr-2 ml-2 flex-shrink-0"
+        class="mr-2 ml-2 flex-shrink-0"
         aria-hidden="true"
       />
       <input
@@ -40,7 +40,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, type PropType } from 'vue'
+import { computed } from 'vue'
 import type { IconType } from './svgIcons'
 
 const emit = defineEmits<{
@@ -49,19 +49,22 @@ const emit = defineEmits<{
   (e: 'focus', ev: Event): void
 }>()
 
-const props = defineProps({
-  label: { type: String, default: '' },
-  modelValue: { type: [String, Number], default: '' },
-  type: { type: String, default: 'text' },
-  iconType: { type: String as PropType<IconType>, default: undefined },
-  readonly: { type: Boolean, default: false },
-  required: { type: Boolean, default: false },
-  placeholder: { type: String, default: '' },
-  pattern: { type: String, default: '.*' },
-  error: { type: String, default: '' },
-  validator: { type: Boolean, default: false },
-  autocomplete: { type: String, default: undefined },
-})
+const props = withDefaults(
+  defineProps<{
+    modelValue?: string | number
+    label?: string
+    type?: string
+    iconType?: IconType
+    readonly?: boolean
+    required?: boolean
+    placeholder?: string
+    pattern?: string
+    error?: string
+    validator?: boolean
+    autocomplete?: string
+  }>(),
+  { modelValue: '', type: 'text' },
+)
 
 const value = computed({
   get: () => props.modelValue,

@@ -9,7 +9,7 @@ defineProps<{ icon: IconType; title: string; description: string }>()
   <div
     class="p-12 bg-base-100 dark:bg-slate-800 rounded-xl border border-base-300 text-center kawaru-text-100"
   >
-    <SvgIcon :type="icon" class="h-12 w-12 mx-auto text-base-content/30 mb-4" />
+    <SvgIcon :type="icon" class="size-[2.4em] mx-auto text-base-content/30 mb-4" />
     <h3 class="kawaru-text-112 font-bold text-base-content">{{ title }}</h3>
     <p class="mt-2 text-base-content/60">{{ description }}</p>
     <div v-if="$slots.default" class="mt-6 flex justify-center gap-2"><slot /></div>

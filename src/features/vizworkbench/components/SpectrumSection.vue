@@ -6,7 +6,10 @@ import {
   loadPixelSpectrum,
 } from '@/features/vizworkbench/composables/useZarrIonImage'
 import { formatIntensity } from '@/features/vizworkbench/utils/formatIntensity'
-import { buildSpectrumChartData } from '@/features/vizworkbench/utils/spectrumChartData'
+import {
+  buildSpectrumChartData,
+  formatSpectrumMz,
+} from '@/features/vizworkbench/utils/spectrumChartData'
 import { findClosestMzIndex } from '@/services/zarr/ionRead'
 import type { DataMode } from '@/services/zarr/types/zarr'
 import {
@@ -134,7 +137,7 @@ const continuousStats = computed<{ label: string; value: string }[]>(() => [
     label: t('vizworkbench.spectrum.intensity'),
     value: showingPixel.value ? pixelIntensityRange.value : (props.intensityRange ?? '--'),
   },
-  { label: t('vizworkbench.spectrum.selected'), value: props.selectedMz.toFixed(6) },
+  { label: t('vizworkbench.spectrum.selected'), value: formatSpectrumMz(props.selectedMz) },
   { label: t('vizworkbench.spectrum.tolerance'), value: `±${props.mzTolerance}` },
 ])
 
@@ -233,10 +236,10 @@ const currentStats = computed(() =>
             >({{ pixelSpectrum.x }}, {{ pixelSpectrum.y }})</span
           >
         </span>
-        <!-- 还没选过像素：提示可以点击图像查看像素谱 -->
+        <!-- 还没选过像素：提示可以点击图像查看像素谱。手机上单独占一行 -->
         <span
           v-else-if="requestedPixelIndex === null"
-          class="flex-1 text-center text-base-content/50"
+          class="flex-1 max-sm:order-last max-sm:basis-full text-center text-base-content/50"
         >
           {{ $t('vizworkbench.spectrum.selectPixelHint') }}
         </span>

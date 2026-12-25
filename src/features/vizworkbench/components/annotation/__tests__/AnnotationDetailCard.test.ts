@@ -8,7 +8,8 @@ import {
 } from '@/features/vizworkbench/composables/useAnnotation'
 import { DEFAULT_ENGINE_CONFIG } from '@/features/vizworkbench/utils/annotation/score'
 import { i18n, loadCoreMessages, loadFeatureMessages } from '@/i18n'
-import type { IonAnnotation, Molecule } from '@/features/vizworkbench/types/annotation'
+import { ionRow } from '@/features/vizworkbench/utils/annotation/__tests__/annotationFixture'
+import type { Molecule } from '@/features/vizworkbench/types/annotation'
 
 beforeAll(async () => {
   await loadCoreMessages('en')
@@ -16,37 +17,8 @@ beforeAll(async () => {
 })
 
 function mountCard(correlation: number | null | undefined) {
-  const ion: IonAnnotation = {
-    id: 1,
-    moleculeId: 1,
-    adduct: 'M-H',
-    fit: 1,
-    peak: 0,
-    axisIndex: 0,
-    theoMz: 181.071762,
-    obsMz: 181.071835,
-    intensity: 1,
-    errPpm: 0.403,
-    samePeak: [],
-    scores: {
-      mass: 1,
-      adduct: 1,
-      chaos: 0.9,
-      coloc: null,
-      spatial: 0.18,
-      spatialState: 'done',
-      total: 0.836,
-    },
-    q: 0.067,
-    rank: 1,
-  }
-  const sibling: IonAnnotation = {
-    ...ion,
-    id: 2,
-    axisIndex: 1,
-    adduct: 'M+Cl',
-    obsMz: 217.047971,
-  }
+  const ion = ionRow(1)
+  const sibling = ionRow(2, { moleculeId: 1, adduct: 'M+Cl', obsMz: 217.047971 })
   const molecule: Molecule = {
     id: 1,
     formula: 'C6H14O6',

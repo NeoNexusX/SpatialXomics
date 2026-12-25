@@ -24,11 +24,11 @@
         {{ display(tag) }}
         <button
           type="button"
-          class="text-base-content/40 hover:text-error transition-colors"
+          class="flex text-base-content/40 hover:text-error transition-colors"
           :aria-label="$t('common.input.removeTag', { tag: display(tag) })"
           @click.stop="remove(i)"
         >
-          <SvgIcon type="close" class="w-[0.9em] h-[0.9em]" />
+          <SvgIcon type="close" />
         </button>
       </span>
 
@@ -95,7 +95,7 @@
           >
             <SvgIcon
               type="check"
-              class="w-[1em] h-[1em] shrink-0 text-primary"
+              class="shrink-0 text-primary"
               :class="isSelected(option) ? '' : 'invisible'"
             />
             <span class="truncate">{{ display(option) }}</span>

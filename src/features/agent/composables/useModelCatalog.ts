@@ -4,10 +4,10 @@
  */
 
 import { computed, shallowRef } from 'vue'
-import { createGlobalState } from '@vueuse/core'
 import type { ResolvedEndpoint } from '../plugins/connection'
 import type { CatalogSnapshot } from '../plugins/model-catalog'
 import { whenAgentReady } from '../bootstrap'
+import { agentBinding } from './agentBinding'
 
 const snapshot = shallowRef<CatalogSnapshot>({
   key: null,
@@ -17,16 +17,11 @@ const snapshot = shallowRef<CatalogSnapshot>({
   allowed: 0,
 })
 
-const bind = createGlobalState(() => {
-  whenAgentReady()
-    .then((ctx) => {
-      snapshot.value = ctx.models.snapshot()
-      ctx.on('models/changed', () => {
-        snapshot.value = ctx.models.snapshot()
-      })
-    })
-    // 启动失败由 useAgent 报告
-    .catch(() => {})
+const bind = agentBinding((ctx) => {
+  snapshot.value = ctx.models.snapshot()
+  ctx.on('models/changed', () => {
+    snapshot.value = ctx.models.snapshot()
+  })
 })
 
 const models = computed(() => snapshot.value.models)

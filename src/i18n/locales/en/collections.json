@@ -29,7 +29,6 @@
       "mineBadge": "My Collection",
       "label": {
         "creator": "Creator",
-        "created": "Created",
         "updated": "Updated"
       },
       "copyShareLink": "Copy share link",
@@ -70,7 +69,6 @@
       "selected": "{count} selected",
       "searchPlaceholder": "Search public datasets",
       "selectAria": "Select {name}",
-      "previewAlt": "Preview of {name}",
       "alreadyIn": "Already in collection",
       "empty": "No public datasets found."
     },
@@ -139,7 +137,6 @@
       "backToCollections": "Back to Collections",
       "notFound": "Collection not found",
       "target": "collection",
-      "addMembers": "Add Members",
       "addButton": "Add datasets | Add {count} dataset | Add {count} datasets",
       "memberLimitHint": "This collection already holds the maximum of {max} datasets, so no more can be added."
     },

@@ -6,7 +6,7 @@ The agent only reads existing data and results. It does not start preprocessing,
 
 ## Open the panel
 
-After signing in, open the nav ball in the bottom-right corner of a page that shows it (for example, the dataset visualization page), then click the SXO icon.
+After signing in, open the nav ball in the bottom-right corner of a page that shows it (for example, the dataset visualization page), then click the SXO icon. Phones and tablets do not have this entry, so use a computer; the window can be any width.
 
 ![SXO entry in the nav ball](https://official-oss.oss-cn-hongkong.aliyuncs.com/docs/20261119160338194.jpg_view)
 

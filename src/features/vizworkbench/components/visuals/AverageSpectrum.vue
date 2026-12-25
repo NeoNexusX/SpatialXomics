@@ -33,7 +33,7 @@
       v-else-if="error"
       class="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 bg-base-200 rounded-lg border border-base-content/30"
     >
-      <SvgIcon type="warning" class="w-8 h-8 text-error" />
+      <SvgIcon type="warning" class="size-[2.1em] text-error" />
       <p class="kawaru-text-95 text-error font-semibold">
         {{ $t('vizworkbench.spectrum.loadFailed') }}
       </p>
@@ -100,6 +100,8 @@ import { spectrumPalette } from '../../utils/spectrumPalette'
 import {
   centerZoomWindow,
   clampZoomWindow,
+  formatSpectrumIntensity,
+  formatSpectrumMz,
   thinToWidth,
   type ChartPoint,
   type ZoomWindow,
@@ -238,8 +240,13 @@ function buildSelectorGraphic(): GraphicComponentOption[] {
   const topY = gridRect.y
   const bottomY = topY + gridRect.height
   const outside = x < gridRect.x - 0.5 || x > gridRect.x + gridRect.width + 0.5
-  // 左端选峰时为倍率留出半个标签宽度和间距，仅移动文字，红线仍对准真实峰。
-  const labelX = intensityExponent.value ? Math.max(x + 4, multiplierCenter.value + 28) : x + 4
+  const text = formatSpectrumMz(mz)
+  const font = `${CHART_LAYOUT.selectorLabelFont}px monospace`
+  // 左端为倍率留出半个标签宽度和间距，右端放不下时整体左移；仅移动文字，红线仍对准真实峰。
+  const labelX = Math.min(
+    intensityExponent.value ? Math.max(x + 4, multiplierCenter.value + 28) : x + 4,
+    chartInstance.getWidth() - echarts.format.getTextRect(text, font).width,
+  )
 
   return [
     {
@@ -260,9 +267,9 @@ function buildSelectorGraphic(): GraphicComponentOption[] {
       x: labelX,
       y: topY - CHART_LAYOUT.selectorLabelGap,
       style: {
-        text: String(mz),
+        text,
         fill: palette.value.selector,
-        font: `${CHART_LAYOUT.selectorLabelFont}px monospace`,
+        font,
         align: 'left',
         verticalAlign: 'bottom',
       },
@@ -330,16 +337,26 @@ function buildOptions(targetWidth: number, zoom: ZoomWindow | null): Record<stri
   const zoomRange = zoom ? { startValue: zoom[0], endValue: zoom[1] } : { start: 0, end: 100 }
   const shadowData = thinToWidth(props.chartData, targetWidth)
   const colors = palette.value
+  const axisLines = {
+    axisLine: { lineStyle: { color: colors.axis.line } },
+    axisTick: { lineStyle: { color: colors.axis.line } },
+    splitLine: { lineStyle: { color: colors.axis.splitLine, type: 'dashed' } },
+  }
   return {
     tooltip: {
       trigger: 'axis',
+      confine: true,
+      // 提示框是 HTML，可以直接用主题的颜色变量
+      backgroundColor: 'var(--color-base-100)',
+      borderColor: 'color-mix(in oklab, var(--color-base-content) 25%, transparent)',
+      textStyle: { color: 'var(--color-base-content)' },
       formatter(params: unknown) {
         const items = params as Array<{ data: ChartPoint; dataIndex: number }>
         if (!items?.length) return ''
         const [mz, intensity] = items[0]!.data
-        return `<div class="font-mono">
-            <div><i>m/z</i>: <strong>${mz}</strong></div>
-            <div>${t('vizworkbench.spectrum.intensity')}: <strong>${intensity}</strong></div>
+        return `<div class="font-mono kawaru-text-75">
+            <div><i>m/z</i>: <strong>${formatSpectrumMz(mz)}</strong></div>
+            <div>${t('vizworkbench.spectrum.intensity')}: <strong>${formatSpectrumIntensity(intensity)}</strong></div>
           </div>`
       },
     },
@@ -367,6 +384,8 @@ function buildOptions(targetWidth: number, zoom: ZoomWindow | null): Record<stri
         margin: CHART_LAYOUT.tickMargin,
         fontSize: CHART_LAYOUT.tickFont,
         hideOverlap: true,
+        // 两端的刻度是首尾数据点的 m/z，同样取 8 位；其余刻度本来就是整齐的数，不补零
+        formatter: (value: number) => echarts.format.addCommas(Number(formatSpectrumMz(value))),
       },
       axisPointer: { label: { show: false } },
       nameTextStyle: {
@@ -382,9 +401,7 @@ function buildOptions(targetWidth: number, zoom: ZoomWindow | null): Record<stri
         fontFamily: '"Times New Roman", Times, serif',
         fontStyle: 'italic',
       },
-      axisLine: { lineStyle: { color: colors.axis.line } },
-      axisTick: { lineStyle: { color: colors.axis.line } },
-      splitLine: { lineStyle: { color: colors.axis.splitLine, type: 'dashed' } },
+      ...axisLines,
     },
     yAxis: {
       type: 'value',
@@ -408,9 +425,7 @@ function buildOptions(targetWidth: number, zoom: ZoomWindow | null): Record<stri
         },
       },
       nameTextStyle: { fontSize: 20, color: colors.axis.nameText },
-      axisLine: { lineStyle: { color: colors.axis.line } },
-      axisTick: { lineStyle: { color: colors.axis.line } },
-      splitLine: { lineStyle: { color: colors.axis.splitLine, type: 'dashed' } },
+      ...axisLines,
     },
     dataZoom: [
       { type: 'inside', xAxisIndex: 0, ...zoomRange },

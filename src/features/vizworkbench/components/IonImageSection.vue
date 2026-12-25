@@ -80,8 +80,12 @@ watch(
         >
           {{ zarr.error }}
         </p>
-        <button type="button" class="btn btn-sm btn-primary" @click="zarr.retryImage()">
-          {{ $t('vizworkbench.ionImage.retry') }}
+        <button
+          type="button"
+          class="btn btn-sm btn-primary kawaru-text-75"
+          @click="zarr.retryImage()"
+        >
+          {{ $t('common.action.retry') }}
         </button>
       </div>
       <div
@@ -120,8 +124,8 @@ watch(
           class="absolute left-3 right-3 bottom-3 z-30 rounded-lg border border-error/30 bg-error/10 px-3 py-2 kawaru-text-68 text-error shadow-sm backdrop-blur-sm"
         >
           {{ zarr.error }}
-          <button class="btn btn-xs ml-2" type="button" @click="zarr.retryImage()">
-            {{ $t('vizworkbench.ionImage.retry') }}
+          <button class="btn btn-xs ml-2 kawaru-text-68" type="button" @click="zarr.retryImage()">
+            {{ $t('common.action.retry') }}
           </button>
         </div>
       </div>

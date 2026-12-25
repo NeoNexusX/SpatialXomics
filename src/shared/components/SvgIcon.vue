@@ -10,6 +10,6 @@ const iconName = computed(() => ICON_MAP[props.type] ?? 'heroicons:question-mark
 </script>
 
 <template>
-  <!-- 尺寸见 style.css 的 :where([data-svg-icon]) -->
+  <!-- 默认尺寸见 style.css 的 [data-svg-icon]，调用方可用 size-* 覆盖 -->
   <Icon :icon="iconName" data-svg-icon class="inline-block" aria-hidden="true" />
 </template>

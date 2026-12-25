@@ -1,9 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest'
-import { computed, defineComponent, h, ref, type Ref } from 'vue'
-import { mount } from '@vue/test-utils'
-import { useCanvasRenderer } from '../useCanvasRenderer'
-import { installCanvasStub, px } from './canvasStub'
-import type { BlendChannel } from '../../utils/ionChannelBlend'
+import { installCanvasStub, mountRenderer, px } from './canvasStub'
 
 /**
  * Everything that matters for the multi-ion path — which pixels get written and
@@ -12,53 +8,8 @@ import type { BlendChannel } from '../../utils/ionChannelBlend'
  */
 let puts: ImageData[]
 
-interface Harness {
-  render: () => void
-  exportTransparentCanvas: () => HTMLCanvasElement | null
-  matrix: Ref<Float32Array | null>
-  channels: Ref<BlendChannel[]>
-  channelsMode: Ref<boolean>
-  roiMask: Ref<Uint8Array | null>
-}
-
-/** Mount a throwaway component so the composable's lifecycle hooks are legal. */
-function makeRenderer(): Harness {
-  const canvasRef = ref<HTMLCanvasElement | null>(document.createElement('canvas'))
-  const containerW = ref(200)
-  const containerH = ref(100)
-  const matrix = ref<Float32Array | null>(null)
-  const channels = ref<BlendChannel[]>([])
-  const channelsMode = ref(false)
-  const roiMask = ref<Uint8Array | null>(null)
-  const scene = computed(() => ({
-    matrix: matrix.value,
-    matrixCols: 2,
-    matrixRows: 2,
-    colormap: 'inferno',
-    intensityScale: 'linear',
-    gamma: 1,
-    channels: channels.value,
-    channelsMode: channelsMode.value,
-    roiMask: roiMask.value,
-  }))
-
-  let api: ReturnType<typeof useCanvasRenderer> | null = null
-  const Harness = defineComponent({
-    setup() {
-      api = useCanvasRenderer({ canvasRef, containerW, containerH, scene })
-      return () => h('div')
-    },
-  })
-  mount(Harness)
-  return {
-    render: () => api!.render(),
-    exportTransparentCanvas: () => api!.exportTransparentCanvas(),
-    matrix,
-    channels,
-    channelsMode,
-    roiMask,
-  }
-}
+const RED = { r: 255, g: 0, b: 0 }
+const GREEN = { r: 0, g: 255, b: 0 }
 
 describe('useCanvasRenderer multi-ion channels', () => {
   beforeEach(() => {
@@ -66,10 +17,10 @@ describe('useCanvasRenderer multi-ion channels', () => {
   })
 
   it('renders the additive channel composite when channels mode is on', () => {
-    const r = makeRenderer()
-    r.channelsMode.value = true
+    const r = mountRenderer()
+    r.scene.channelsMode = true
     // 2x2: indices 0,1 are 0; 2,3 are at the channel max. P1=0, P95=10.
-    r.channels.value = [{ matrix: new Float32Array([0, 0, 10, 10]), color: { r: 255, g: 0, b: 0 } }]
+    r.scene.channels = [{ matrix: new Float32Array([0, 0, 10, 10]), color: RED }]
 
     r.render()
 
@@ -80,11 +31,11 @@ describe('useCanvasRenderer multi-ion channels', () => {
   })
 
   it('adds overlapping channels into yellow', () => {
-    const r = makeRenderer()
-    r.channelsMode.value = true
-    r.channels.value = [
-      { matrix: new Float32Array([0, 0, 10, 10]), color: { r: 255, g: 0, b: 0 } },
-      { matrix: new Float32Array([0, 10, 10, 10]), color: { r: 0, g: 255, b: 0 } },
+    const r = mountRenderer()
+    r.scene.channelsMode = true
+    r.scene.channels = [
+      { matrix: new Float32Array([0, 0, 10, 10]), color: RED },
+      { matrix: new Float32Array([0, 10, 10, 10]), color: GREEN },
     ]
 
     r.render()
@@ -94,9 +45,9 @@ describe('useCanvasRenderer multi-ion channels', () => {
   })
 
   it('keeps the single-image path when channels mode is off', () => {
-    const r = makeRenderer()
-    r.matrix.value = new Float32Array([0, 0, 10, 10])
-    r.channels.value = [{ matrix: new Float32Array([0, 0, 10, 10]), color: { r: 255, g: 0, b: 0 } }]
+    const r = mountRenderer()
+    r.scene.matrix = new Float32Array([0, 0, 10, 10])
+    r.scene.channels = [{ matrix: new Float32Array([0, 0, 10, 10]), color: RED }]
     // channelsMode stays false
 
     r.render()
@@ -108,11 +59,11 @@ describe('useCanvasRenderer multi-ion channels', () => {
   })
 
   it('applies the ROI mask to the composite', () => {
-    const r = makeRenderer()
-    r.channelsMode.value = true
+    const r = mountRenderer()
+    r.scene.channelsMode = true
     // P1=8, P95=10 → indices 0 and 1 are at full intensity.
-    r.channels.value = [{ matrix: new Float32Array([10, 10, 9, 8]), color: { r: 255, g: 0, b: 0 } }]
-    r.roiMask.value = new Uint8Array([1, 0, 0, 0])
+    r.scene.channels = [{ matrix: new Float32Array([10, 10, 9, 8]), color: RED }]
+    r.scene.roiMask = new Uint8Array([1, 0, 0, 0])
 
     r.render()
 
@@ -123,10 +74,10 @@ describe('useCanvasRenderer multi-ion channels', () => {
   })
 
   it('exports a transparent composite when only channels are present', () => {
-    const r = makeRenderer()
-    r.channelsMode.value = true
+    const r = mountRenderer()
+    r.scene.channelsMode = true
     // No single-image matrix at all — the export must still succeed.
-    r.channels.value = [{ matrix: new Float32Array([0, 0, 10, 10]), color: { r: 255, g: 0, b: 0 } }]
+    r.scene.channels = [{ matrix: new Float32Array([0, 0, 10, 10]), color: RED }]
 
     const canvas = r.exportTransparentCanvas()
     expect(canvas).not.toBeNull()
@@ -138,15 +89,15 @@ describe('useCanvasRenderer multi-ion channels', () => {
   })
 
   it('returns null from export when there is nothing to draw', () => {
-    const r = makeRenderer()
+    const r = mountRenderer()
     expect(r.exportTransparentCanvas()).toBeNull()
   })
 
   it('does not use the channel path without any loaded channel', () => {
-    const r = makeRenderer()
-    r.channelsMode.value = true
-    r.channels.value = []
-    r.matrix.value = new Float32Array([0, 0, 10, 10])
+    const r = mountRenderer()
+    r.scene.channelsMode = true
+    r.scene.channels = []
+    r.scene.matrix = new Float32Array([0, 0, 10, 10])
 
     r.render()
 

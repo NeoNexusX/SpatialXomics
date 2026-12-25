@@ -8,8 +8,7 @@
       "closeMenu": "Close menu",
       "closeSidebar": "close sidebar",
       "toggleTheme": "Toggle theme",
-      "notSignedIn": "Not signed in",
-      "signIn": "Sign in"
+      "notSignedIn": "Not signed in"
     },
     "field": {
       "name": "Name",
@@ -19,7 +18,9 @@
       "position": "Position",
       "region": "Region",
       "researchField": "Research Field",
-      "status": "Status"
+      "status": "Status",
+      "created": "Created",
+      "dataset": "Dataset"
     },
     "action": {
       "save": "Save",
@@ -47,12 +48,18 @@
       "share": "Share",
       "copy": "Copy",
       "signIn": "Sign in",
-      "register": "Register"
+      "register": "Register",
+      "continue": "Continue",
+      "expand": "Expand",
+      "collapse": "Collapse",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out"
     },
     "state": {
       "loading": "Loading…",
       "empty": "No data",
-      "error": "Something went wrong"
+      "error": "Something went wrong",
+      "unknownError": "Unknown error"
     },
     "feedback": {
       "updated": "Updated",
@@ -97,6 +104,12 @@
       "rawConvert": "Direct conversion (no preprocessing)",
       "title": "Preprocessing"
     },
+    "analysisLimit": {
+      "title": "Analysis Limit Reminder",
+      "message": "You already have {limit} analyses. Please delete the ones you no longer need. You can still create a new analysis after confirming.",
+      "continue": "Continue",
+      "checkFailed": "Unable to retrieve the analysis count. Please try again."
+    },
     "meta": {
       "organism": "Organism",
       "organismPart": "Organism Part",
@@ -122,7 +135,8 @@
       "perPage": "Per page"
     },
     "format": {
-      "labelColon": "{label}:"
+      "labelColon": "{label}:",
+      "listSeparator": ", "
     },
     "input": {
       "selectPlaceholder": "Select...",
@@ -133,7 +147,6 @@
       "removeTag": "Remove {tag}",
       "otherRequired": "Please specify the value.",
       "englishOnly": "English characters only. Not supported: {chars}",
-      "charSeparator": ", ",
       "searchDatasets": "Search datasets",
       "specifyOther": "Please specify...",
       "all": "All",
@@ -195,12 +208,9 @@
         "hideMarks": "Hide annotations",
         "showMarks": "Show annotations",
         "failed": "Operation failed",
-        "stopped": "Stopped",
         "open": "Open image",
         "previous": "Previous image",
         "next": "Next image",
-        "zoomIn": "Zoom in",
-        "zoomOut": "Zoom out",
         "fit": "Fit to window",
         "download": "Download image",
         "close": "Close image"
@@ -230,7 +240,6 @@
         "http": "Request failed (HTTP {status})",
         "network": "Cannot reach {host}",
         "badResponse": "Could not parse the model response from {host}. Try again or check API compatibility with the provider.",
-        "unknown": "Unknown error",
         "refused": "The model declined this request",
         "outputLimit": "The reply hit the length limit",
         "pausedTooOften": "The endpoint paused its server-side tools {count} times in a row; this turn stopped",
@@ -321,12 +330,9 @@
         "custom": "Type your answer",
         "other": "Other answer",
         "multipleHint": "Select all that apply",
-        "separator": ", ",
         "incomplete": "Answer or skip this question",
         "progress": "Question {current} of {total}",
         "autoSubmit": "Recommended options are submitted in {time}",
-        "collapse": "Collapse",
-        "expand": "Expand",
         "waiting": "Waiting for your answer",
         "unanswered": "Not answered",
         "skipped": "Skipped",

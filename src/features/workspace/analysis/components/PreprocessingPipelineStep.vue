@@ -65,8 +65,8 @@ function onBlur(key: string, { type }: MethodParam) {
 </script>
 
 <template>
-  <details open class="bg-base-100 rounded-lg border border-base-200 p-6 shadow-sm">
-    <summary class="kawaru-text-187 font-medium mb-4 list-none">
+  <details open class="bg-base-100 rounded-lg border border-base-200 p-4 sm:p-6 shadow-sm">
+    <summary class="kawaru-text-150 font-medium mb-4 list-none">
       {{ $t('workspace.pipeline.title') }}
     </summary>
 
@@ -75,7 +75,7 @@ function onBlur(key: string, { type }: MethodParam) {
         v-if="modeNotice"
         class="flex items-start gap-2 p-3 rounded-md bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 kawaru-text-112 text-blue-700 dark:text-blue-300"
       >
-        <span class="mt-0.5">ℹ</span>
+        <SvgIcon type="info" class="mt-0.5 shrink-0" />
         <MzText :text="modeNotice" />
       </div>
       <div
@@ -104,7 +104,11 @@ function onBlur(key: string, { type }: MethodParam) {
               :value="method.id"
               :checked="method.id === methodId"
             />
-            <span v-if="method.id === methodId" class="text-blue-600 dark:text-blue-400">✔</span>
+            <SvgIcon
+              v-if="method.id === methodId"
+              type="check"
+              class="shrink-0 text-blue-600 dark:text-blue-400"
+            />
             <span class="truncate">{{ method.label }}</span>
           </label>
         </div>

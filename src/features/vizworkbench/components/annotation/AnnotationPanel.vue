@@ -10,7 +10,7 @@
  * 布局：桌面端是可收起的侧栏（细条 ↔ 展开）；小屏参与页面纵向流。
  */
 import { computed, provide, ref, toRef, useTemplateRef } from 'vue'
-import { useDropZone } from '@vueuse/core'
+import { useDropZone, useFileDialog } from '@vueuse/core'
 import SearchInput from '@/shared/components/SearchInput.vue'
 import CollapsibleSidePanel from '@/features/vizworkbench/components/CollapsibleSidePanel.vue'
 import SectionHelp from '@/features/vizworkbench/components/SectionHelp.vue'
@@ -81,7 +81,7 @@ const qLevels = computed(() => {
     { value: 0.05 as QLevel, label: '≤5%', count: s?.qCounts.q05 },
     { value: 0.1 as QLevel, label: '≤10%', count: s?.qCounts.q10 },
     { value: 0.2 as QLevel, label: '≤20%', count: s?.qCounts.q20 },
-    { value: 'all' as QLevel, label: t('vizworkbench.annotation.qAll'), count: s?.ions },
+    { value: 'all' as QLevel, label: t('common.input.all'), count: s?.ions },
   ]
 })
 
@@ -91,7 +91,7 @@ const SORT_OPTIONS: { value: AnnotationSortKey; label: () => string }[] = [
   { value: 'spatial', label: () => t('vizworkbench.annotation.sort.spatial') },
   { value: 'error', label: () => t('vizworkbench.annotation.sort.error') },
   { value: 'mz', label: () => t('vizworkbench.annotation.sort.mz') },
-  { value: 'intensity', label: () => t('vizworkbench.annotation.sort.intensity') },
+  { value: 'intensity', label: () => t('vizworkbench.spectrum.intensity') },
   { value: 'origin', label: () => t('vizworkbench.annotation.sort.origin') },
 ]
 const selectedSortLabel = computed(
@@ -101,7 +101,7 @@ const selectedSortLabel = computed(
 /** 还没开始时的提示：下一步做什么，或还缺什么 */
 const idleHint = computed(() => {
   if (dbState.value !== 'ready') return t('vizworkbench.annotation.startHint')
-  if (meanState.value === 'loading') return t('vizworkbench.annotation.meanLoading')
+  if (meanState.value === 'loading') return t('vizworkbench.spectrum.loadingAverage')
   if (meanState.value === 'missing') return t('vizworkbench.annotation.meanMissing')
   switch (blockedReason.value) {
     case 'polarity':
@@ -141,15 +141,11 @@ const moleculeFilterLabel = computed(() =>
 )
 
 // ---- 导入数据库 CSV（条件卡里的按钮 + 拖进面板） ----
-const fileInput = useTemplateRef('fileInput')
+const csvDialog = useFileDialog({ accept: '.csv,text/csv', multiple: false, reset: true })
+csvDialog.onChange((files) => {
+  if (files?.[0]) void importDbFile(files[0])
+})
 const { showToast } = useToast()
-
-async function onFileChange(e: Event) {
-  const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (file) await importDbFile(file)
-  input.value = ''
-}
 
 const panel = useTemplateRef('panel')
 const { isOverDropZone: dragActive } = useDropZone(
@@ -172,7 +168,7 @@ const { isOverDropZone: dragActive } = useDropZone(
     side="left"
     :title="$t('vizworkbench.annotation.title')"
     :expand-label="$t('vizworkbench.annotation.expand')"
-    :collapse-label="$t('vizworkbench.annotation.collapse')"
+    :collapse-label="$t('common.action.collapse')"
     class="lg:h-full lg:transition-[width] lg:duration-200 lg:ease-out"
     content-class="gap-3 px-4 pb-4 pt-1 kawaru-text-62"
   >
@@ -184,26 +180,18 @@ const { isOverDropZone: dragActive } = useDropZone(
         :title="$t('vizworkbench.annotation.exportHint')"
         @click="exportCsv"
       >
-        <SvgIcon type="download" />
+        <SvgIcon type="download" class="size-4" />
       </button>
     </template>
 
     <template #default>
-      <input
-        ref="fileInput"
-        type="file"
-        accept=".csv,text/csv"
-        class="hidden"
-        @change="onFileChange"
-      />
-
       <div v-if="!available" class="flex items-start gap-1.5 kawaru-text-56 text-warning">
         <SvgIcon type="warning" class="mt-0.5 shrink-0" />
         <span>{{ $t('vizworkbench.annotation.centroidOnly') }}</span>
       </div>
 
       <template v-else>
-        <AnnotationConditions class="shrink-0" @import="fileInput?.click()" />
+        <AnnotationConditions class="shrink-0" @import="csvDialog.open()" />
 
         <!-- 还没开始 -->
         <div
@@ -217,7 +205,7 @@ const { isOverDropZone: dragActive } = useDropZone(
             v-if="dbState !== 'ready'"
             class="btn btn-primary btn-sm kawaru-text-62"
             :disabled="importingDb"
-            @click="fileInput?.click()"
+            @click="csvDialog.open()"
           >
             {{ $t('vizworkbench.annotation.importDb') }}
           </button>
@@ -336,7 +324,7 @@ const { isOverDropZone: dragActive } = useDropZone(
                     :title="$t('vizworkbench.annotation.reverseSort')"
                     @click="sortReverse = !sortReverse"
                   >
-                    <SvgIcon :type="sortReverse ? 'chevron_up' : 'chevron_down'" />
+                    <SvgIcon :type="sortReverse ? 'chevron_up' : 'chevron_down'" class="size-4" />
                   </button>
                 </div>
               </div>
@@ -352,7 +340,7 @@ const { isOverDropZone: dragActive } = useDropZone(
                 @click="moleculeFilter = null"
               >
                 {{ moleculeFilterLabel }}
-                <SvgIcon type="close" class="h-3 w-3" />
+                <SvgIcon type="close" />
               </button>
             </div>
 
@@ -362,7 +350,7 @@ const { isOverDropZone: dragActive } = useDropZone(
               class="btn btn-xs btn-ghost w-full kawaru-text-56 text-primary"
               @click="resortNow"
             >
-              <SvgIcon type="refresh" class="h-3 w-3" />
+              <SvgIcon type="refresh" />
               {{ $t('vizworkbench.annotation.resortNow', { count: pendingResort }) }}
             </button>
           </div>
@@ -380,9 +368,9 @@ const { isOverDropZone: dragActive } = useDropZone(
       <!-- 拖放遮罩 -->
       <div
         v-if="dragActive"
-        class="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary bg-primary/15"
+        class="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary bg-primary/15 backdrop-blur-sm"
       >
-        <SvgIcon type="upload" class="h-8 w-8 text-primary" />
+        <SvgIcon type="upload" class="size-[2.5em] text-primary" />
         <p class="kawaru-text-62 font-medium text-primary">
           {{ $t('vizworkbench.annotation.dropHint') }}
         </p>

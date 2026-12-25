@@ -76,12 +76,12 @@
             ] as const"
             :key="arrow.icon"
             type="button"
-            class="absolute top-1/2 -translate-y-1/2 btn btn-xs btn-circle bg-black/50 hover:bg-black/70 text-white border-none shadow-sm kawaru-text-68"
+            class="absolute top-1/2 -translate-y-1/2 btn btn-xs btn-circle bg-black/50 hover:bg-black/70 text-white border-none shadow-sm"
             :class="arrow.side"
             :aria-label="arrow.label"
             @click.stop="step(arrow.delta)"
           >
-            <SvgIcon :type="arrow.icon" class="w-[1em] h-[1em]" />
+            <SvgIcon :type="arrow.icon" class="size-4" />
           </button>
           <span
             class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded kawaru-text-68 font-medium bg-base-100/85 dark:bg-slate-800/85 text-base-content/70 border border-base-300"
@@ -109,7 +109,7 @@
               class="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 kawaru-text-81 font-medium border"
               :class="ownershipBadge.class"
             >
-              <SvgIcon type="circle_stack" class="w-[0.95em] h-[0.95em]" />
+              <SvgIcon type="circle_stack" />
               {{ ownershipBadge.label }}
             </span>
           </div>
@@ -127,13 +127,13 @@
               <span class="shrink-0 text-base-content/45">{{
                 $t('collections.card.label.creator')
               }}</span>
-              <SvgIcon type="user" class="w-[1.05em] h-[1.05em] shrink-0 text-base-content/60" />
+              <SvgIcon type="user" class="shrink-0 text-base-content/60" />
               <span class="truncate font-medium">{{ collection.ownerUsername }}</span>
             </span>
             <!-- 日期段整段 shrink-0 + nowrap：放不下就整体换到下一行，
                  不收缩、不截断（日期被省略号切开等于信息全丢） -->
             <span class="shrink-0 whitespace-nowrap">
-              <span class="text-base-content/45">{{ $t('collections.card.label.created') }}</span>
+              <span class="text-base-content/45">{{ $t('common.field.created') }}</span>
               {{ formattedCreated }}
             </span>
             <span class="shrink-0 whitespace-nowrap">
@@ -242,7 +242,7 @@
                   :title="link.text"
                   @click.stop
                 >
-                  <SvgIcon type="link" class="w-[1em] h-[1em] shrink-0" />
+                  <SvgIcon type="link" class="shrink-0" />
                   <span class="truncate">{{ link.text }}</span>
                 </a>
               </div>
@@ -263,55 +263,54 @@
 
     <!-- 右：Share / View / Delete 按钮组 + 成员数（Share 需 publicId，Delete 仅
          owner/admin）。lg 下列内容整体垂直居中（justify-center），成员数在按钮
-     组下方。容器自挂 kawaru-text-81 钉住字号，lg:w-[11.5em] 恒等于
-     「档位 × 11.5」，换档时同步跟上；最宽条目 "View Collection" 需单行放下。 -->
+     组下方。容器自挂 kawaru-text-81 钉住字号，lg:w-[12.5em] 恒等于
+     「档位 × 12.5」，换档时同步跟上；最宽条目 "View Collection" 需单行放下。 -->
     <div
-      class="cursor-default kawaru-text-81 flex flex-row flex-wrap gap-3 items-center w-full border-t border-base-300 p-2 lg:w-[11.5em] lg:flex-col lg:items-stretch lg:self-stretch lg:justify-center lg:border-l lg:border-t-0 lg:pt-1 lg:pl-4"
+      class="cursor-default kawaru-text-81 flex flex-row flex-wrap gap-3 items-center w-full border-t border-base-300 p-2 lg:w-[12.5em] lg:flex-col lg:items-stretch lg:self-stretch lg:justify-center lg:border-l lg:border-t-0 lg:pt-1 lg:pl-4"
       @click.stop
     >
-      <!-- Share / View / Delete + 成员数量 四者同级：<lg 等宽一行（flex-1 → 1:1:1:1），
-           lg 起在右侧竖列各自整宽堆叠（lg:flex-none lg:w-full）。
+      <!-- Share / View / Delete + 成员数量 四者同级：<lg 等宽一行（flex-1），但不窄于自身
+           文字（min-w-fit），放不下就换行；lg 起在右侧竖列各自整宽堆叠（lg:flex-none lg:w-full）。
            Share 需 publicId、Delete 仅 owner/admin，缺项时 flex-1 自动重新等分。 -->
       <!-- 分享：复制免登录公开链接（与 overview 页同一方案），无 publicId 时隐藏 -->
       <button
         v-if="collection.publicId"
-        class="btn btn-outline btn-secondary kawaru-text-81 h-[2.3em] min-h-[2.3em] flex-1 min-w-0 lg:flex-none lg:w-full"
+        class="btn btn-outline btn-secondary kawaru-text-81 h-[2.3em] min-h-[2.3em] px-2 flex-1 min-w-fit lg:flex-none lg:w-full"
         :title="$t('collections.card.copyShareLink')"
         @click.stop="copyLink(collectionShareUrl(collection.publicId))"
       >
-        <SvgIcon type="share" class="w-[1em] h-[1em] shrink-0" />
+        <SvgIcon type="share" class="shrink-0" />
         <span class="truncate">{{ $t('common.action.share') }}</span>
       </button>
 
       <button
-        class="btn btn-primary kawaru-text-81 h-[2.3em] min-h-[2.3em] flex-1 min-w-0 lg:flex-none lg:w-full"
+        class="btn btn-primary kawaru-text-81 h-[2.3em] min-h-[2.3em] px-2 flex-1 min-w-fit lg:flex-none lg:w-full"
         @click.stop="$emit('view', collection.publicId)"
       >
         <!-- 窄屏等宽四列放不下全称，显示简写「View」；lg 起整宽竖列显示「View Collection」 -->
         <span class="truncate lg:hidden">{{ $t('common.action.view') }}</span>
         <span class="truncate hidden lg:inline">{{ $t('collections.card.viewCollection') }}</span>
-        <SvgIcon type="chevron_right" class="w-[1em] h-[1em] shrink-0" />
+        <SvgIcon type="chevron_right" class="shrink-0" />
       </button>
 
       <!-- 删除：默认浅粉底，hover 加深一档即可 -->
       <button
         v-if="canEdit"
-        class="btn btn-outline border-error/30 bg-error/15 text-error hover:bg-error/30 hover:border-error/50 kawaru-text-81 h-[2.3em] min-h-[2.3em] flex-1 min-w-0 lg:flex-none lg:w-full"
+        class="btn btn-outline border-error/30 bg-error/15 text-error hover:bg-error/30 hover:border-error/50 kawaru-text-81 h-[2.3em] min-h-[2.3em] px-2 flex-1 min-w-fit lg:flex-none lg:w-full"
         :title="$t('collections.card.deleteTitle')"
         @click.stop="$emit('delete', collection.publicId)"
       >
-        <SvgIcon type="trash" class="w-[1em] h-[1em] shrink-0" />
+        <SvgIcon type="trash" class="shrink-0" />
         <span class="truncate">{{ $t('common.action.delete') }}</span>
       </button>
 
       <!-- 成员总数：与按钮同级，<lg 作为第 4 个等宽列，lg 起整宽居中沉在按钮下方。
-           窄屏空间有限：数字降一档、隐藏单位词（完整信息在 title / lg 下补回），
-           overflow-hidden 兜底确保绝不溢出等宽列。 -->
+           窄屏空间有限：数字降一档、隐藏单位词（完整信息在 title / lg 下补回）。 -->
       <div
-        class="flex items-center justify-center gap-2 px-1 text-base-content/70 flex-1 min-w-0 overflow-hidden lg:flex-none lg:w-full"
+        class="flex items-center justify-center gap-2 px-1 text-base-content/70 flex-1 min-w-fit lg:flex-none lg:w-full"
         :title="$t('collections.card.memberCountTitle', collection.memberCount)"
       >
-        <SvgIcon type="queue_list" class="w-[1.5em] h-[1.5em] shrink-0" />
+        <SvgIcon type="queue_list" class="size-[1.5em] shrink-0" />
         <span class="kawaru-text-125 lg:kawaru-text-187 font-bold leading-none text-primary">{{
           collection.memberCount
         }}</span>

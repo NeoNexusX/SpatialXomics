@@ -3,11 +3,8 @@ import { mount } from '@vue/test-utils'
 import AnnotationScoreBreakdown from '../AnnotationScoreBreakdown.vue'
 import { DEFAULT_ENGINE_CONFIG } from '@/features/vizworkbench/utils/annotation/score'
 import { i18n, loadCoreMessages, loadFeatureMessages } from '@/i18n'
-import type {
-  IonAnnotation,
-  IonScores,
-  ScoreWeights,
-} from '@/features/vizworkbench/types/annotation'
+import { ionRow } from '@/features/vizworkbench/utils/annotation/__tests__/annotationFixture'
+import type { IonScores, ScoreWeights } from '@/features/vizworkbench/types/annotation'
 
 beforeAll(async () => {
   await loadCoreMessages('en')
@@ -18,21 +15,10 @@ function mountBreakdown(
   scores: Partial<IonScores> = {},
   weights: ScoreWeights = DEFAULT_ENGINE_CONFIG.weights,
 ) {
-  const ion: IonAnnotation = {
-    id: 1,
-    moleculeId: 1,
-    adduct: 'M-H',
-    fit: 1,
-    peak: 0,
-    axisIndex: 0,
+  const ion = ionRow(1, {
     theoMz: 181.071762,
     obsMz: 181.071835,
-    intensity: 1,
-    errPpm: 0.403,
-    samePeak: [],
     scores: {
-      mass: 1,
-      adduct: 1,
       chaos: 0.9,
       coloc: 0.75,
       spatial: 0.78,
@@ -40,9 +26,7 @@ function mountBreakdown(
       total: 0.956,
       ...scores,
     },
-    q: 0.067,
-    rank: 1,
-  }
+  })
   return mount(AnnotationScoreBreakdown, {
     props: { ion, weights },
     global: { plugins: [i18n] },

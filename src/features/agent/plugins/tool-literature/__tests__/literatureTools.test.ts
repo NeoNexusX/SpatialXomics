@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
-import { TOOL_RESULT_CHARS_EVIDENCE, ToolRuntime } from '../../tools'
-import { SystemPrompt } from '../../system-prompt'
-import { apply as applyLiterature } from '../index'
+import { TOOL_RESULT_CHARS_EVIDENCE } from '../../tools'
+import { toolContext } from '../../../__tests__/toolContext'
+import * as literature from '../index'
 import { buildEuropePmcQuery, europepmcSearch } from '../europepmc'
 import { europepmcFulltext, normalizePmcid, parseJatsFulltext } from '../fulltext'
 import { pubmedSearch } from '../pubmed'
-import { decodeHtmlEntities, MAX_ABSTRACT_CHARS } from '../shared'
+import { decodeHtmlEntities, fetchWithRetry, MAX_ABSTRACT_CHARS } from '../shared'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -18,51 +17,44 @@ function respond(body: unknown) {
 
 describe('tool-literature plugin contract', () => {
   it('registers all three tools with flexible selection descriptions and expected limits', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    try {
-      applyLiterature(ctx)
-      const tool = (name: string) => ctx.tools.list().find((c) => c.name === name)!
+    const ctx = await toolContext(literature)
+    const tool = (name: string) => ctx.tools.list().find((c) => c.name === name)!
 
-      const pm = tool('pubmed_search')
-      const ep = tool('europepmc_search')
-      const ft = tool('europepmc_fulltext')
+    const pm = tool('pubmed_search')
+    const ep = tool('europepmc_search')
+    const ft = tool('europepmc_fulltext')
 
-      expect(pm.timeoutMs).toBe(60000)
-      expect(ep.timeoutMs).toBe(60000)
-      expect(ft.timeoutMs).toBe(90000)
-      for (const t of [pm, ep, ft]) expect(t.maxResultChars).toBe(TOOL_RESULT_CHARS_EVIDENCE)
+    expect(pm.timeoutMs).toBe(60000)
+    expect(ep.timeoutMs).toBe(60000)
+    expect(ft.timeoutMs).toBe(90000)
+    for (const t of [pm, ep, ft]) expect(t.maxResultChars).toBe(TOOL_RESULT_CHARS_EVIDENCE)
 
-      expect(pm.parameters.properties).toMatchObject({
-        sort: {},
-        fromYear: {},
-        toYear: {},
-        pubType: {},
-        excludeIds: {},
-      })
-      expect(ep.parameters.properties).toMatchObject({
-        sort: {},
-        fromYear: {},
-        toYear: {},
-        openAccessOnly: {},
-        source: {},
-        cursor: {},
-        excludeIds: {},
-      })
-      expect(ft.parameters.properties).toMatchObject({ pmcid: {}, section: {}, keywords: {} })
+    expect(pm.parameters.properties).toMatchObject({
+      sort: {},
+      fromYear: {},
+      toYear: {},
+      pubType: {},
+      excludeIds: {},
+    })
+    expect(ep.parameters.properties).toMatchObject({
+      sort: {},
+      fromYear: {},
+      toYear: {},
+      openAccessOnly: {},
+      source: {},
+      cursor: {},
+      excludeIds: {},
+    })
+    expect(ft.parameters.properties).toMatchObject({ pmcid: {}, section: {}, keywords: {} })
 
-      for (const desc of [pm.description, ep.description]) {
-        expect(desc).not.toContain('Search PubMed first')
-        expect(desc).not.toContain('Use only after pubmed_search has errored')
-        expect(desc).not.toContain('then stop')
-        expect(desc).toContain('Choose freely')
-      }
-      expect(ep.description).toContain('[tiab]')
-      expect(ep.description).toContain('not peer-reviewed')
-    } finally {
-      await ctx.fiber.dispose()
+    for (const desc of [pm.description, ep.description]) {
+      expect(desc).not.toContain('Search PubMed first')
+      expect(desc).not.toContain('Use only after pubmed_search has errored')
+      expect(desc).not.toContain('then stop')
+      expect(desc).toContain('Choose freely')
     }
+    expect(ep.description).toContain('[tiab]')
+    expect(ep.description).toContain('not peer-reviewed')
   })
 })
 
@@ -300,6 +292,31 @@ describe('PubMed search', () => {
     expect(out).not.toContain('Already seen by DOI')
     expect(out).toContain('PMID 222')
     expect(out).toContain('Kept abstract.')
+  })
+})
+
+describe('fetchWithRetry', () => {
+  const options = { timeoutMs: 20, retryDelayMs: 0 }
+  const hang = (signal: AbortSignal) =>
+    new Promise<string>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    })
+
+  it('gives a hanging request one more try, then reports the time limit', async () => {
+    const recovers = vi.fn(hang).mockImplementationOnce(hang).mockResolvedValueOnce('late answer')
+    await expect(fetchWithRetry(recovers, options)).resolves.toBe('late answer')
+    const hangs = vi.fn(hang)
+    await expect(fetchWithRetry(hangs, options)).rejects.toThrow('timed out after 20ms')
+    expect(hangs).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops at once, without a retry, when the caller cancels', async () => {
+    const controller = new AbortController()
+    const hangs = vi.fn(hang)
+    const pending = fetchWithRetry(hangs, { ...options, signal: controller.signal })
+    controller.abort(new Error('stopped by the user'))
+    await expect(pending).rejects.toThrow('stopped by the user')
+    expect(hangs).toHaveBeenCalledOnce()
   })
 })
 

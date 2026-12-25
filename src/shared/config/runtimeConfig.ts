@@ -30,8 +30,9 @@ import { zarrSettings, type ZarrConfig } from './zarr'
  * - requireAuth:   仅登录用户可见
  * - requireAdmin:  仅管理员可见
  * - requireGuest:  仅未登录访客可见
+ * - desktopOnly:   仅电脑可见（按设备判断，和窗口宽度无关）
  *
- * 这些权限字段是「与」关系：必须同时满足；任意一个不满足即不显示。
+ * 这些条件是「与」关系：必须同时满足；任意一个不满足即不显示。
  * 父级（group）若被过滤掉，其 children 也整体隐藏。
  */
 interface NavVisibility {
@@ -43,6 +44,15 @@ interface NavVisibility {
   requireAdmin?: boolean
   /** 仅未登录访客可见 */
   requireGuest?: boolean
+  /** 仅电脑可见，手机和平板上隐藏；窗口再窄也不影响 */
+  desktopOnly?: boolean
+}
+
+/** 过滤导航项时要看的访问者信息 */
+interface NavViewer {
+  isAuthenticated: boolean
+  isAdmin?: boolean
+  isMobileDevice?: boolean
 }
 
 /**
@@ -51,14 +61,12 @@ interface NavVisibility {
  *
  * 不直接依赖 `User` 类型，避免 shared 层反向依赖 features 层。
  */
-export function isNavVisible(
-  item: NavVisibility,
-  ctx: { isAuthenticated: boolean; isAdmin?: boolean },
-): boolean {
+export function isNavVisible(item: NavVisibility, ctx: NavViewer): boolean {
   if (item.active === false) return false
   if (item.requireAuth && !ctx.isAuthenticated) return false
   if (item.requireGuest && ctx.isAuthenticated) return false
   if (item.requireAdmin && !ctx.isAdmin) return false
+  if (item.desktopOnly && ctx.isMobileDevice) return false
   return true
 }
 
@@ -66,10 +74,7 @@ export function isNavVisible(
  * 过滤导航菜单（navbar 与 drawer 共用同一份规则）：
  * 先按可见性过滤顶层项，再过滤分组的 children；子项被过滤光的分组整组隐藏。
  */
-export function filterNavItems(
-  items: NavItem[],
-  ctx: { isAuthenticated: boolean; isAdmin?: boolean },
-): NavItem[] {
+export function filterNavItems(items: NavItem[], ctx: NavViewer): NavItem[] {
   const visible = (i: NavVisibility): boolean => isNavVisible(i, ctx)
   return items
     .filter(visible)
@@ -196,7 +201,7 @@ export function resolveNavMode(path: string): NavMode {
  *              'toggle-locale' 显示将要切换到的语言简称（EN / 中），
  *              配置里的 `icon` 字段对这两者都会被忽略
  *
- * 每项都支持 NavVisibility 中的 active / requireAuth / requireAdmin / requireGuest 字段。
+ * 每项都支持 NavVisibility 中的全部字段。
  */
 interface FabMainConfig {
   /** drawer 关闭时主按钮显示的图标 */

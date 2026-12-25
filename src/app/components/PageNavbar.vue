@@ -26,7 +26,7 @@ const { isDark, toggleTheme } = useTheme()
 const { nextLocale, toggleLocale } = useLocale()
 
 const nav = getConfig().nav!
-const guestHint = computed(() => localized(nav.guestHint) || t('common.nav.signIn'))
+const guestHint = computed(() => localized(nav.guestHint) || t('common.action.signIn'))
 const items = computed(() => filterNavItems(nav.items, viewer.value))
 const userItems = computed(() => nav.userMenu.filter((item) => isNavVisible(item, viewer.value)))
 const guestLinks = computed(() => nav.guestLinks.filter((link) => isNavVisible(link, viewer.value)))
@@ -68,17 +68,18 @@ function onLogout() {
         <div
           tabindex="0"
           role="button"
-          class="btn btn-ghost lg:hidden kawaru-text-100 [--size:2.6em]"
+          class="btn btn-ghost lg:hidden px-3.5 kawaru-text-100 [--size:2.6em]"
           :aria-label="$t('common.nav.openMenu')"
         >
-          <SvgIcon type="bars3" class="w-[1.4em] h-[1.4em]" />
+          <SvgIcon type="bars3" class="size-[1.4em]" />
         </div>
         <ul
           tabindex="0"
-          class="menu dropdown-content nav-glass-panel rounded-box z-[1] mt-5 w-[16em] p-2 shadow-lg kawaru-text-95"
+          class="menu dropdown-content nav-glass-panel rounded-box z-[1] mt-5 w-[16em] max-h-[calc(100dvh-6rem)] flex-nowrap overflow-y-auto overscroll-contain p-2 shadow-lg kawaru-text-95"
         >
           <!-- 只放导航分组：Profile / Sign in 等入口由右侧头像下拉承担，这里不重复。
-               分段大标题比内容字号大一档；独立链接（如 Documentation）按同级大标题样式渲染 -->
+               分段大标题比内容字号大一档；独立链接（如 Documentation）按同级大标题样式渲染。
+               横屏手机上菜单比屏幕高，又跟着 sticky 顶栏固定，所以在菜单内滚动 -->
           <template v-for="(item, i) in items" :key="i">
             <template v-if="item.kind === 'group'">
               <li
@@ -111,25 +112,29 @@ function onLogout() {
             class="mt-3 border-t border-base-200 pt-2 sm:hidden"
           >
             <a class="rounded-lg transition-colors" @click="onMenuToggleLocale">
-              <SvgIcon type="region" class="w-[1.2em] h-[1.2em] text-base-content/60" />
+              <SvgIcon type="region" class="text-base-content/60" />
               {{ nextLocale.label }}
             </a>
           </li>
         </ul>
       </div>
 
-      <RouterLink to="/" class="btn btn-ghost h-auto min-h-0 px-2 py-[0.2em] kawaru-text-150">
+      <RouterLink
+        to="/"
+        class="btn btn-ghost h-auto min-h-0 px-2 py-[0.2em] kawaru-text-150 max-[360px]:kawaru-text-125"
+      >
         <BrandName />
       </RouterLink>
     </div>
 
-    <!-- center: 大屏水平菜单（details/summary 原生下拉） -->
+    <!-- center: 大屏水平菜单（details/summary 原生下拉）。
+         1024–1279 px 放不下英文整行，收紧字号和内边距，否则头像会被挤出屏幕 -->
     <div class="navbar-center hidden lg:flex">
-      <ul class="menu menu-horizontal gap-[0.25em] px-1 kawaru-text-100">
+      <ul class="menu menu-horizontal gap-[0.25em] px-1 kawaru-text-87 xl:kawaru-text-100">
         <li v-for="(item, i) in items" :key="i">
           <details v-if="item.kind === 'group'">
             <summary
-              class="rounded-lg px-[1em] py-[0.45em] font-medium transition-colors hover:bg-base-200/70"
+              class="rounded-lg px-[0.5em] xl:px-[1em] py-[0.45em] font-medium transition-colors hover:bg-base-200/70"
             >
               {{ localized(item.label) }}
             </summary>
@@ -149,7 +154,7 @@ function onLogout() {
           <NavLink
             v-else
             :item="item"
-            class="rounded-lg px-[1em] py-[0.45em] font-medium transition-colors hover:bg-base-200/70"
+            class="rounded-lg px-[0.5em] xl:px-[1em] py-[0.45em] font-medium transition-colors hover:bg-base-200/70"
             active-class="!bg-primary/10 !text-primary"
           />
         </li>
@@ -176,8 +181,8 @@ function onLogout() {
         :aria-label="$t('common.nav.toggleTheme')"
         @click="toggleTheme"
       >
-        <SvgIcon v-if="!isDark" type="sun" class="w-[1.5em] h-[1.5em] text-yellow-400" />
-        <SvgIcon v-else type="moon" class="w-[1.5em] h-[1.5em] text-indigo-300" />
+        <SvgIcon v-if="!isDark" type="sun" class="text-yellow-400" />
+        <SvgIcon v-else type="moon" class="text-indigo-300" />
       </button>
 
       <div class="dropdown dropdown-end">
@@ -199,7 +204,7 @@ function onLogout() {
             }}</span>
           </div>
           <div v-else class="w-[2.2em] rounded-full bg-base-200 text-base-content/60">
-            <SvgIcon type="user-circle" class="w-[1.6em] h-[1.6em]" />
+            <SvgIcon type="user-circle" />
           </div>
         </div>
         <ul
@@ -253,7 +258,14 @@ function onLogout() {
     inset 0 1px var(--nav-glass-highlight),
     0 4px 18px -12px var(--nav-glass-shadow);
 }
-.page-navbar,
+/* 顶栏的磨砂底放在伪元素上：backdrop-filter 写在顶栏本身时，里面的下拉菜单模糊不到页面内容 */
+.page-navbar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.page-navbar::before,
 .nav-glass-panel {
   /* Opaque fallback where backdrop filtering is unavailable. */
   background: var(--nav-glass-surface);
@@ -271,7 +283,7 @@ function onLogout() {
   --nav-glass-shadow: rgb(0 0 0 / 0.4);
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .page-navbar,
+  .page-navbar::before,
   .nav-glass-panel {
     background:
       linear-gradient(115deg, var(--nav-glass-highlight), transparent 65%),

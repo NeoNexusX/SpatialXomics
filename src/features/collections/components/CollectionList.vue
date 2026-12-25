@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { PropType } from 'vue'
 import CollectionCard from '@/features/collections/components/CollectionCard.vue'
 import LoadErrorAlert from '@/shared/components/LoadErrorAlert.vue'
 import PaginationFooter from '@/shared/components/PaginationFooter.vue'
@@ -7,37 +6,25 @@ import StateCard from '@/shared/components/StateCard.vue'
 import type { PageMeta } from '@/shared/api/response'
 import type { CollectionSummary } from '@/features/collections/types/collection'
 
-defineProps({
-  collections: { type: Array as PropType<CollectionSummary[]>, required: true },
-  loading: { type: Boolean, required: true },
-  error: { type: String, required: true },
-  meta: { type: Object as PropType<PageMeta>, required: true },
-  size: { type: Number, required: true },
+defineProps<{
+  collections: CollectionSummary[]
+  loading: boolean
+  error: string
+  meta: PageMeta
+  size: number
   /** 已应用的搜索词 */
-  searchApplied: { type: String, required: true },
+  searchApplied: string
   /** 有搜索或筛选条件生效：空列表要说「没有符合条件的」，而不是「还没有集合」 */
-  filtered: { type: Boolean, required: true },
+  filtered: boolean
   /** 逐卡片判定 Delete 显隐（所有者或管理员；列表含他人集合） */
-  canEdit: {
-    type: Function as PropType<(collection: CollectionSummary) => boolean>,
-    required: true,
-  },
+  canEdit: (collection: CollectionSummary) => boolean
   /** 逐卡片判定归属徽标（严格归属，不含管理员） */
-  isMine: {
-    type: Function as PropType<(collection: CollectionSummary) => boolean>,
-    required: true,
-  },
+  isMine: (collection: CollectionSummary) => boolean
   /** 集合 public_id → 成员 imagePath（列表接口不带 members，由 useCollectionCovers 补） */
-  memberImagePaths: {
-    type: Object as PropType<Record<string, (string | null)[]>>,
-    default: () => ({}),
-  },
+  memberImagePaths: Record<string, (string | null)[]>
   /** 集合 public_id → 封面是否仍在拉取（补齐期间卡片封面显示骨架） */
-  coverLoading: {
-    type: Object as PropType<Record<string, boolean>>,
-    default: () => ({}),
-  },
-})
+  coverLoading: Record<string, boolean>
+}>()
 
 defineEmits<{
   (e: 'view', publicId: string): void
@@ -71,7 +58,7 @@ defineEmits<{
       :description="$t('collections.list.emptyDesc')"
     >
       <button class="btn btn-primary kawaru-text-95" @click="$emit('create')">
-        <SvgIcon type="plus" class="w-[1em] h-[1em]" />
+        <SvgIcon type="plus" />
         {{ $t('collections.list.create') }}
       </button>
     </StateCard>

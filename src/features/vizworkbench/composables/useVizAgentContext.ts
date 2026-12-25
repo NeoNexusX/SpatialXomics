@@ -4,6 +4,7 @@ import {
   unregisterContextProviders,
   type AnalysisContextProviders,
 } from '@/features/agent/bridge/analysisContext'
+import type { File } from '@/features/datasets/types/dataset'
 import { metadataAttrsRef, pixelSpectrum, spectrumView } from '@/services/zarr/zarrSharedState'
 import type { ZarrSession } from './useZarrIonImage'
 import type { IonImageDisplay } from './useIonImageDisplay'
@@ -35,6 +36,22 @@ const PAGE_KEYS = [
 
 type PageProviders = Required<Pick<AnalysisContextProviders, (typeof PAGE_KEYS)[number]>>
 
+/** 源文件记录里不给助手的字段：标识、上传和登记信息，信息面板也不显示 */
+const HIDDEN_FILE_FIELDS: ReadonlySet<string> = new Set<keyof File>([
+  'publicId',
+  'imagePath',
+  'sizeBytes',
+  'isPublic',
+  'submitTime',
+  'submitter',
+  'defaultRunId',
+  'status',
+])
+
+function visibleFileFields(file: File): Partial<File> {
+  return Object.fromEntries(Object.entries(file).filter(([key]) => !HIDDEN_FILE_FIELDS.has(key)))
+}
+
 /** Placeholder of an image statistic that is not available yet. */
 function present(value: string) {
   return value === '--' ? null : value
@@ -45,8 +62,8 @@ function rgbTuple({ r, g, b }: RGB): [number, number, number] {
 }
 
 /**
- * What the assistant sees of the result page. Every getter reads the current
- * state when a tool runs, so registering once is enough.
+ * What the assistant sees of the result page. Every getter reads the state at
+ * the moment a question is sent, so registering once is enough.
  */
 export function vizContextProviders(sources: VizContextSources): PageProviders {
   const { zarr, display, meta, multiIon, roi, clustering } = sources
@@ -138,14 +155,14 @@ export function vizContextProviders(sources: VizContextSources): PageProviders {
       grid: { width: zarr.ionCols, height: zarr.ionRows },
       raster: clustering.umap,
     }),
-    // 右侧数据集信息面板整体（get_dataset；bridge 侧做 raw 展开 + 双命名排除投影）
+    // 右侧数据集信息面板整体（get_dataset）
     datasetInfo: () => {
       if (!meta.datasetName && !meta.sourceFile) return null
       const { imageInfo } = display
       return {
         attrs: { ...(metadataAttrsRef.value ?? {}) },
         acquisition: { ...meta.acquisition },
-        sourceFile: meta.sourceFile as unknown as Record<string, unknown> | null,
+        sourceFile: meta.sourceFile && visibleFileFields(meta.sourceFile),
         methods: [...meta.methods],
         displayRange: {
           globalMin: display.globalMin,

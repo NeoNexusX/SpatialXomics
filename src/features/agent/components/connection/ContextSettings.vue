@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch, onScopeDispose } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { t } from '@/i18n'
 import { formatNumber } from '@/shared/utils/format'
+import { useAgent } from '../../composables/useAgent'
 import { useModelCatalog } from '../../composables/useModelCatalog'
 import { endpointKey, type ResolvedEndpoint } from '../../plugins/connection'
 import {
@@ -22,7 +23,6 @@ import { Button } from '../ui/button'
 
 const props = defineProps<{ endpoint: ResolvedEndpoint | null; model: string }>()
 const error = shallowRef('')
-const instructionName = shallowRef('')
 const busy = shallowRef(false)
 const presets = [32_768, 65_536, 131_072, 262_144, MAX_OUTPUT_TOKENS]
 const info = shallowRef<LlmResolvedModelInfo>()
@@ -133,14 +133,13 @@ function save(): boolean {
 }
 defineExpose({ valid, save })
 
+const { instructionName, setInstructions } = useAgent()
+
 /** 不传文件就是清除 */
-async function setInstructions(file?: File): Promise<void> {
-  const name = file?.name ?? ''
+async function applyInstructions(file?: File): Promise<void> {
   busy.value = true
   try {
-    const { agent } = await whenAgentReady()
-    await agent.setInstructions(name, (await file?.text()) ?? '')
-    instructionName.value = name
+    await setInstructions(file?.name ?? '', (await file?.text()) ?? '')
     error.value = ''
   } catch (failure) {
     error.value = String(failure)
@@ -153,27 +152,9 @@ async function importInstructions(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
-  await setInstructions(file)
+  await applyInstructions(file)
   input.value = ''
 }
-
-let disposed = false
-let unsubscribe: (() => void) | undefined
-onScopeDispose(() => {
-  disposed = true
-  unsubscribe?.()
-})
-void whenAgentReady()
-  .then(async ({ agent }) => {
-    await agent.ready()
-    if (disposed) return
-    unsubscribe = agent.subscribe((snapshot) => {
-      instructionName.value = snapshot.instructions?.name ?? ''
-    })
-  })
-  .catch((failure) => {
-    if (!disposed) error.value = String(failure)
-  })
 </script>
 
 <template>
@@ -292,7 +273,7 @@ void whenAgentReady()
       />
       <div v-if="instructionName" class="flex items-center justify-between gap-2">
         <span class="kawaru-text-56 truncate">{{ instructionName }}</span>
-        <Button type="button" variant="ghost" size="xs" :disabled="busy" @click="setInstructions()">{{
+        <Button type="button" variant="ghost" size="xs" :disabled="busy" @click="applyInstructions()">{{
           $t('common.action.clear')
         }}</Button>
       </div>

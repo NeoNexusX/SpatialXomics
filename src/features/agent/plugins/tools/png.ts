@@ -40,3 +40,12 @@ export function pngToolImage(bytes: Uint8Array, label: string): ToolImage {
   }
   return { dataUrl: pngDataUrl(bytes), mime: 'image/png', ...pngDimensions(bytes), label }
 }
+
+type TextOrImages = string | { text: string; images?: ToolImage[] }
+
+/** `output` of tools that return plain text, or text with images. */
+export const textOrImagesOutput = {
+  render: (_args: unknown, value: TextOrImages) => (typeof value === 'string' ? value : value.text),
+  images: (_args: unknown, value: TextOrImages) =>
+    typeof value === 'string' ? undefined : value.images,
+}

@@ -2,11 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { moleculeOrigin, originRank, parseOrigin } from '../origin'
 import { buildAnnotationCsv, samePeakIons } from '../format'
 import { csvLines, splitCsvLine } from '../csv'
-import type {
-  CandidateOrigin,
-  IonAnnotation,
-  Molecule,
-} from '@/features/vizworkbench/types/annotation'
+import { ionRow } from './annotationFixture'
+import type { CandidateOrigin, Molecule } from '@/features/vizworkbench/types/annotation'
 
 function molecule(id: number, ...origins: (CandidateOrigin | undefined)[]): Molecule {
   return {
@@ -20,33 +17,6 @@ function molecule(id: number, ...origins: (CandidateOrigin | undefined)[]): Mole
       ...(origin ? { origin } : {}),
     })),
     ionIds: [id],
-  }
-}
-
-function ion(id: number, rank: number, samePeak: number[]): IonAnnotation {
-  return {
-    id,
-    moleculeId: id,
-    adduct: 'M-H',
-    fit: 1,
-    peak: 0,
-    axisIndex: 0,
-    theoMz: 100,
-    obsMz: 100,
-    errPpm: 0,
-    intensity: 1,
-    samePeak,
-    scores: {
-      mass: 1,
-      adduct: 1,
-      chaos: null,
-      coloc: null,
-      spatial: null,
-      spatialState: 'na',
-      total: 1 - rank / 100,
-    },
-    q: 0.01,
-    rank,
   }
 }
 
@@ -88,11 +58,11 @@ describe('same-peak annotations and export', () => {
     ].map((m) => [m.id, m]),
   )
   const ions = [
-    ion(0, 3, [1, 2, 3, 4]),
-    ion(1, 1, [0]),
-    ion(2, 5, [0]),
-    ion(3, 2, [0]),
-    ion(4, 4, [0]),
+    ionRow(0, { rank: 3, samePeak: [1, 2, 3, 4] }),
+    ionRow(1, { rank: 1, samePeak: [0] }),
+    ionRow(2, { rank: 5, samePeak: [0] }),
+    ionRow(3, { rank: 2, samePeak: [0] }),
+    ionRow(4, { rank: 4, samePeak: [0] }),
   ]
   const ionById = new Map(ions.map((i) => [i.id, i]))
 

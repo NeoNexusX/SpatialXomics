@@ -1,34 +1,22 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { describe, expect, it } from 'vitest'
+import type { Context } from '@deepseek-ai/cordis'
+import { runTool, toolContext } from '../../../__tests__/toolContext'
 import { SessionProjections } from '../../session-projection'
-import { SystemPrompt } from '../../system-prompt'
-import { ToolRuntime } from '../../tools'
 import { UserQuestionService } from '../../user-questions'
 import type { Session } from '../../session'
 import * as askUser from '..'
 
-const contexts: Context[] = []
-afterEach(async () => {
-  for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
-})
-
 async function setup(timeoutMs = 600_000) {
-  const ctx = new Context()
-  contexts.push(ctx)
-  ctx.plugin(SystemPrompt)
-  ctx.plugin(ToolRuntime)
-  ctx.plugin(SessionProjections)
-  ctx.plugin(UserQuestionService, { timeoutMs })
-  ctx.plugin(askUser)
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  const ctx = await toolContext(SessionProjections)
+  await ctx.plugin(UserQuestionService, { timeoutMs })
+  await ctx.plugin(askUser)
   return ctx
 }
 
 const session = { storage: { id: 's1' } } as unknown as Session
 
-function run(ctx: Context, args: unknown, signal = new AbortController().signal) {
-  return ctx.tools.execute({ callId: 'call-1', name: 'ask_user_question', arguments: args, signal, session })
-}
+const run = (ctx: Context, args: unknown) =>
+  runTool(ctx, 'ask_user_question', args, { callId: 'call-1', session })
 
 describe('ask_user_question', () => {
   it('sends the question schema with nested required fields', async () => {

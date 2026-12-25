@@ -176,7 +176,7 @@ export abstract class SessionPersistence extends Service {
     super(ctx, 'sessionPersistence')
   }
 
-  abstract open(scope: string, target?: SessionTarget): Promise<SessionStorage>
+  abstract open(scope: string, target: SessionTarget): Promise<SessionStorage>
   /** 全部对话，最近更新的在前。临时存储返回空列表 */
   abstract list(scope: string): Promise<StoredSessionInfo[]>
   /** 对话在别的标签页里写入时抛 SessionBusyError。当前标签页要先关掉它 */

@@ -14,6 +14,8 @@ import {
   isPng,
   pngToolImage,
   take,
+  textOrImagesOutput,
+  timeoutSignal,
   MAX_BATCH_QUERIES,
   EVIDENCE_BATCH_BUDGET,
   TOOL_RESULT_CHARS_EVIDENCE,
@@ -144,12 +146,13 @@ export async function pubchemStructureImage(
 ): Promise<Uint8Array> {
   if (!Number.isSafeInteger(cid) || cid <= 0) throw new Error('Provide a PubChem CID')
   const url = `${PUBCHEM_BASE}/compound/cid/${cid}/PNG?image_size=500x500`
-  const timeout = AbortSignal.timeout(20_000)
-  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
   let response: Response
   let bytes: Uint8Array
   try {
-    response = await fetch(url, { signal: combined, headers: { Accept: 'image/png' } })
+    response = await fetch(url, {
+      signal: timeoutSignal(20_000, signal),
+      headers: { Accept: 'image/png' },
+    })
     bytes = new Uint8Array(await response.arrayBuffer())
   } catch (error) {
     signal?.throwIfAborted()
@@ -248,12 +251,6 @@ export function apply(ctx: Context) {
    * 用于综合核对候选注释或获取分子事实。批量：多个名称一次传 names，单个失败不拖垮整批。
    * 每个名字最多 3 个上游请求（属性 + 描述 + 同义词），PubChem 限 5 req/s；
    * withImage 时再加一个结构图请求。
-   *
-   * 参数：
-   * - names (string[], 必填)：批量形式（≤25）
-   * - withImage (boolean, 可选)：附该 CID 的二维结构图 PNG；开启时 names 只能 1–4 个、
-   *   且不接受 offset/limit（附件管线一次最多 4 张图）。图取不到不影响文本。
-   * - offset / limit (integer, 可选)：批量输入分页（Evidence 语义：默认 5、cap 8）
    */
   ctx.tools.register(
     defineTool({
@@ -273,7 +270,6 @@ export function apply(ctx: Context) {
         'so it depicts whatever the name actually resolved to — check the identity first. withImage accepts ' +
         '1–4 names and no offset/limit. A missing image never invalidates the text.',
       parameters: {
-        ...batchPageParameters,
         offset: {
           type: 'integer',
           description:
@@ -301,12 +297,11 @@ export function apply(ctx: Context) {
         const names = args.names
         if (names.length === 0) throw new Error('Provide "names"')
         if (args.withImage !== true) {
-          return renderBatch(
-            names,
-            (n) => n,
-            (n) => pubchemLookupCompound(n, exec.signal),
-            { ...args, session: exec.session, signal: exec.signal },
-          )
+          return renderBatch(names, (n) => pubchemLookupCompound(n, exec.signal), {
+            ...args,
+            session: exec.session,
+            signal: exec.signal,
+          })
         }
         if (names.length > MAX_STRUCTURE_IMAGES) {
           throw new Error(
@@ -321,7 +316,6 @@ export function apply(ctx: Context) {
         const cids = new Map<string, number>()
         const text = await renderBatch(
           names,
-          (n) => n,
           async (n) => {
             const record = await pubchemLookupRecord(n, exec.signal)
             cids.set(n, record.cid)
@@ -346,10 +340,7 @@ export function apply(ctx: Context) {
           : text
         return images.length ? { text: body, images } : body
       },
-      output: {
-        render: (_args, value) => (typeof value === 'string' ? value : value.text),
-        images: (_args, value) => (typeof value === 'string' ? undefined : value.images),
-      },
+      output: textOrImagesOutput,
     }),
   )
 
@@ -359,10 +350,6 @@ export function apply(ctx: Context) {
    * 作用：列出分子式匹配的候选（CID、分子式、单同位素质量、InChIKey），每条带自身
    * CID 的官方页面链接；报告 total_matches 与窗口外剩余数。用于 m/z 注释中在加合物
    * 匹配前枚举分子式候选。
-   *
-   * 参数：
-   * - formula (string, 必填)：分子式，如 "C18H36O2"
-   * - maxResults (integer, 可选)：返回候选数，默认 15、cap 25
    */
   ctx.tools.register(
     defineTool({
@@ -403,11 +390,6 @@ export function apply(ctx: Context) {
    * 身份验证——第一条不保证是查询分子（可能是衍生物），需自行核对返回标签；身份
    * 核验综合 kegg_compound 或 pubchem_compound_lookup 的返回记录，不只比对分子式。
    * 批量：多个查询一次传 queries。
-   *
-   * 参数：
-   * - queries (string[], 必填)：批量名称或 CHEBI 编号片段（≤25）
-   * - maxResults (integer, 可选)：每查询返回词条数，默认 5、cap 10
-   * - offset / limit (integer, 可选)：批量输入分页
    */
   ctx.tools.register(
     defineTool({
@@ -422,15 +404,6 @@ export function apply(ctx: Context) {
         'For identity checks synthesize the returned record from kegg_compound or pubchem_compound_lookup, not formula alone.',
       parameters: {
         ...batchPageParameters,
-        offset: {
-          type: 'integer',
-          description:
-            'Zero-based start into the batch query inputs (default 0); continue with nextOffset.',
-        },
-        limit: {
-          type: 'integer',
-          description: 'Queries processed per page, default 5, max 8; pages inputs.',
-        },
         queries: {
           type: 'array',
           items: { type: 'string' },
@@ -447,12 +420,11 @@ export function apply(ctx: Context) {
         const queries = args.queries
         if (queries.length === 0) throw new Error('Provide "queries"')
         const max = Math.min(Math.max(args.maxResults ?? 5, 1), 10)
-        return renderBatch(
-          queries,
-          (q) => q,
-          (q) => chebiLookup(q, max, exec.signal),
-          { ...args, session: exec.session, signal: exec.signal },
-        )
+        return renderBatch(queries, (q) => chebiLookup(q, max, exec.signal), {
+          ...args,
+          session: exec.session,
+          signal: exec.signal,
+        })
       },
     }),
   )
@@ -471,10 +443,6 @@ export function apply(ctx: Context) {
    * 附规范 page 与快照时间；档案 XML 经同源中继
    * /sxo-refdb/hmdb/metabolites/<id>/xml 取回（同源固定 RefDB 代理），失败降级为链接模式（不脑补）。
    * m/z 检索改用 sxo_kegg_mass_search 或官方 kegg_mass_search。批量：一次传 ids，按输入窗口分页。
-   *
-   * 参数：
-   * - ids (string[], 必填)：HMDB accession（如 "HMDB0003502"），逐个串行取（≤25）
-   * - offset / limit (integer, 可选)：批量输入分页
    */
   ctx.tools.register(
     defineTool({
@@ -489,15 +457,6 @@ export function apply(ctx: Context) {
         'Query by accession only; name/formula/m/z candidate discovery is not supported. The same-origin /sxo-refdb/ proxy returns application/xml, not JSON. On failure, return links without inventing HMDB data. BATCHING: use "ids" in one call; inputs are paged by offset/limit and each failure is isolated.',
       parameters: {
         ...batchPageParameters,
-        offset: {
-          type: 'integer',
-          description:
-            'Zero-based start into the batch id inputs (default 0); continue with nextOffset.',
-        },
-        limit: {
-          type: 'integer',
-          description: 'Inputs processed per page, default 5, max 8; pages the id batch.',
-        },
         ids: {
           type: 'array',
           items: { type: 'string' },
@@ -507,24 +466,14 @@ export function apply(ctx: Context) {
         },
       },
       async execute(args, exec) {
-        // Keep the raw strings: validity is enforced per item inside the render
-        // callback (renderBatch isolates a bad id instead of failing the batch).
-        const ids = args.ids
-        if (ids.length === 0) {
-          throw new Error('Provide "ids" (HMDB accession)')
-        }
-        const items = ids.map((id) => ({ kind: 'id' as const, value: id }))
-        return renderBatch(
-          items,
-          (item) => item.value,
-          (item) => hmdbLookupById(item.value, exec.signal),
-          {
-            ...args,
-            ...EVIDENCE_BATCH_BUDGET,
-            session: exec.session,
-            signal: exec.signal,
-          },
-        )
+        if (args.ids.length === 0) throw new Error('Provide "ids" (HMDB accession)')
+        // hmdbLookupById checks each id, so one bad id does not fail the batch.
+        return renderBatch(args.ids, (id) => hmdbLookupById(id, exec.signal), {
+          ...args,
+          ...EVIDENCE_BATCH_BUDGET,
+          session: exec.session,
+          signal: exec.signal,
+        })
       },
     }),
   )

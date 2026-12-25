@@ -1,6 +1,4 @@
 import { computed, reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { useTimeoutFn } from '@vueuse/core'
 import { t } from '@/i18n'
 import { usrSignupApi } from '@/shared/auth/authApi'
 import { useSendEmailCode } from '@/shared/composables/useSendEmailCode'
@@ -15,6 +13,7 @@ import {
   PASSWORD_RULE,
 } from '../constants/validationRules'
 import { useFormValidation, type FieldRule } from './useFormValidation'
+import { useReturnToLogin } from './useReturnToLogin'
 
 const EMPTY_FORM = {
   username: '',
@@ -57,8 +56,6 @@ const RULES: Record<keyof typeof EMPTY_FORM, FieldRule> = {
 }
 
 export function useRegisterForm() {
-  const route = useRoute()
-  const router = useRouter()
   const { showToast } = useToast()
   const codeSender = useSendEmailCode({
     sessionKey: SESSION_KEYS.registerCodeAttempts,
@@ -69,12 +66,7 @@ export function useRegisterForm() {
   const form = reactive({ ...EMPTY_FORM })
   const { field, validate } = useFormValidation(form, RULES)
   const submitting = ref(false)
-  // 留点时间看成功提示；期间离开本页就不再跳
-  const { start: goToLogin } = useTimeoutFn(
-    () => router.replace({ path: '/login', query: route.query }),
-    2000,
-    { immediate: false },
-  )
+  const returnToLogin = useReturnToLogin()
 
   // 国家名随界面语言变化；提交的始终是 ISO 代码，切语言不会丢失已选值
   const regionOptions = computed(() => getRegionOptions())
@@ -97,7 +89,7 @@ export function useRegisterForm() {
       const { confirm_password: _, ...account } = form
       await usrSignupApi({ ...account, active: true })
       showToast(t('auth.toast.registerSuccess'), 'success')
-      goToLogin()
+      returnToLogin()
     } catch (error) {
       console.error('Registration failed:', errorText(error))
       showToast(errorText(error) || t('auth.toast.registerFailed'), 'error')

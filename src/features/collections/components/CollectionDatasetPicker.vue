@@ -1,9 +1,9 @@
 <template>
   <!-- 挑选数据集：搜索 + 多选行 + 分页。创建页第 1 步和「添加成员」弹窗共用 -->
-  <SectionCard :title="title">
+  <SectionCard :title="title" :plain="plain">
     <template #aside>
       <span class="badge badge-primary badge-sm gap-1 font-medium whitespace-nowrap kawaru-text-75">
-        <SvgIcon type="check" class="w-[0.9em] h-[0.9em]" />
+        <SvgIcon type="check" />
         {{ $t('collections.picker.selected', { count: selected.length }) }}
       </span>
     </template>
@@ -14,9 +14,7 @@
       class="mb-3"
     />
 
-    <div
-      class="max-h-72 overflow-auto border border-base-200 dark:border-slate-700 bg-base-100 dark:bg-slate-800 rounded-md p-2"
-    >
+    <div class="max-h-72 overflow-auto border border-base-200 dark:border-slate-700 rounded-md p-2">
       <div v-if="loading" class="flex items-center justify-center p-6">
         <span class="loading loading-spinner loading-md"></span>
       </div>
@@ -27,7 +25,7 @@
             v-for="dataset in datasets"
             :key="dataset.publicId"
             :class="[
-              'px-3 py-2 rounded-lg flex items-center gap-3 transition-colors',
+              'px-2 sm:px-3 py-2 rounded-lg transition-colors',
               isExcluded(dataset.publicId)
                 ? 'opacity-50 cursor-not-allowed'
                 : isSelected(dataset.publicId)
@@ -36,40 +34,37 @@
             ]"
             @click="!isExcluded(dataset.publicId) && toggle(dataset)"
           >
-            <input
-              type="checkbox"
-              class="checkbox checkbox-sm checkbox-primary shrink-0"
-              :checked="isSelected(dataset.publicId)"
-              :disabled="isExcluded(dataset.publicId)"
-              :aria-label="$t('collections.picker.selectAria', { name: dataset.name })"
-              tabindex="-1"
-              @click.stop
-              @change="toggle(dataset)"
-            />
-            <div class="w-10 h-10 shrink-0">
-              <DatasetThumb
-                :image-path="dataset.imagePath"
-                :alt="$t('collections.picker.previewAlt', { name: dataset.name })"
-              />
-            </div>
-            <div class="flex-1 min-w-0">
-              <div class="font-medium truncate text-base-content" :title="dataset.name">
-                {{ dataset.name }}
-              </div>
-              <div class="kawaru-text-87 text-base-content/60 truncate">
-                {{ datasetDetail(dataset) || '–' }}
-              </div>
-            </div>
-            <!-- 已是集合成员：禁选并标注 -->
-            <span
-              v-if="isExcluded(dataset.publicId)"
-              class="badge badge-sm border border-base-300 bg-base-200 text-base-content/60 whitespace-nowrap shrink-0 kawaru-text-75"
+            <DatasetRow
+              :name="dataset.name"
+              :detail="datasetDetail(dataset)"
+              :image-path="dataset.imagePath"
             >
-              {{ $t('collections.picker.alreadyIn') }}
-            </span>
-            <div v-else class="kawaru-text-87 text-base-content/60 whitespace-nowrap tabular-nums shrink-0">
-              {{ formatBytes(dataset.sizeBytes) }}
-            </div>
+              <template #leading>
+                <input
+                  type="checkbox"
+                  class="checkbox checkbox-sm checkbox-primary shrink-0"
+                  :checked="isSelected(dataset.publicId)"
+                  :disabled="isExcluded(dataset.publicId)"
+                  :aria-label="$t('collections.picker.selectAria', { name: dataset.name })"
+                  tabindex="-1"
+                  @click.stop
+                  @change="toggle(dataset)"
+                />
+              </template>
+              <!-- 已是集合成员：禁选并标注 -->
+              <span
+                v-if="isExcluded(dataset.publicId)"
+                class="badge badge-sm border border-base-300 bg-base-200 text-base-content/60 whitespace-nowrap kawaru-text-75"
+              >
+                {{ $t('collections.picker.alreadyIn') }}
+              </span>
+              <span
+                v-else
+                class="kawaru-text-87 text-base-content/60 whitespace-nowrap tabular-nums"
+              >
+                {{ formatBytes(dataset.sizeBytes) }}
+              </span>
+            </DatasetRow>
           </li>
         </ul>
         <div v-else class="text-base-content/60 p-6 text-center">
@@ -92,7 +87,7 @@
 </template>
 
 <script setup lang="ts">
-import DatasetThumb from '@/features/datasets/components/DatasetThumb.vue'
+import DatasetRow from '@/features/datasets/components/DatasetRow.vue'
 import SearchInput from '@/shared/components/SearchInput.vue'
 import PaginationFooter from '@/shared/components/PaginationFooter.vue'
 import { formatBytes } from '@/shared/utils/format'
@@ -105,6 +100,8 @@ const props = defineProps<{
   title: string
   /** 已在集合中的成员 public_id：这些行不能再选 */
   excludePublicIds?: string[]
+  /** 不要卡片外框，放在弹窗里时用 */
+  plain?: boolean
 }>()
 
 const {

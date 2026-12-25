@@ -34,7 +34,7 @@
           :disabled="toolDisabled(type)"
           @click="editor.selectTool(editor.tool === type ? null : type)"
         >
-          <SvgIcon :type="toolIcons[type]" class="h-5 w-5" />
+          <SvgIcon :type="toolIcons[type]" class="size-5" />
         </button>
       </div>
 
@@ -113,7 +113,7 @@
               {{ region.label }}
             </option>
           </optgroup>
-          <optgroup v-if="clusterRegions.length" label="K-means">
+          <optgroup v-if="clusterRegions.length" label="KMeans">
             <option v-for="region in clusterRegions" :key="region.id" :value="region.id">
               {{ region.label }}
             </option>
@@ -125,7 +125,7 @@
             v-if="editor.hasPendingShape"
             key="confirm-shape"
             type="button"
-            class="btn btn-xs btn-primary min-w-0 flex-1 px-1 whitespace-nowrap"
+            class="btn btn-xs btn-primary min-w-0 flex-1 px-1 whitespace-nowrap kawaru-text-68"
             @click="editor.confirmShape"
           >
             {{ $t('vizworkbench.roi.confirmShape') }}
@@ -134,7 +134,7 @@
             v-else
             key="close-shape"
             type="button"
-            class="btn btn-xs btn-outline min-w-0 flex-1 px-1 whitespace-nowrap"
+            class="btn btn-xs btn-outline min-w-0 flex-1 px-1 whitespace-nowrap kawaru-text-68"
             :disabled="!editor.canClosePath"
             @click="editor.closePath"
           >
@@ -142,7 +142,7 @@
           </button>
           <button
             type="button"
-            class="btn btn-xs btn-ghost min-w-0 flex-1 px-1 whitespace-nowrap"
+            class="btn btn-xs btn-ghost min-w-0 flex-1 px-1 whitespace-nowrap kawaru-text-68"
             @click="editor.discardShape"
           >
             {{ $t('vizworkbench.roi.discardPath') }}
@@ -158,7 +158,7 @@
           <div class="flex flex-wrap gap-1">
             <button
               type="button"
-              class="btn btn-xs btn-ghost"
+              class="btn btn-xs btn-ghost kawaru-text-68"
               :disabled="!editor.canUndo"
               @click="editor.undo"
             >
@@ -166,7 +166,7 @@
             </button>
             <button
               type="button"
-              class="btn btn-xs btn-ghost"
+              class="btn btn-xs btn-ghost kawaru-text-68"
               :disabled="!editor.canRedo"
               @click="editor.redo"
             >
@@ -174,7 +174,7 @@
             </button>
             <button
               type="button"
-              class="btn btn-xs btn-ghost ml-auto"
+              class="btn btn-xs btn-ghost ml-auto kawaru-text-68"
               @click="pendingAction = 'discardDraft'"
             >
               {{ $t('vizworkbench.roi.discardDraft') }}
@@ -182,7 +182,7 @@
           </div>
           <button
             type="button"
-            class="btn btn-sm btn-primary w-full"
+            class="btn btn-sm btn-primary w-full kawaru-text-68"
             :disabled="!editor.canSave"
             @click="state.saveDraft()"
           >
@@ -224,7 +224,7 @@
         <div class="flex items-center gap-2">
           <button
             type="button"
-            class="btn btn-xs btn-ghost shrink-0"
+            class="btn btn-xs btn-ghost shrink-0 kawaru-text-68"
             :aria-pressed="state.viewingROI"
             :title="
               state.viewingROI
@@ -273,7 +273,7 @@
               pixelCountLabel(roi.pixelCount)
             }}</span>
             <button
-              class="shrink-0 text-base-content hover:text-error"
+              class="flex shrink-0 text-base-content hover:text-error"
               :title="$t('common.action.delete')"
               @click="state.deleteROI(roi.id)"
             >

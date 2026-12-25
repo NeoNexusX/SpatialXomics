@@ -1,5 +1,6 @@
-/** 批量查询工具的公共部分：分页参数、单值和数组参数合并、逐项拼接输出 */
+/** 批量查询工具的公共部分：分页参数、限并发处理、逐项拼接输出 */
 
+import PQueue from 'p-queue'
 import type { Session } from '../session'
 import { TOOL_RESULT_CHARS_DEFAULT, TOOL_RESULT_CHARS_EVIDENCE } from './limits'
 import type { ParameterSchemaSpec } from './schema'
@@ -23,14 +24,31 @@ export const EVIDENCE_BATCH_BUDGET = {
   maxCharsPerItem: TOOL_RESULT_CHARS_EVIDENCE - 1000,
 }
 
-/** 批量参数优先，否则把单值参数变成一项 */
-export function batchInput<T>(many: T[] | undefined, one: T | undefined): T[] {
-  return many ?? (one != null ? [one] : [])
+/**
+ * 同时最多处理 limit 项，结果按输入顺序返回。
+ * signal 中止或有一项失败时，没开始的不再开始，进行中的收到中止信号。
+ */
+export async function mapLimit<T, R>(
+  items: T[],
+  limit: number,
+  signal: AbortSignal,
+  run: (item: T, signal: AbortSignal) => Promise<R>,
+): Promise<R[]> {
+  const stop = new AbortController()
+  const active = AbortSignal.any([signal, stop.signal])
+  try {
+    return await new PQueue({ concurrency: limit }).addAll(
+      items.map((item) => () => run(item, active)),
+      { signal: active },
+    )
+  } finally {
+    stop.abort()
+  }
 }
 
 /**
  * 批量工具的统一输出形态：单项时不加节标题，和单查的输出一样；多项时逐项加
- * `### <label>` 节标题拼接。
+ * `### <label>` 节标题拼接，label 缺省就是该项本身。
  *
  * 单项 render 抛错按原样上抛（索引未构建等全局错误应让整次调用失败）；
  * 多项时单项失败不拖垮整批——错误文本就地成为该节内容（批量 PubChem/ChEBI
@@ -38,9 +56,9 @@ export function batchInput<T>(many: T[] | undefined, one: T | undefined): T[] {
  */
 export async function renderBatch<T>(
   items: T[],
-  label: (item: T) => string,
   render: (item: T) => string | Promise<string>,
   options: {
+    label?: (item: T) => string
     offset?: number
     limit?: number
     maxChars?: number
@@ -58,7 +76,7 @@ export async function renderBatch<T>(
     signal?: AbortSignal
   } = {},
 ): Promise<string> {
-  const paginateInputs = options.paginateInputs ?? true
+  const { label = String, paginateInputs = true } = options
   const offset = paginateInputs ? Math.min(items.length, Math.max(0, options.offset ?? 0)) : 0
   const limit = paginateInputs ? Math.min(8, Math.max(1, options.limit ?? 5)) : items.length
   const budget = options.maxChars ?? TOOL_RESULT_CHARS_DEFAULT - 300

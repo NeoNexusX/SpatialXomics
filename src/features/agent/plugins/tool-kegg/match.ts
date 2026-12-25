@@ -1,5 +1,6 @@
 /** Mass and pathway matching shared by the live KEGG tools and the SXO snapshot tools. */
 import { adductShiftTable } from '@/shared/chem/adducts'
+import type { TurnPage } from '../../bridge/analysisContext'
 import type { AnnotationRow } from '../../bridge/analysisTypes'
 import { normalizeCompoundId } from './kegg'
 
@@ -53,6 +54,14 @@ export function rankMassHits(
     }))
     .filter((hit) => Math.abs(hit.deltaPpm) <= ppm)
     .sort((a, b) => Math.abs(a.deltaPpm) - Math.abs(b.deltaPpm) || a.id.localeCompare(b.id))
+}
+
+/** Every annotation row loaded when the question was asked; a reverse pathway scan needs them. */
+export function loadedAnnotationRows({ annotations }: TurnPage): AnnotationRow[] {
+  const rows = annotations?.rows()
+  if (!rows?.length)
+    throw new Error('Annotation data is unavailable; load annotations before scanning a pathway')
+  return rows
 }
 
 /** 证据强度：id > name > formula。formula 命中只是同分异构体候选。 */

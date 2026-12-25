@@ -6,7 +6,6 @@ import {
   analyzerFamilyOf,
   buildAcquisitionContext,
   matrixKeyOf,
-  normalizePolarity,
 } from '../acquisitionContext'
 import { resolveAdducts } from '../adductRules'
 import { resolveTolerance } from '../tolerance'
@@ -23,12 +22,6 @@ function enabledFits(ctx: AcquisitionContext, overrides = {}) {
 }
 
 describe('acquisition context', () => {
-  it('reads polarity in any case', () => {
-    expect(normalizePolarity('Positive')).toBe('positive')
-    expect(normalizePolarity('negative')).toBe('negative')
-    expect(normalizePolarity('')).toBeNull()
-  })
-
   it('groups ion sources and analyzers into families', () => {
     expect(sourceFamilyOf('AP-SMALDI')).toBe('maldi')
     expect(sourceFamilyOf('SALDI')).toBe('ldi')

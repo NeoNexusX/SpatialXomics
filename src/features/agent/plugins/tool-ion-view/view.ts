@@ -1,5 +1,5 @@
 import type { IonScene } from '@/features/vizworkbench/utils/ionScene'
-import { getIonViewport, getSelectedIon, type TurnPage } from '../../bridge/analysisContext'
+import type { TurnPage } from '../../bridge/analysisContext'
 import { readIon, mapIonBatch, displayRange, type RasterView } from '../tool-ion-image'
 import { IonViewArgumentError, type Action } from './actions'
 import { initialCamera } from '@/features/vizworkbench/utils/fitTransform'
@@ -36,8 +36,8 @@ function composite(
   return !!(scene.channelsMode && scene.channels?.length)
 }
 
-export async function turnFrame(turn: TurnPage | undefined, signal: AbortSignal): Promise<Frame> {
-  if (!turn || turn.viewport) return currentFrame(turn)
+export async function turnFrame(turn: TurnPage, signal: AbortSignal): Promise<Frame> {
+  if (turn.viewport) return currentFrame(turn)
   // Regeneration after a switch has only the saved target. Rebuild the full grid.
   const { target } = turn
   if (!target) throw new Error('No ion was loaded when the question was submitted.')
@@ -70,8 +70,7 @@ export async function turnFrame(turn: TurnPage | undefined, signal: AbortSignal)
   return { view, scene: rasterScene(view, { matrix, width, height }) }
 }
 
-export function currentFrame(turn?: TurnPage): Frame {
-  const viewport = turn ? turn.viewport : getIonViewport()
+export function currentFrame({ viewport, ion }: TurnPage): Frame {
   if (!viewport) throw new Error('Open an ion image in the workbench first')
   const { scene, identity, width, height, zoom, panX, panY } = viewport
   const {
@@ -92,7 +91,6 @@ export function currentFrame(turn?: TurnPage): Frame {
       (channels.every((mz) => mz !== undefined) ? ' m/z ' + channels.join(', ') : '')
     source = { kind: 'page', identity, label }
   } else {
-    const ion = turn ? turn.ion : getSelectedIon()
     if (
       !ion ||
       ion.matrix !== scene.matrix ||
@@ -155,11 +153,10 @@ export function fromRaster(raster: RasterView, panel: RasterView['panels'][numbe
 export async function selectIon(
   view: Recipe,
   mz: number,
-  tolerance: number | undefined,
+  tolerance: number,
   signal: AbortSignal,
 ): Promise<Frame> {
-  const halfWindow = tolerance ?? (view.source.kind === 'ion' ? view.source.tolerance : undefined)
-  const ion = await readIon(mz, halfWindow, signal)
+  const ion = await readIon(mz, tolerance, signal)
   signal.throwIfAborted()
   const next = {
     ...view,
@@ -190,7 +187,7 @@ function rasterScene(
 export async function compareIons(
   view: Recipe,
   mzs: number[],
-  tolerance: number | undefined,
+  tolerance: number,
   signal: AbortSignal,
 ) {
   const frames = await mapIonBatch(mzs, signal, (mz, readSignal) =>
@@ -212,7 +209,7 @@ export async function compareIons(
 export async function restoreFrame(
   view: Recipe,
   signal: AbortSignal,
-  turn?: TurnPage,
+  turn: TurnPage,
 ): Promise<Frame> {
   const { source } = view
   if (source.kind === 'page') {

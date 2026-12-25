@@ -66,5 +66,5 @@ export function describeFailure(
         : t('common.agent.errors.http', { status })) + detail
     )
   }
-  return failure.message || t('common.agent.errors.unknown')
+  return failure.message || t('common.state.unknownError')
 }

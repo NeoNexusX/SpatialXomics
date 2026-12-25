@@ -16,23 +16,9 @@ import type {
   StreamChunk,
 } from '../../llm'
 import type { ResolvedConnection } from '../../connection'
-
-const CONNECTION: ResolvedConnection = {
-  endpoint: 'anthropic',
-  baseUrl: 'https://llm.test/v1',
-  apiKey: 'sk-test',
-  model: 'some-model',
-  source: 'user',
-}
+import { CONNECTION, messageEnd, messageStart, sseResponse, type SseEvent } from './anthropicStream'
 
 // ---- 测试用的 SSE 响应 ----
-
-type SseEvent = Record<string, unknown>
-
-function sseResponse(events: SseEvent[]): Response {
-  const body = events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('')
-  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
-}
 
 function errorResponse(status: number, message: string): Response {
   return new Response(
@@ -40,29 +26,6 @@ function errorResponse(status: number, message: string): Response {
     { status, headers: { 'content-type': 'application/json' } },
   )
 }
-
-const messageStart: SseEvent = {
-  type: 'message_start',
-  message: {
-    id: 'msg_1',
-    type: 'message',
-    role: 'assistant',
-    model: 'some-model',
-    content: [],
-    stop_reason: null,
-    stop_sequence: null,
-    usage: { input_tokens: 1, output_tokens: 0 },
-  },
-}
-
-const messageEnd = (stopReason: string): SseEvent[] => [
-  {
-    type: 'message_delta',
-    delta: { stop_reason: stopReason, stop_sequence: null },
-    usage: { output_tokens: 1 },
-  },
-  { type: 'message_stop' },
-]
 
 function textStream(text: string, stopReason = 'end_turn'): SseEvent[] {
   return [

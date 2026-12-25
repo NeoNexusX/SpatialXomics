@@ -9,6 +9,7 @@ import { sampleInfo } from '@/features/datasets/constants/fileMetadataFields'
 import { formatVocabOrText } from '@/features/datasets/constants/vocabLabels'
 import { buildPreviewImageUrl } from '@/features/datasets/utils/imageUtils'
 import ConfirmDialog from '@/shared/components/ConfirmDialog.vue'
+import FileName from '@/shared/components/FileName.vue'
 import StateCard from '@/shared/components/StateCard.vue'
 import { formatBytes, formatPixelSize } from '@/shared/utils/format'
 
@@ -104,7 +105,7 @@ const sections = computed(() => {
           @click="goBack"
           class="btn btn-ghost btn-md sm:btn-lg kawaru-text-100 text-base-content/70 hover:bg-base-300 rounded-lg shrink-0 self-start"
         >
-          <SvgIcon type="back" class="w-4 h-4 mr-1" />
+          <SvgIcon type="back" class="mr-1" />
           {{
             source === 'public'
               ? $t('datasets.overview.backToPublic')
@@ -120,14 +121,12 @@ const sections = computed(() => {
 
       <div v-if="loading" class="space-y-6">
         <div
-          class="card bg-base-100 rounded-2xl shadow-sm border border-base-200 p-6 flex flex-col md:flex-row gap-6"
+          class="card bg-base-100 rounded-2xl shadow-sm border border-base-200 p-6 flex flex-col md:flex-row gap-4 md:gap-6"
         >
-          <div class="skeleton w-24 h-24 rounded-xl shrink-0"></div>
-          <div class="flex-1 space-y-4">
-            <div class="skeleton h-8 w-3/4"></div>
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
-              <div v-for="i in 4" :key="i" class="skeleton h-10 w-full"></div>
-            </div>
+          <div class="skeleton w-full aspect-[4/3] max-h-72 md:size-36 rounded-2xl shrink-0"></div>
+          <div class="contents md:flex flex-1 flex-col justify-center gap-2">
+            <div class="skeleton max-md:order-first h-8 w-3/4"></div>
+            <div class="skeleton h-8 w-1/2"></div>
           </div>
         </div>
         <div
@@ -151,10 +150,7 @@ const sections = computed(() => {
         <button class="btn btn-primary kawaru-text-95" @click="goAuth('/login')">
           {{ $t('common.action.signIn') }}
         </button>
-        <button
-          class="btn btn-outline border-base-300 kawaru-text-95"
-          @click="goAuth('/register')"
-        >
+        <button class="btn btn-outline border-base-300 kawaru-text-95" @click="goAuth('/register')">
           {{ $t('common.action.register') }}
         </button>
       </StateCard>
@@ -169,16 +165,17 @@ const sections = computed(() => {
       <StateCard
         v-else-if="!dataset"
         icon="duplicate"
-        :title="$t('datasets.overview.noData')"
+        :title="$t('common.state.empty')"
         :description="$t('datasets.overview.noDataDesc')"
       />
 
       <template v-else>
         <div
-          class="card bg-base-100 rounded-2xl shadow-sm border border-base-200/60 p-6 flex flex-col md:flex-row gap-6"
+          class="card bg-base-100 rounded-2xl shadow-sm border border-base-200/60 p-6 flex flex-col md:flex-row gap-4 md:gap-6"
         >
+          <!-- 手机上从上到下是名称、整行宽的大图、操作 -->
           <div
-            class="w-28 h-28 md:w-36 md:h-36 bg-base-200/60 rounded-2xl flex-shrink-0 border border-base-200 overflow-hidden"
+            class="w-full aspect-[4/3] max-h-72 md:size-36 bg-base-200/60 rounded-2xl shrink-0 border border-base-200 overflow-hidden"
           >
             <PreviewImage
               :src="buildPreviewImageUrl(dataset.imagePath)"
@@ -186,12 +183,11 @@ const sections = computed(() => {
             />
           </div>
 
-          <div class="flex-1 w-full min-w-0 flex flex-col justify-center gap-2">
+          <div class="contents md:flex flex-1 min-w-0 flex-col justify-center gap-2">
             <h2
-              class="kawaru-text-125 md:kawaru-text-150 font-bold text-base-content truncate"
-              :title="dataset.filename"
+              class="max-md:order-first kawaru-text-125 md:kawaru-text-150 font-bold text-base-content wrap-anywhere"
             >
-              {{ dataset.filename }}
+              <FileName :name="dataset.filename" />
             </h2>
             <!-- 下载、分享在左，「设为公开」和状态徽章推到右侧 -->
             <div class="flex flex-wrap items-center gap-2">
@@ -201,7 +197,7 @@ const sections = computed(() => {
                 :disabled="packing"
               >
                 <span v-if="packing" class="loading loading-spinner loading-xs"></span>
-                <SvgIcon v-else type="download" class="w-4 h-4" />
+                <SvgIcon v-else type="download" />
                 {{ packing ? $t('datasets.card.packing') : $t('common.action.download') }}
               </button>
               <button
@@ -213,7 +209,7 @@ const sections = computed(() => {
                     : 'border-info/30 bg-info/10 text-info hover:border-info/50 hover:bg-info/20'
                 "
               >
-                <SvgIcon :type="isShareCopied ? 'check' : 'share'" class="w-4 h-4" />
+                <SvgIcon :type="isShareCopied ? 'check' : 'share'" />
                 {{ isShareCopied ? $t('datasets.overview.linkCopied') : $t('common.action.share') }}
               </button>
               <div class="ml-auto flex items-center gap-2">
@@ -222,7 +218,7 @@ const sections = computed(() => {
                   @click="showPublicConfirm = true"
                   class="btn btn-sm h-8 min-h-8 btn-outline btn-warning kawaru-text-75"
                 >
-                  <SvgIcon type="region" class="w-4 h-4" />
+                  <SvgIcon type="region" />
                   {{ $t('datasets.overview.makePublic') }}
                 </button>
                 <div

@@ -1,6 +1,4 @@
 import { reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { useTimeoutFn } from '@vueuse/core'
 import { t } from '@/i18n'
 import { resetPassword } from '@/shared/auth/authApi'
 import { useSendEmailCode } from '@/shared/composables/useSendEmailCode'
@@ -14,11 +12,10 @@ import {
   PASSWORD_RULE,
 } from '../constants/validationRules'
 import { useFormValidation } from './useFormValidation'
+import { useReturnToLogin } from './useReturnToLogin'
 
 /** 忘记密码：先发验证码到邮箱，再填验证码和新密码 */
 export function useForgotPassword() {
-  const route = useRoute()
-  const router = useRouter()
   const { showToast } = useToast()
   const codeSender = useSendEmailCode({
     sessionKey: SESSION_KEYS.forgotPasswordCodeAttempts,
@@ -35,12 +32,7 @@ export function useForgotPassword() {
   })
   const step = ref<'email' | 'reset'>('email')
   const submitting = ref(false)
-  // 留点时间看成功提示；期间离开本页就不再跳
-  const { start: goToLogin } = useTimeoutFn(
-    () => router.replace({ path: '/login', query: route.query }),
-    2000,
-    { immediate: false },
-  )
+  const returnToLogin = useReturnToLogin()
 
   async function sendCode() {
     if (!validate(['email'])) {
@@ -63,7 +55,7 @@ export function useForgotPassword() {
         new_password: form.password,
       })
       showToast(t('auth.toast.resetSuccess'), 'success')
-      goToLogin()
+      returnToLogin()
     } catch (error) {
       console.error('Reset password error:', errorText(error))
       showToast(errorText(error) || t('auth.toast.resetFailed'), 'error')

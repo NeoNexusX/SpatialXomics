@@ -12,7 +12,6 @@ defineProps<{ icon: IconType; title: string; small?: boolean }>()
     :class="small ? 'btn-sm' : 'size-9'"
     :title="title"
   >
-    <!-- ! 用来盖过 style.css 里的图标默认尺寸 -->
-    <SvgIcon :type="icon" :class="{ 'size-5!': !small }" />
+    <SvgIcon :type="icon" :class="small ? 'size-4' : 'size-5'" />
   </button>
 </template>

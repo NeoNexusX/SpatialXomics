@@ -178,7 +178,7 @@ export class ToolRuntime extends Service {
     signal: AbortSignal
     allowedTools?: string[]
     session?: Session
-    turnPage?: ToolRunContext['turnPage']
+    turnPage: ToolRunContext['turnPage']
   }): Promise<ToolExecutionResult> {
     const exec: ToolRunContext = {
       signal: call.signal,

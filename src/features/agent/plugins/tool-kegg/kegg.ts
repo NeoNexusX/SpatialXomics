@@ -1,7 +1,7 @@
 /** Live KEGG REST access through a fixed same-origin proxy; no downloaded index. */
 import { sleep } from '@/shared/utils/sleep'
 import { abortable } from '../llm'
-import { isPng } from '../tools'
+import { isPng, timeoutSignal } from '../tools'
 
 type Pair = [string, string]
 
@@ -187,11 +187,9 @@ export class KeggClient {
     read: (response: Response) => Promise<T>,
   ): Promise<{ response: Response; body: T }> {
     await schedule(this.signal)
-    const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-    const signal = this.signal ? AbortSignal.any([this.signal, timeout]) : timeout
     try {
       const response = await fetch(`${import.meta.env.BASE_URL}kegg-rest/${path}`, {
-        signal,
+        signal: timeoutSignal(REQUEST_TIMEOUT_MS, this.signal),
         headers: { Accept: accept },
       })
       const body = await read(response)

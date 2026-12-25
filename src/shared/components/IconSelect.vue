@@ -1,6 +1,6 @@
 <template>
-  <!-- 字号全部绝对，与 IconInput 同构：标签 95 档、控件文字 87 档、
-       图标 kawaru-field-icon。内层 .select 需显式挂档位压过 daisyUI 死值。 -->
+  <!-- 字号全部绝对，与 IconInput 同构：标签 95 档、控件文字 87 档。
+       内层 .select 需显式挂档位压过 daisyUI 死值。 -->
   <div class="form-control">
     <template v-if="!hideLabel && label">
       <label class="label">
@@ -17,7 +17,7 @@
       <SvgIcon
         v-if="iconType"
         :type="iconType"
-        class="mr-2 ml-2 flex-shrink-0 kawaru-field-icon"
+        class="mr-2 ml-2 flex-shrink-0"
         aria-hidden="true"
       />
       <!-- 可见文本层：Chromium 对 <select> 强制 overflow:visible，text-overflow
@@ -65,59 +65,30 @@
 </template>
 
 <script setup lang="ts">
-import { computed, type PropType } from 'vue'
+import { computed } from 'vue'
 import type { IconType } from './svgIcons'
 import { t } from '@/i18n'
 
-const props = defineProps({
-  modelValue: {
-    type: [String, Number],
-    default: '',
-  },
-  options: {
-    type: [Array, Object] as PropType<readonly string[] | Record<string, string>>,
-    required: true,
-  },
-  /** 数组选项的显示文字（如译文），缺省显示原值；v-model 收发的始终是原值 */
-  labelOf: Function as PropType<(value: string) => string>,
-  groupOf: Function as PropType<(value: string) => string | undefined>,
-  label: {
-    type: String,
-    default: '',
-  },
-  hideLabel: {
-    type: Boolean,
-    default: false,
-  },
-  // 缺省（undefined）时显示当前语言的「请选择」；显式传 '' 表示不要占位项
-  placeholder: {
-    type: String,
-    default: undefined,
-  },
-  // 占位项（提示文案）默认不是可选项：它只负责在未选时显示提示，
-  // 不该出现在展开列表里被点成“空值”。需要“选回空值”语义的下拉
-  // （如筛选器的 Any）显式打开此开关。
-  placeholderSelectable: {
-    type: Boolean,
-    default: false,
-  },
-  iconType: {
-    type: String as PropType<IconType>,
-    default: undefined,
-  },
-  error: {
-    type: String,
-    default: '',
-  },
-  validator: {
-    type: Boolean,
-    default: false,
-  },
-  required: {
-    type: Boolean,
-    default: false,
-  },
-})
+const props = withDefaults(
+  defineProps<{
+    modelValue?: string | number
+    options: readonly string[] | Record<string, string>
+    /** 数组选项的显示文字（如译文），缺省显示原值；v-model 收发的始终是原值 */
+    labelOf?: (value: string) => string
+    groupOf?: (value: string) => string | undefined
+    label?: string
+    hideLabel?: boolean
+    /** 缺省时显示当前语言的「请选择」；显式传 '' 表示不要占位项 */
+    placeholder?: string
+    /** 占位项默认只在未选时显示，不能选；筛选器的 Any 这类要能选回空值的才打开 */
+    placeholderSelectable?: boolean
+    iconType?: IconType
+    error?: string
+    validator?: boolean
+    required?: boolean
+  }>(),
+  { modelValue: '' },
+)
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: string): void

@@ -20,11 +20,14 @@ function setup(values: number[]) {
 }
 
 describe('useIonImageDisplay', () => {
-  it('builds the gradient from the stops the image is drawn with', () => {
+  it('builds the gradient from the colors and the range the image is drawn with', () => {
     const { display } = setup([1, 2, 3, 4])
     display.setColormap('gray')
-    expect(display.gradientCss).toContain('rgb(0 0 0)')
-    expect(display.gradientCss).toContain('rgb(255 255 255)')
+    display.setDisplayMin(1)
+    display.setDisplayMax(3)
+    expect(display.gradientCss).toBe(
+      'linear-gradient(to top, rgb(0 0 0) 25%, rgb(255 255 255) 75%)',
+    )
     display.setColormap('viridis')
     expect(display.gradientCss).toContain('rgb(68 1 84)')
   })

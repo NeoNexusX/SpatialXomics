@@ -16,10 +16,10 @@ import {
   pixelSpectrum,
   polarityRef,
 } from '@/services/zarr/zarrSharedState'
+import { normalizePolarity } from '@/shared/chem/polarity'
 import type {
   AnalysisSelection,
   AnnotationPanelState,
-  AnnotationRankRange,
   AnnotationRow,
   AnnotationScoreWeights,
   DatasetInfo,
@@ -32,7 +32,7 @@ import type {
   SpectrumPeak,
   UmapSummary,
 } from './analysisTypes'
-import { annotationRankRangeMeta, rankWindowMeta } from './analysisTypes'
+import { rankWindowMeta } from './analysisTypes'
 
 /** 大矩阵统计采样像素数（等距抽样后排序取分位数） */
 const STATS_SAMPLE_PIXELS = 10000
@@ -69,7 +69,7 @@ export interface AnalysisContextProviders {
     /** 本次运行的总分权重（已归一化，用户可在注释条件里调） */
     weights?: AnnotationScoreWeights
     /** 面板状态头；与表格当前的筛选、排序无关的行从 rows 读 */
-    panel?: () => Omit<AnnotationPanelState, 'rows'> | null
+    panel?: () => AnnotationPanelState | null
     /** id:rank 顺序指纹；空间评分补全可能改 rank，rank 选择器据此失效。
      *  行还没加载出来时返回 undefined——空签名不是「顺序」，不该被记为基线。 */
     orderSignature?: () => number | undefined
@@ -110,38 +110,18 @@ export function unregisterContextProviders(keys?: (keyof AnalysisContextProvider
   providers = next
 }
 
-/** 全部注释行（get_annotation 精确查询与 tool-kegg 排名工具用）；注释面板还没有结果时为 null */
-export function getAnnotationRows(turn?: TurnPage): AnnotationRow[] | null {
-  if (turn) return turn.annotations?.rows() ?? null
-  return providers.annotations?.()?.rows() ?? null
-}
-
-export function clusterSelection() {
-  const state = providers.kmeans?.()
-  return { clusters: [...(state?.selectedIds ?? [])], kmeansK: state?.k }
-}
-
-export function pixelSelection() {
+/** Capture all identities once per turn; the guard compares what each tool depends on. */
+export function buildAnalysisSelection(): AnalysisSelection {
+  const kmeans = providers.kmeans?.()
   const pixel = pixelSpectrum.value
-  return pixel ? { index: pixel.pixelIndex, x: pixel.x, y: pixel.y } : undefined
-}
-
-export function annotationSelection() {
-  const state = providers.annotations?.()
+  const annotations = providers.annotations?.()
   return {
-    annotationWeights: state?.weights ? { ...state.weights } : undefined,
-    annotationOrder: state?.orderSignature?.(),
+    clusters: [...(kmeans?.selectedIds ?? [])],
+    kmeansK: kmeans?.k,
+    pixel: pixel ? { index: pixel.pixelIndex, x: pixel.x, y: pixel.y } : undefined,
+    annotationWeights: annotations?.weights ? { ...annotations.weights } : undefined,
+    annotationOrder: annotations?.orderSignature?.(),
   }
-}
-
-export function selectedIonTarget() {
-  const ion = providers.selectedIon?.()
-  return ion ? { mz: ion.mz, tolerance: ion.tolerance } : undefined
-}
-
-/** Capture all identities once per turn. Individual guards read only their dependency. */
-export function buildAnalysisSelection() {
-  return { ...clusterSelection(), pixel: pixelSelection(), ...annotationSelection() }
 }
 
 // ---- 数据集段构建 ----
@@ -167,7 +147,7 @@ export function buildDatasetOverview(): DatasetOverview | undefined {
     pixelSizeVertical: attrs?.pixel_size_vertical || undefined,
     ...readInstrument(attrs?.instrument_model, attrs?.analyzer),
     ionisationSource: attrs?.ionisation_source,
-    polarity: normalizePolarityValue(rawPolarity) ?? rawPolarity,
+    polarity: normalizePolarity(rawPolarity) ?? rawPolarity,
   }
 
   // continuous 模式：补充 m/z 轴信息（首尾取 min/max：轴约定升序，防降序数据出现 mzMin > mzMax）
@@ -183,16 +163,7 @@ export function buildDatasetOverview(): DatasetOverview | undefined {
   return overview
 }
 
-// ---- 离子图段构建 ----
-
-export function getAcquiredMask(turn?: TurnPage): Uint8Array | null {
-  if (turn) return turn.acquiredMask
-  return providers.acquiredMask?.() ?? null
-}
-
-export function getIonViewport() {
-  return providers.ionViewport?.() ?? null
-}
+// ---- 提问时的页面快照 ----
 
 // Only plain, small panel values pass through here. Raster buffers are replaced by
 // the workbench on update and can be shared read-only for the duration of a turn.
@@ -211,18 +182,41 @@ function captureAnnotations() {
   }
 }
 
+function captureKmeans() {
+  const state = providers.kmeans?.()
+  if (!state) return null
+  const { k, clusters, selectedIds, raster, computing, visible } = state
+  return panelCopy({
+    k,
+    clusters,
+    selectedIds,
+    labelsAvailable: raster !== null,
+    computing,
+    visible,
+  })
+}
+
+/** The raster belongs to the attached image, never to the model's summary. */
+function captureUmap(): UmapSummary | undefined {
+  const state = providers.umap?.()
+  if (!state) return undefined
+  const { ready, visible, computing, error, grid } = state
+  return { ready, visible, computing, error, grid }
+}
+
 /** Runtime-only inputs captured synchronously before admission. Never persist
- * these buffers, closures or provider objects in the session or model request. */
+ * these buffers, closures or provider objects in the session or model request.
+ * Tools read this instead of the live page, so a turn keeps the state it was asked about. */
 export type TurnPage = ReturnType<typeof captureTurnPage>
 
 export function captureTurnPage(
   target: PageState['selectedIon'],
   selection: AnalysisSelection = buildAnalysisSelection(),
 ) {
-  const ion = getSelectedIon()
+  const ion = providers.selectedIon?.()
   const sameIon = ion?.mz === target?.mz && ion?.tolerance === target?.tolerance
-  const viewport = sameIon ? getIonViewport() : null
-  const dataset = panelCopy(buildDatasetState())
+  const viewport = sameIon ? providers.ionViewport?.() : null
+  const dataset = panelCopy(providers.datasetInfo?.())
   // A regenerated question may reference a different ion from the one on screen.
   if (dataset && !sameIon) {
     dataset.displayRange = null
@@ -244,29 +238,32 @@ export function captureTurnPage(
           },
         }
       : null,
-    acquiredMask: getAcquiredMask(),
-    header: panelCopy(buildPageHeader()),
+    acquiredMask: providers.acquiredMask?.() ?? null,
+    header: panelCopy(providers.pageHeader?.()),
     dataset,
     overview: buildDatasetOverview(),
     pixel: pixelSpectrum.value ? { ...pixelSpectrum.value } : null,
     axis: mzAxisRef.value,
     mean: meanSpectrumRef.value,
-    hasKmeans: hasKmeansContext(),
-    kmeans: panelCopy(buildKmeansState()),
-    kmeansRaster: getKmeansRaster(),
-    umap: buildUmapState(),
-    umapRaster: getUmapRaster(),
+    /** 页面带着分析上下文。没有结果时据此区分「还没跑过」和「页面不对」 */
+    hasKmeans: providers.kmeans != null,
+    kmeans: captureKmeans(),
+    kmeansRaster: providers.kmeans?.()?.raster ?? null,
+    umap: captureUmap(),
+    umapRaster: providers.umap?.().raster ?? null,
     annotations: captureAnnotations(),
   }
 }
 
-export function getSelectedIon() {
-  return providers.selectedIon?.() ?? null
-}
+// ---- 离子图统计 ----
 
-export function buildIonImageStats(ion = getSelectedIon()): IonImageStats | undefined {
-  if (!ion) return undefined
-
+export function buildIonImageStats(ion: {
+  mz: number
+  tolerance: number
+  matrix: Float32Array
+  width: number
+  height: number
+}): IonImageStats | undefined {
   const { matrix, width, height } = ion
   const total = width * height
   if (!Number.isSafeInteger(total) || total <= 0 || matrix.length !== total) return undefined
@@ -318,75 +315,32 @@ export function buildIonImageStats(ion = getSelectedIon()): IonImageStats | unde
   }
 }
 
-// ---- 平均谱 top 峰（任意 rank 窗口） ----
+// ---- 谱峰排名（任意 rank 窗口） ----
 
 /**
  * 平均谱峰的任意 rank 窗口（决策 7）：先对完整平均谱按强度降序排名，再按
  * 零基 offset/limit 切连续窗口。绝不能先截前 N 再切片——rank 20–30 必须可达。
+ * 没有平均谱，或范围内没有峰时返回 undefined。
  */
 export function buildMeanSpectrumPeakWindow(
+  { axis, mean }: TurnPage,
   offset: number,
   limit: number,
-  mzMin = -Infinity,
-  mzMax = Infinity,
-  turn?: TurnPage,
-): { window: RankWindow; peaks: SpectrumPeak[] } {
-  const axis = turn ? turn.axis : mzAxisRef.value
-  const intensity = turn ? turn.mean : meanSpectrumRef.value
-  if (!axis || !intensity) {
-    return { window: rankWindowMeta(0, offset, limit, 0), peaks: [] }
-  }
-  const { window, peaks } = rankSpectrum(axis, intensity, offset, limit, false, mzMin, mzMax)
-  return { window, peaks }
+  mzMin?: number,
+  mzMax?: number,
+): { window: RankWindow; peaks: SpectrumPeak[] } | undefined {
+  if (!axis || !mean) return undefined
+  const { window, peaks } = rankSpectrum(axis, mean, offset, limit, false, mzMin, mzMax)
+  return window.total ? { window, peaks } : undefined
 }
-
-// ---- KMeans 段 ----
-
-/** KMeans 完整状态（get_kmeans） */
-export function buildKmeansState() {
-  const state = providers.kmeans?.()
-  if (!state) return undefined
-  const { k, clusters, selectedIds, raster, computing, visible } = state
-  return { k, clusters, selectedIds, labelsAvailable: raster !== null, computing, visible }
-}
-
-/**
- * KMeans provider 是否已注册（页面带着分析上下文）。未注册 = 页面不对；已注册但没有
- * 结果 = 本页还没跑过 KMeans——两者的引导语不同，别让用户去换页面。
- */
-export function hasKmeansContext(): boolean {
-  return providers.kmeans != null
-}
-
-/** get_kmeans 附图用的栅格；还没有结果时为 null */
-export function getKmeansRaster() {
-  return providers.kmeans?.()?.raster ?? null
-}
-
-// ---- UMAP 段 ----
-
-/** The raster belongs to the attached image, never to the model's summary. */
-export function buildUmapState(): UmapSummary | undefined {
-  const state = providers.umap?.()
-  if (!state) return undefined
-  const { ready, visible, computing, error, grid } = state
-  return { ready, visible, computing, error, grid }
-}
-
-/** get_umap 附图用的栅格；还没加载时为 null */
-export function getUmapRaster() {
-  return providers.umap?.().raster ?? null
-}
-
-// ---- 单像素谱段（任意 rank 窗口） ----
 
 // Return the ranked spectrum for plotting only when requested. Never put the
 // full peak array in the model's text result.
 export function buildPixelSpectrumPeakWindow(
   offset: number,
   limit: number,
-  ps: PixelSpectrum | null = pixelSpectrum.value,
-  plot = false,
+  ps: PixelSpectrum | null,
+  plot: boolean,
 ) {
   if (!ps || !ps.intensity.length) return undefined
   const ranked = rankSpectrum(ps.mz, ps.intensity, offset, limit, plot)
@@ -445,73 +399,6 @@ function rankSpectrum(
   return { window: rankWindowMeta(total, offset, limit, peaks.length), peaks, all }
 }
 
-// ---- 注释段 ----
-
-/**
- * 注释行的任意 rank 区间（决策 2/7）：全量 ions 按 rank 升序稳定排序后按 1 基闭区间
- * rankFrom/rankTo 切片，与表格当前筛选/排序解耦。起点可达任意 rank；区间只有单页
- * 安全 cap，绝不能先截前 N 再分页。
- */
-export function getAnnotationWindow(
-  rankFrom: number,
-  rankTo: number,
-  turn?: TurnPage,
-): { window: AnnotationRankRange; rows: AnnotationRow[] } | undefined {
-  const rows = getAnnotationRows(turn)
-  if (!rows) return undefined
-  const sorted = [...rows].sort((a, b) => a.rank - b.rank)
-  const total = sorted.length
-  const start = Math.min(rankFrom - 1, total)
-  const page = sorted.slice(start, Math.min(rankTo, total))
-  return { window: annotationRankRangeMeta(total, rankFrom, rankTo, page.length), rows: page }
-}
-
-/** 注释面板状态头（get_annotation / get_page.annotation 用）；归一化权重并入面板头。 */
-export function getAnnotationPanelState(): Omit<AnnotationPanelState, 'rows'> | null {
-  const annotation = providers.annotations?.()
-  if (!annotation) return null
-  const panel = annotation.panel?.()
-  return panel ? { ...panel, weights: annotation.weights ?? null } : null
-}
-
-export function hasAnnotationContext(): boolean {
-  return providers.annotations?.() != null
-}
-
-// ---- 数据集信息 / 离子视图 / 页面头 ----
-
-/**
- * sourceFile → 工具输出的投影（方案「sourceFile 字段透传」约束）：
- * 以 raw（后端原始 snake_case 对象）为底层字段源展开，再以规范化 File 的 camelCase
- * 字段补齐/覆盖同名语义，最后套双命名排除表（camelCase + snake_case）。
- * raw 缺失时退化为规范字段集合（此时未知后端键不可透传）。值做 JSON 净化。
- */
-const SOURCE_FILE_EXCLUDED_KEYS = new Set([
-  'raw',
-  'publicId',
-  'public_id',
-  'imagePath',
-  'image_path',
-  'hashMd5',
-  'file_verify_code',
-  'sizeBytes',
-  'size',
-  'storageType',
-  'storage_type',
-  'isPublic',
-  'is_public',
-  'submitTime',
-  'uploaded_at',
-  'submitter',
-  'first_uploaded_by',
-  'institution',
-  'defaultRunId',
-  'default_run_id',
-  'runStatus',
-  'run_status',
-  'status', // 上传状态：面板不显示
-])
-
 /** 递归 JSON 净化：非 JSON 安全值（undefined/函数/Symbol/BigInt）剔除或转 null。 */
 export function jsonSafe(value: unknown): unknown {
   if (value == null || typeof value === 'string' || typeof value === 'boolean') return value ?? null
@@ -528,39 +415,13 @@ export function jsonSafe(value: unknown): unknown {
   return null // function / symbol
 }
 
-/** get_dataset 的 sourceFile 投影（深度防御：生产 provider 已投影，测试桩可传原始对象）。 */
-export function projectSourceFile(
-  f: (Record<string, unknown> & { raw?: Record<string, unknown> }) | null,
-): Record<string, unknown> | null {
-  if (!f) return null
-  const base: Record<string, unknown> = { ...f.raw }
-  for (const [k, v] of Object.entries(f)) {
-    if (k === 'raw') continue
-    base[k] = v
-  }
-  for (const key of Object.keys(base)) {
-    if (SOURCE_FILE_EXCLUDED_KEYS.has(key)) delete base[key]
-  }
-  return jsonSafe(base) as Record<string, unknown>
-}
-
-/** 右侧数据集信息面板整体（get_dataset）。 */
-export function buildDatasetState(): DatasetInfo | undefined {
-  const info = providers.datasetInfo?.()
-  if (!info) return undefined
-  return { ...info, sourceFile: projectSourceFile(info.sourceFile as never) }
-}
-
-/** 页面头（get_page.header）：数据集名 + 处理状态徽章。 */
-export function buildPageHeader(): { datasetName: string; status: string } | undefined {
-  return providers.pageHeader?.() ?? undefined
-}
-
 /** get_ion 的完整离子视图：页面上的离子带显示参数、通道和 ROI；工具按 m/z 重读的只有统计。 */
-export function buildIonState(
-  ion = getSelectedIon(),
-): { view: IonView; matrix: Float32Array; width: number; height: number } | undefined {
-  if (!ion) return undefined
+export function buildIonState(ion: Parameters<typeof buildIonImageStats>[0] & { view?: IonView }): {
+  view: IonView
+  matrix: Float32Array
+  width: number
+  height: number
+} {
   const stats = buildIonImageStats(ion)
   if (ion.view) {
     return {
@@ -599,13 +460,9 @@ export function buildIonState(
 
 /** 提问时随数据身份一起捕获的页面状态；不做矩阵统计，明细由各 get_* 工具按需计算。 */
 export function buildPageState(): PageState {
-  return { dataset: buildDatasetOverview(), selectedIon: selectedIonTarget() }
-}
-
-/** 极性同义词归一：'+'/'pos'/大小写等写法 → 'positive'/'negative'；无法识别返回 undefined */
-function normalizePolarityValue(v: string | undefined | null): 'positive' | 'negative' | undefined {
-  const s = v?.trim().toLowerCase()
-  if (s === 'positive' || s === '+' || s === 'pos') return 'positive'
-  if (s === 'negative' || s === '-' || s === 'neg') return 'negative'
-  return undefined
+  const ion = providers.selectedIon?.()
+  return {
+    dataset: buildDatasetOverview(),
+    selectedIon: ion ? { mz: ion.mz, tolerance: ion.tolerance } : undefined,
+  }
 }

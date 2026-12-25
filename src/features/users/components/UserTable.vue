@@ -28,10 +28,10 @@ const emit = defineEmits<{
 const COLUMNS = [
   { key: 'username', label: () => t('common.field.username'), width: '22%' },
   { key: 'identity', label: () => t('users.field.identity'), width: '12%' },
-  { key: 'status', label: () => t('common.field.status'), width: '12%' },
-  { key: 'institution', label: () => t('users.field.institution'), width: '24%' },
-  { key: 'region', label: () => t('common.field.region'), width: '18%' },
-  { key: 'view', label: () => t('common.action.view'), width: '12%' },
+  { key: 'status', label: () => t('common.field.status'), width: '14%' },
+  { key: 'institution', label: () => t('users.field.institution'), width: '22%' },
+  { key: 'region', label: () => t('common.field.region'), width: '17%' },
+  { key: 'view', label: () => t('common.action.view'), width: '13%' },
 ]
 
 /** 输入法里的回车是在确认候选词，不是搜索 */
@@ -46,7 +46,7 @@ function searchOnEnter(event: KeyboardEvent) {
     :rows="users"
     :row-key="(user) => user.username"
     :loading="loading"
-    min-width="640px"
+    min-width="700px"
     empty-icon="duplicate"
     :empty-text="$t('users.table.empty')"
     :meta="meta"
@@ -90,17 +90,15 @@ function searchOnEnter(event: KeyboardEvent) {
         @keydown.enter="searchOnEnter"
       />
 
-      <div class="flex-1"></div>
-
       <button
-        class="btn btn-primary rounded-lg font-medium shadow-sm flex-1 sm:flex-none kawaru-text-87"
+        class="btn btn-primary rounded-lg font-medium shadow-sm flex-1 sm:flex-none sm:ml-auto kawaru-text-87"
         @click="emit('search')"
       >
         {{ $t('common.action.search') }}
       </button>
 
       <button
-        class="btn btn-outline border border-base-300 text-base-content/70 hover:bg-base-200 font-medium flex-1 sm:flex-none kawaru-text-87"
+        class="btn btn-outline border border-base-300 text-base-content/70 hover:bg-base-200 font-medium whitespace-nowrap flex-1 sm:flex-none kawaru-text-87"
         @click="emit('reset-filters')"
       >
         {{ $t('users.table.resetFilters') }}
@@ -118,8 +116,9 @@ function searchOnEnter(event: KeyboardEvent) {
       <td class="text-base-content/80 px-4 text-center">{{ user.institution || '—' }}</td>
       <td class="text-base-content/80 px-4 text-center">{{ getRegionName(user.region) || '—' }}</td>
       <td class="px-4 text-center">
+        <!-- 触屏没有悬停，按钮一直显示 -->
         <button
-          class="btn btn-ghost border border-base-200/60 rounded-lg hover:bg-base-100 hover:border-base-300 bg-transparent kawaru-text-100 font-medium h-8 min-h-8 max-sm:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+          class="btn btn-ghost border border-base-200/60 rounded-lg hover:bg-base-100 hover:border-base-300 bg-transparent kawaru-text-100 font-medium h-8 min-h-8 sm:pointer-fine:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
           @click="emit('open-drawer', user)"
         >
           {{ $t('common.action.view') }}

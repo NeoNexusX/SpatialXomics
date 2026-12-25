@@ -32,7 +32,7 @@ export const hmdbSource: DatabaseSource = {
   columns: [
     { key: 'id', label: () => t('databases.hmdb.field.id'), mono: true, width: '13%' },
     { key: 'formula', label: () => t('databases.hmdb.field.formula'), mono: true, width: '13%' },
-    { key: 'name', label: () => t('databases.hmdb.field.name'), copyable: true, width: '18%' },
+    { key: 'name', label: () => t('common.field.name'), copyable: true, width: '18%' },
     {
       key: 'inchi',
       label: () => t('databases.hmdb.field.inchi'),
@@ -73,7 +73,7 @@ export const hmdbSource: DatabaseSource = {
     {
       kind: 'select',
       key: 'origin',
-      label: () => t('databases.hmdb.filter.origin'),
+      label: () => t('databases.hmdb.field.origin'),
       allLabel: () => t('databases.hmdb.filter.originAll'),
       options: Object.entries(ORIGIN_LABELS).map(([value, label]) => ({ value, label })),
     },

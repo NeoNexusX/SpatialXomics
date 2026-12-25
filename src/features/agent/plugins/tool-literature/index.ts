@@ -87,17 +87,7 @@ export function apply(ctx: Context) {
         },
       },
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
-      async execute(args, exec) {
-        return pubmedSearch(args.query, {
-          maxResults: args.maxResults ?? 5,
-          signal: exec.signal,
-          excludeIds: args.excludeIds ?? [],
-          sort: args.sort,
-          fromYear: args.fromYear,
-          toYear: args.toYear,
-          pubType: args.pubType,
-        })
-      },
+      execute: ({ query, ...filters }, { signal }) => pubmedSearch(query, { ...filters, signal }),
     }),
   )
 
@@ -160,19 +150,8 @@ export function apply(ctx: Context) {
         },
       },
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
-      async execute(args, exec) {
-        return europepmcSearch(args.query, {
-          maxResults: args.maxResults ?? 5,
-          signal: exec.signal,
-          excludeIds: args.excludeIds ?? [],
-          sort: args.sort,
-          fromYear: args.fromYear,
-          toYear: args.toYear,
-          openAccessOnly: args.openAccessOnly,
-          source: args.source,
-          cursor: args.cursor,
-        })
-      },
+      execute: ({ query, ...filters }, { signal }) =>
+        europepmcSearch(query, { ...filters, signal }),
     }),
   )
 
@@ -212,13 +191,8 @@ export function apply(ctx: Context) {
         },
       },
       maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
-      async execute(args, exec) {
-        return europepmcFulltext(args.pmcid, {
-          section: args.section,
-          keywords: args.keywords,
-          signal: exec.signal,
-        })
-      },
+      execute: ({ pmcid, ...filters }, { signal }) =>
+        europepmcFulltext(pmcid, { ...filters, signal }),
     }),
   )
 }

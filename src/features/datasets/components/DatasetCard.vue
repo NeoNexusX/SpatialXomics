@@ -1,91 +1,93 @@
 <template>
-  <!-- 六个容器：卡片 → 左（文件名/图片/信息）+ 右（状态/操作）。
-       右侧容器 lg 下宽 8em，public 与 my datasets 卡片几何完全一致；
-       中间信息以左容器为基准居中，右侧操作列靠左、纵向均匀分布。 -->
-  <div
-    class="flex flex-col lg:flex-row p-4 gap-x-4 gap-y-2 bg-base-100 dark:bg-slate-800 rounded-xl shadow-sm hover:shadow-md transition-shadow duration-200 border border-base-300 cursor-pointer relative overflow-hidden"
-    @click="$emit('view-overview', dataset.publicId)"
-  >
-    <!-- 左侧容器：文件名 + 图片 + 中间信息 -->
-    <div class="flex flex-1 min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-      <!-- 文件名 + 可见性标志：标志由右侧操作列移到这里（同一行）。
-           My Datasets 才有（public 列表不展示），且只保留 svg——文字信息
-           收进 title/aria-label，不占横向空间。 -->
-      <h3
-        class="w-full flex items-center gap-2 min-w-0 font-bold text-base-content kawaru-text-112 leading-snug"
-        :aria-label="$t('datasets.card.datasetName', { name: dataset.filename || dataset.name })"
-      >
-        <span
-          class="truncate cursor-pointer min-w-0 hover:text-primary dark:hover:text-indigo-400 transition-colors"
-          :title="dataset.filename || dataset.name"
-          @click.stop="$emit('view-overview', dataset.publicId)"
-        >
-          {{ dataset.name }}
-        </span>
-        <span
-          v-if="isMyDataset"
-          class="shrink-0 inline-flex items-center text-slate-400"
-          :title="dataset.isPublic ? $t('datasets.card.public') : $t('datasets.card.private')"
-          :aria-label="dataset.isPublic ? $t('datasets.card.public') : $t('datasets.card.private')"
-        >
-          <SvgIcon :type="dataset.isPublic ? 'region' : 'password'" class="w-[1.1em] h-[1.1em]" />
-        </span>
-      </h3>
-
-      <!-- 图片 -->
-      <div
-        class="w-full max-w-[250px] min-w-[120px] aspect-square rounded-lg overflow-hidden border border-base-300"
-      >
-        <DatasetPreviewGallery
-          :image-path="dataset.imagePath"
-          :storage-mode="dataset.storageMode"
-        />
-      </div>
-
-      <!-- 中间信息：以左容器为基准，在图片与右侧容器之间居中 -->
-      <div class="flex flex-1 flex-col justify-center gap-2 min-w-0 max-w-full text-base-content">
-        <p
-          v-for="field in metaFields"
-          :key="field.label"
-          class="truncate kawaru-text-81"
-          :title="field.value ?? ''"
-        >
-          <span>{{ field.label }}</span>
-          <span class="ml-2 font-semibold">{{ field.value || '—' }}</span>
-        </p>
-      </div>
-    </div>
-
-    <!-- 右侧容器：上传状态 + 操作。整列点击不触发卡片跳转。
-         lg：靠左对齐，列宽 8em 减去 pl-3 后的内容盒能装下最宽的
-         "Visualize" 项并给右侧留出空隙；justify-evenly
-         随条目数自适应拉开间距（public 4 项也能均匀排满整列）。
-         列宽用 8em 而非写死 160px：本容器自挂 kawaru-text-100 钉住字号，
-         8em 恒等于「档位 × 8」，换档时列宽同步跟上，标签不会撞墙换行。 -->
+  <!-- 排版跟随卡片自身的宽度，图片不缩小：窄卡片（手机、平板双列）从上到下是名称、图片、信息、操作；
+       32rem 起图片和信息并排，41rem 起操作改为右侧一列。 -->
+  <div class="@container h-full">
     <div
-      class="cursor-default kawaru-text-100 flex flex-row flex-wrap gap-2 items-center justify-evenly w-full border-t border-base-300 pt-3 lg:w-[8em] lg:flex-col lg:items-start lg:self-stretch lg:border-l lg:border-t-0 lg:pt-0 lg:pl-3"
-      @click.stop
+      class="flex h-full flex-col @[41rem]:flex-row gap-x-4 gap-y-3 p-4 bg-base-100 dark:bg-slate-800 rounded-xl shadow-sm hover:shadow-md transition-shadow duration-200 border border-base-300 cursor-pointer relative overflow-hidden"
+      @click="$emit('view-overview', dataset.publicId)"
     >
-      <template v-for="item in actionItems" :key="item.id">
-        <button
-          v-if="item.onClick"
-          class="flex items-center gap-2 kawaru-text-100 font-medium p-1 rounded"
-          :class="item.colorClass"
-          @click.stop="item.onClick"
+      <!-- 名称、图片、信息 -->
+      <div class="flex flex-1 min-w-0 flex-col gap-2">
+        <!-- 名称 + 可见性标志。标志只在 My Datasets 显示，文字放在 title 里，不占横向空间 -->
+        <h3
+          class="flex items-center gap-2 min-w-0 font-bold text-base-content kawaru-text-112 leading-snug"
+          :aria-label="$t('datasets.card.datasetName', { name: dataset.filename || dataset.name })"
         >
-          <SvgIcon v-if="item.icon" :type="item.icon" class="w-[1.1em] h-[1.1em]" />
-          <span>{{ item.label }}</span>
-        </button>
-        <div
-          v-else
-          class="flex items-center gap-2 kawaru-text-100 font-medium p-1 rounded"
-          :class="item.colorClass"
+          <span
+            class="line-clamp-2 @[41rem]:line-clamp-1 wrap-anywhere min-w-0 hover:text-primary dark:hover:text-indigo-400 transition-colors"
+            :title="dataset.filename || dataset.name"
+          >
+            <FileName :name="dataset.name" />
+          </span>
+          <span
+            v-if="isMyDataset"
+            class="shrink-0 inline-flex items-center text-slate-400"
+            :title="dataset.isPublic ? $t('datasets.card.public') : $t('datasets.card.private')"
+            :aria-label="
+              dataset.isPublic ? $t('datasets.card.public') : $t('datasets.card.private')
+            "
+          >
+            <SvgIcon :type="dataset.isPublic ? 'region' : 'password'" />
+          </span>
+        </h3>
+
+        <div class="flex grow flex-col gap-3 @lg:flex-row @lg:items-center @lg:gap-4">
+          <!-- 图片 -->
+          <div
+            class="shrink-0 w-full aspect-[4/3] max-h-72 @lg:size-[250px] rounded-lg overflow-hidden border border-base-300"
+          >
+            <DatasetPreviewGallery
+              :image-path="dataset.imagePath"
+              :storage-mode="dataset.storageMode"
+            />
+          </div>
+
+          <!-- 信息：窄卡片两列、标签在值上面；并排时一行一项。操作在右侧时行高固定，放不下就省略 -->
+          <div
+            class="grid grid-cols-2 gap-x-4 gap-y-2.5 @lg:flex @lg:flex-1 @lg:flex-col @lg:gap-2 min-w-0 text-base-content kawaru-text-81"
+          >
+            <p
+              v-for="field in metaFields"
+              :key="field.label"
+              class="min-w-0 wrap-anywhere @[41rem]:truncate"
+              :title="field.value ?? ''"
+            >
+              <span
+                class="block text-base-content/60 @lg:mr-2 @lg:inline-block @lg:text-base-content"
+                >{{ field.label
+                }}<span class="hidden @lg:inline">{{
+                  $t('common.format.labelColon', { label: '' })
+                }}</span></span
+              >
+              <span class="font-semibold">{{ field.value || '—' }}</span>
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 上传状态 + 操作，整块点击不触发卡片跳转。在卡片底部时按列对齐，并排时最多两行。
+           在右侧时宽 8em，去掉 pl-3 后装得下最宽的 Visualize；em 跟着本块字号走，换档时列宽同步。 -->
+      <div
+        class="cursor-default grid grid-cols-2 @xs:grid-cols-3 gap-x-2 pt-2 border-t border-base-300 kawaru-text-81 @lg:kawaru-text-87 @[41rem]:flex @[41rem]:w-[8em] @[41rem]:flex-col @[41rem]:items-start @[41rem]:justify-evenly @[41rem]:gap-y-2 @[41rem]:border-t-0 @[41rem]:border-l @[41rem]:pt-0 @[41rem]:pl-3 @[41rem]:kawaru-text-100"
+        :class="{ '@lg:grid-cols-4': actionItems.length > 6 }"
+        @click.stop
+      >
+        <component
+          :is="item.onClick ? 'button' : 'div'"
+          v-for="item in actionItems"
+          :key="item.id"
+          class="flex items-center gap-2 py-2 @[41rem]:p-1 font-medium"
+          :class="
+            item.colorClass ??
+            'text-base-content/80 hover:text-base-content transition-colors'
+          "
+          @click="item.onClick?.()"
         >
           <span v-if="item.spinner" class="loading loading-spinner loading-xs"></span>
-          <SvgIcon v-else-if="item.icon" :type="item.icon" class="w-[1.1em] h-[1.1em]" />
+          <SvgIcon v-else-if="item.icon" :type="item.icon" />
           <span>{{ item.label }}</span>
-        </div>
-      </template>
+        </component>
+      </div>
     </div>
   </div>
 </template>
@@ -96,6 +98,7 @@ import type { File } from '@/features/datasets/types/dataset'
 import type { IconType } from '@/shared/components/svgIcons'
 import { formatBytes, formatDate } from '@/shared/utils/format'
 import DatasetPreviewGallery from '@/features/datasets/components/DatasetPreviewGallery.vue'
+import FileName from '@/shared/components/FileName.vue'
 import { datasetShareUrl } from '@/features/datasets/utils/shareUrl'
 import { vocabLabel } from '@/features/datasets/constants/vocabLabels'
 import { useCopyToClipboard } from '@/shared/composables/useCopyToClipboard'
@@ -122,30 +125,23 @@ const submitDate = computed(() => formatDate(props.dataset.submitTime))
 
 const formattedSize = computed(() => formatBytes(props.dataset.sizeBytes))
 
-const labelColon = (label: string) => t('common.format.labelColon', { label })
-
 const metaFields = computed(() => [
-  { label: labelColon(t('common.meta.organism')), value: vocabLabel(props.dataset.organism) },
-  {
-    label: labelColon(t('common.meta.organismPart')),
-    value: vocabLabel(props.dataset.organismPart),
-  },
-  { label: labelColon(t('common.meta.instrumentModel')), value: props.dataset.instrumentModel },
-  {
-    label: labelColon(t('common.meta.ionisationSource')),
-    value: vocabLabel(props.dataset.ionSource),
-  },
-  { label: labelColon(t('common.meta.analyzer')), value: vocabLabel(props.dataset.analyzer) },
-  { label: labelColon(t('datasets.field.fileSize')), value: formattedSize.value },
-  { label: labelColon(t('datasets.field.submittedBy')), value: props.dataset.submitter },
-  { label: labelColon(t('datasets.card.submitTime')), value: submitDate.value },
+  { label: t('common.meta.organism'), value: vocabLabel(props.dataset.organism) },
+  { label: t('common.meta.organismPart'), value: vocabLabel(props.dataset.organismPart) },
+  { label: t('common.meta.instrumentModel'), value: props.dataset.instrumentModel },
+  { label: t('common.meta.ionisationSource'), value: vocabLabel(props.dataset.ionSource) },
+  { label: t('common.meta.analyzer'), value: vocabLabel(props.dataset.analyzer) },
+  { label: t('datasets.field.fileSize'), value: formattedSize.value },
+  { label: t('datasets.field.submittedBy'), value: props.dataset.submitter },
+  { label: t('datasets.card.submitTime'), value: submitDate.value },
 ])
 
 interface ActionItem {
   id: string
   icon?: IconType
   label: string
-  colorClass: string
+  /** 缺省是普通操作的灰字，悬停变深 */
+  colorClass?: string
   spinner?: boolean
   onClick?: () => void
 }
@@ -182,7 +178,6 @@ const actionItems = computed<ActionItem[]>(() => {
       id: 'edit',
       icon: 'pencil',
       label: t('common.action.edit'),
-      colorClass: 'text-base-content/80 hover:text-base-content transition-colors',
       onClick: () => emit('edit'),
     })
 
@@ -190,15 +185,17 @@ const actionItems = computed<ActionItem[]>(() => {
     {
       id: 'explore',
       icon: 'search',
-      label: props.dataset.defaultRunId != null ? t('datasets.card.visualize') : t('datasets.card.explore'),
-      colorClass: 'text-primary hover:text-primary-focus transition-colors',
+      label:
+        props.dataset.defaultRunId != null
+          ? t('datasets.card.visualize')
+          : t('datasets.card.explore'),
+      colorClass: 'text-primary',
       onClick: () => emit('explore'),
     },
     {
       id: 'overview',
       icon: 'document-text',
       label: t('datasets.card.overview'),
-      colorClass: 'text-base-content/80 hover:text-base-content transition-colors',
       onClick: () => emit('view-overview', props.dataset.publicId),
     },
     props.packing
@@ -212,25 +209,22 @@ const actionItems = computed<ActionItem[]>(() => {
           id: 'download',
           icon: 'download',
           label: t('common.action.download'),
-          colorClass: 'text-base-content/80 hover:text-base-content transition-colors',
           onClick: () => emit('download', props.dataset.publicId),
         },
+    {
+      id: 'share',
+      icon: 'share',
+      label: t('common.action.share'),
+      onClick: () => copyLink(datasetShareUrl(props.dataset.publicId)),
+    },
   )
-
-  items.push({
-    id: 'share',
-    icon: 'share',
-    label: t('common.action.share'),
-    colorClass: 'text-base-content/80 hover:text-base-content transition-colors',
-    onClick: () => copyLink(datasetShareUrl(props.dataset.publicId)),
-  })
 
   if (props.isMyDataset)
     items.push({
       id: 'delete',
       icon: 'trash',
       label: t('common.action.delete'),
-      colorClass: 'text-error hover:text-error transition-colors',
+      colorClass: 'text-error',
       onClick: () => emit('delete', props.dataset.publicId),
     })
 

@@ -1,12 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { datasetBinding } from '../../bridge/datasetBinding'
-import { defineTool, TOOL_RESULT_CHARS_EVIDENCE, type ToolRunContext } from '../tools'
-import {
-  getAcquiredMask,
-  buildIonImageStats,
-  getSelectedIon,
-  getAnnotationRows,
-} from '../../bridge/analysisContext'
+import { defineTool, mapLimit, TOOL_RESULT_CHARS_EVIDENCE, type ToolRunContext } from '../tools'
+import { buildIonImageStats, type TurnPage } from '../../bridge/analysisContext'
 import { mzAxisRef, dataModeRef, ionDims, ticMatrix } from '@/services/zarr/zarrSharedState'
 import { findClosestMzIndex, readIonImage } from '@/services/zarr/ionRead'
 import { ZARR_STORE, clampMzTolerance } from '@/shared/config/defaults'
@@ -28,6 +23,7 @@ export type { OverlayLegendItem, OverlayRaster, RenderOptions }
 export const name = 'tool-ion-image'
 export const inject = ['tools']
 
+/** 读一张离子图。不给 m/z 表示 TIC，只有 processed 数据有 */
 export async function readIon(
   mz: number | undefined,
   tolerance: number | undefined,
@@ -47,30 +43,28 @@ export async function readIon(
       throw new Error('TIC image is unavailable or has invalid dimensions')
     return { ...ionDims.value, matrix: ticMatrix.value, mz: 0, tolerance: 0, label: 'TIC' }
   }
-  const selected = mz == null || tolerance == null ? getSelectedIon() : null
-  const tol = clampMzTolerance(tolerance ?? selected?.tolerance ?? ZARR_STORE.defaultMzTolerance)
-  const target = mz ?? selected?.mz
-  if (target === undefined) throw new Error('Select an ion or supply mz')
+  if (mz === undefined) throw new Error('Supply an m/z')
+  const tol = clampMzTolerance(tolerance ?? ZARR_STORE.defaultMzTolerance)
   const axis = mzAxisRef.value
   const dims = ionDims.value
   if (!axis || !dims) throw new Error('Ion-image dataset is unavailable')
-  const index = findClosestMzIndex(target)
-  if (index < 0 || Math.abs(axis[index]! - target) > tol)
-    throw new Error(`No m/z axis value within ${tol} Da of ${target}`)
+  const index = findClosestMzIndex(mz)
+  if (index < 0 || Math.abs(axis[index]! - mz) > tol)
+    throw new Error(`No m/z axis value within ${tol} Da of ${mz}`)
   const { matrix, mz: matched, tolerance: applied } = await readIonImage(index, tol, { signal })
   return {
     ...dims,
     matrix,
     mz: matched,
     tolerance: applied,
-    label: `m/z ${target} (axis ${matched}, window ${matched - tol}–${matched + tol} Da)`,
+    label: `m/z ${mz} (axis ${matched}, window ${matched - tol}–${matched + tol} Da)`,
   }
 }
 
 const toleranceParameter = {
   type: 'number',
   description:
-    'Integration half-window in Da; defaults to the captured/current tolerance, clamped to configured bounds.',
+    'Integration half-window in Da; defaults to the tolerance captured with the question, clamped to configured bounds.',
 } as const
 
 /** 注释审查只保留判据相关输入；显示策略固定为 p99 + shared，避免观感参数改变跨图比较。 */
@@ -87,22 +81,9 @@ function renderOptions(targetCount: number): RenderOptions {
   }
 }
 
-/** Callers without a runtime snapshot can still have a persisted turn binding. */
-export function questionIon({ turnPage, session }: ToolRunContext) {
-  if (turnPage) return turnPage.target
-  const events = session?.events ?? []
-  for (let i = events.length - 1; i >= 0; i--) {
-    const event = events[i]!
-    if (event.type === 'turn/start') return event.binding.page.selectedIon
-  }
-}
-
-function capturedTolerance(tolerance: number | undefined, exec: ToolRunContext) {
-  if (tolerance !== undefined) return tolerance
-  const captured = questionIon(exec)?.tolerance
-  if (exec.turnPage) return captured || ZARR_STORE.defaultMzTolerance
-  return dataModeRef.value === 'continuous' ? captured : undefined
-}
+/** 没有指定积分半窗时，用提问时所选离子的 */
+export const turnTolerance = ({ target }: TurnPage) =>
+  target?.tolerance || ZARR_STORE.defaultMzTolerance
 
 /**
  * summaries 里一个目标的文本。显式 m/z 目标的标签就是 ion.label，不打印第二遍；
@@ -155,34 +136,15 @@ export function rasterView(
   }
 }
 
-// At most two requested ions can be in flight. Keep results in input order
-// and reuse exact repeats only within this call and its integration window.
+/** At most two ions are read at once, and a repeated m/z is read once. */
 export async function mapIonBatch<T>(
   mzs: number[],
   signal: AbortSignal,
   read: (mz: number, signal: AbortSignal) => Promise<T>,
 ): Promise<T[]> {
-  signal.throwIfAborted()
   const unique = [...new Set(mzs)]
-  const results = new Map<number, T>()
-  const stop = new AbortController()
-  const combined = AbortSignal.any([signal, stop.signal])
-  let next = 0
-  async function worker() {
-    while (next < unique.length) {
-      combined.throwIfAborted()
-      const mz = unique[next++]!
-      results.set(mz, await read(mz, combined))
-      combined.throwIfAborted()
-    }
-  }
-  try {
-    await Promise.all(Array.from({ length: Math.min(2, unique.length) }, worker))
-    signal.throwIfAborted()
-    return mzs.map((mz) => results.get(mz)!)
-  } finally {
-    stop.abort()
-  }
+  const results = await mapLimit(unique, 2, signal, read)
+  return mzs.map((mz) => results[unique.indexOf(mz)]!)
 }
 
 async function renderIonTargets(
@@ -191,7 +153,7 @@ async function renderIonTargets(
   exec: ToolRunContext,
 ) {
   if (!targets.length || targets.length > 9) throw new Error('Provide 1–9 image targets')
-  const tolerance = capturedTolerance(requestedTolerance, exec)
+  const tolerance = requestedTolerance ?? turnTolerance(exec.turnPage)
   const images: (IonRaster & { mz: number; tolerance: number; panel: number })[] = []
   const summaries: string[] = []
   const failures: string[] = []
@@ -222,7 +184,7 @@ async function renderIonTargets(
   // 排版按真正拿到的图数决定：5 个目标只成功 1 个时不该拼成一张「拼图」。
   const options = renderOptions(images.length)
   const first = images[0]!
-  const bounds = acquiredBounds(first.width, first.height, getAcquiredMask(exec.turnPage))
+  const bounds = acquiredBounds(first.width, first.height, exec.turnPage.acquiredMask)
   const range = displayRange(images, options.display)
   const rendered = renderIonImages(images, { ...options, bounds, range })
   const panels = images.map(({ panel, mz, tolerance }) => ({ panel, mz, tolerance, range }))
@@ -273,7 +235,7 @@ export function apply(ctx: Context) {
         tolerance: toleranceParameter,
       },
       async execute(args, exec) {
-        const rows = getAnnotationRows(exec.turnPage)
+        const rows = exec.turnPage.annotations?.rows()
         if (!rows?.length) throw new Error('Annotation data is unavailable')
         const selected = args.ranks.map((rank) => {
           const row = rows.find((row) => row.rank === rank)

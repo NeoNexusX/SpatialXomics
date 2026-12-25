@@ -3,13 +3,13 @@
   <div class="min-h-screen bg-base-200">
     <div class="max-w-[1680px] mx-auto p-4 md:p-8 pb-24 kawaru-text-100">
       <!-- 页头：返回链接 + 标题/说明。与 Public Datasets 等顶级页面同级，不带面包屑 -->
-      <div class="mb-6 px-3">
+      <div class="mb-6">
         <!-- 路由跳转同样经过 onBeforeRouteLeave 脏态守卫（有未保存内容会弹确认） -->
         <router-link
           to="/collections"
           class="inline-flex items-center gap-1 kawaru-text-87 text-base-content/60 hover:text-primary transition-colors"
         >
-          <SvgIcon type="back" class="w-[0.9em] h-[0.9em]" />
+          <SvgIcon type="back" />
           {{ $t('collections.overview.backToCollections') }}
         </router-link>
         <h1 class="kawaru-text-page-title leading-[1.15] font-bold text-base-content mt-1">{{ $t('collections.create.title') }}</h1>
@@ -75,7 +75,7 @@
             :disabled="!canCreate || saving"
             @click="submit"
           >
-            <SvgIcon v-if="!saving" type="plus" class="w-[1em] h-[1em]" />
+            <SvgIcon v-if="!saving" type="plus" />
             <span v-else class="loading loading-spinner loading-sm"></span>
             {{ $t('collections.create.title') }}
           </button>

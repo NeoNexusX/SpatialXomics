@@ -175,7 +175,6 @@ const routes = [
       if (!result.overLimit) return true
       // 达到数量只提醒、不拦截：打开全局提醒框并中止本次导航，用户点「继续」后
       // 由提醒框带着放行标记重新导航，点「取消」就留在当前页面。
-      await quota.loadAnalysisQuotaMessages()
       quota.remindOverLimit(to.fullPath)
       // 直接打开或刷新本页时没有当前页面，落到工作台（可以在那里删除任务）。
       return from.matched.length > 0 ? false : { name: 'Workspace' }

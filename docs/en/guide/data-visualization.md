@@ -78,6 +78,7 @@ Content depends on the data mode:
 
 - Centroid data renders as **bar peaks**; profile data as **continuous curves**.
 - The currently selected m/z is highlighted with a **vertical marker**.
+- Hover to read the m/z and intensity of the nearest data point, both to 8 decimals.
 - Footer shows: Peaks, Intensity, Selected/Tolerance, or Pixel info.
 
 ## Region Comparison

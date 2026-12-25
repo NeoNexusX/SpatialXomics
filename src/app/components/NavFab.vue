@@ -17,11 +17,18 @@ const { nextLocale, toggleLocale } = useLocale()
 const fab = getConfig().fab!
 const items = computed(() => fab.items.filter((item) => isNavVisible(item, viewer.value)))
 
-const actions: Record<FabActionKind, () => unknown> = {
+const actions: Record<FabActionKind, (e: MouseEvent) => unknown> = {
   'toggle-theme': toggleTheme,
   'toggle-locale': toggleLocale,
-  'toggle-ai': () => emit('toggle-ai'),
-  logout,
+  // 接下来要看的是助手旁的页面或登录页，抽屉和菜单不能再挡着
+  'toggle-ai': (e) => {
+    closeMenu(e)
+    emit('toggle-ai')
+  },
+  logout: (e) => {
+    closeMenu(e)
+    return logout()
+  },
 }
 
 /** 点击后要主动 blur，否则 :focus-within 仍为真，按钮视觉上不会收起 */
@@ -70,7 +77,7 @@ function closeMenu(e: MouseEvent) {
         class="btn btn-circle child-btn tooltip tooltip-left kawaru-text-87"
         :class="{ 'btn-error': item.action === 'logout' }"
         :data-tip="localized(item.label)"
-        @click="actions[item.action]?.()"
+        @click="actions[item.action]?.($event)"
       >
         <template v-if="item.action === 'toggle-theme'">
           <SvgIcon v-if="!isDark" type="sun" class="text-yellow-400" />

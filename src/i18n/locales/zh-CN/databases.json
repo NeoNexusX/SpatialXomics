@@ -10,7 +10,6 @@
       "pubchemHint": "在 PubChem 中检索该化合物",
       "openEntry": "打开 HMDB 条目页",
       "filter": {
-        "origin": "来源",
         "originAll": "全部来源",
         "mass": "质量",
         "massMin": "最小质量",
@@ -22,9 +21,8 @@
       "downloadFailed": "整库 CSV 下载发起失败，请稍后重试。",
       "field": {
         "id": "编号",
-        "name": "名称",
         "formula": "分子式",
-        "mass": "质量",
+        "mass": "质量 (Da)",
         "origin": "来源",
         "inchi": "InChI",
         "pubchem": "PubChem",

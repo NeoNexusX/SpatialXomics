@@ -10,7 +10,6 @@
       "pubchemHint": "Look up this compound on PubChem",
       "openEntry": "Open the HMDB entry page",
       "filter": {
-        "origin": "Origin",
         "originAll": "All origins",
         "mass": "Mass",
         "massMin": "Min mass",
@@ -22,7 +21,6 @@
       "downloadFailed": "Failed to start the full CSV download, please try again later.",
       "field": {
         "id": "ID",
-        "name": "Name",
         "formula": "Formula",
         "mass": "Mass (Da)",
         "origin": "Origin",

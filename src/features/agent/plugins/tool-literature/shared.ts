@@ -1,4 +1,5 @@
 /** 文献工具共享常量、参数校验、标识符去重与瞬时失败重试。 */
+import { timeoutSignal } from '../tools'
 import { errorText } from '@/shared/utils/errorText'
 import { sleep } from '@/shared/utils/sleep'
 
@@ -10,8 +11,18 @@ export const MAX_EXCLUSION_OVERFETCH = 50
 export const MIN_YEAR = 1800
 export const MAX_YEAR = 2100
 
+/** 两个检索都支持的选项 */
+export interface SearchOptions {
+  maxResults?: number
+  excludeIds?: string[]
+  fromYear?: number
+  toYear?: number
+  signal?: AbortSignal
+  retryDelayMs?: number
+}
+
 /** 校验查询词，返回限制在 1–10 范围内的结果数 */
-export function resultCount(query: string, maxResults: number): number {
+export function resultCount(query: string, maxResults = 5): number {
   if (!query.trim()) throw new Error('Provide a nonempty search query')
   return Math.min(Math.max(maxResults, 1), 10)
 }
@@ -158,55 +169,27 @@ function isRetryableHttpError(error: unknown): boolean {
 
 export interface RetryOptions {
   signal?: AbortSignal
-  /** 单次尝试超时（ms）；设置后可在挂起连接上提前放弃并重试一次 */
-  attemptTimeoutMs?: number
-  /** 最大尝试次数（含首次），默认 2 */
-  maxAttempts?: number
-  /** 重试前退避毫秒数，默认 1500 */
-  retryDelayMs?: number
+  /** 单次请求的时限，到点放弃 */
+  timeoutMs: number
+  retryDelayMs: number
 }
 
-/** 对上游瞬时 429/502/503/504 或单次挂起执行轻量重试，全程响应外层 AbortSignal */
+/** 上游 429/502/503/504 或单次请求超时，重试一次；signal 中止时立即停止 */
 export async function fetchWithRetry<T>(
-  fn: (signal?: AbortSignal) => Promise<T>,
-  options: RetryOptions = {},
+  fn: (signal: AbortSignal) => Promise<T>,
+  { signal, timeoutMs, retryDelayMs }: RetryOptions,
 ): Promise<T> {
-  const maxAttempts = Math.max(1, options.maxAttempts ?? 2)
-  const retryDelayMs = options.retryDelayMs ?? 1500
-  const outer = options.signal
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    outer?.throwIfAborted()
-    const attemptController = options.attemptTimeoutMs ? new AbortController() : undefined
-    const timer =
-      attemptController && options.attemptTimeoutMs
-        ? setTimeout(
-            () => attemptController.abort(new Error(`Attempt timed out after ${options.attemptTimeoutMs}ms`)),
-            options.attemptTimeoutMs,
-          )
-        : undefined
-    const attemptSignal = attemptController
-      ? outer
-        ? AbortSignal.any([outer, attemptController.signal])
-        : attemptController.signal
-      : outer
-
+  for (let retried = false; ; retried = true) {
+    signal?.throwIfAborted()
+    const attempt = timeoutSignal(timeoutMs, signal)
     try {
-      return await fn(attemptSignal)
+      return await fn(attempt)
     } catch (error) {
-      if (outer?.aborted) throw error
-      const attemptTimedOut = Boolean(attemptController?.signal.aborted)
-      const canRetry = attempt < maxAttempts && (attemptTimedOut || isRetryableHttpError(error))
-      if (!canRetry) {
-        if (attemptTimedOut) {
-          throw new Error(`Upstream request timed out after ${options.attemptTimeoutMs}ms`)
-        }
-        throw error
-      }
-      await sleep(retryDelayMs, outer)
-    } finally {
-      if (timer) clearTimeout(timer)
+      if (signal?.aborted) throw error
+      const timedOut = attempt.aborted
+      if (retried || !(timedOut || isRetryableHttpError(error)))
+        throw timedOut ? new Error(`Upstream request timed out after ${timeoutMs}ms`) : error
+      await sleep(retryDelayMs, signal)
     }
   }
-  throw new Error('Retry loop exhausted unexpectedly')
 }

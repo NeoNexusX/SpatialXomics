@@ -8,6 +8,7 @@
 
 import type { SourceFamily } from '@/features/datasets/utils/ionSourceRules'
 import type { AdductDef, AdductId } from '@/shared/chem/adducts'
+import type { Polarity } from '@/shared/chem/polarity'
 
 export type { AdductId }
 
@@ -38,7 +39,7 @@ export type AdditiveKey =
 
 /** 规则引擎的输入：采集元数据（types/acquisition.ts）归一化后的离散条件 */
 export interface AcquisitionContext {
-  polarity: 'positive' | 'negative' | null
+  polarity: Polarity | null
   source: SourceFamily
   analyzer: AnalyzerFamily
   matrix: MatrixKey | null

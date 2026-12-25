@@ -233,9 +233,7 @@ function onSubmit(event: Event): void {
         </span>
         <IconButton
           type="button"
-          :label="
-            collapsed ? t('common.agent.question.expand') : t('common.agent.question.collapse')
-          "
+          :label="collapsed ? t('common.action.expand') : t('common.action.collapse')"
           :aria-expanded="!collapsed"
           :aria-controls="contentId"
           @click="collapsed = !collapsed"

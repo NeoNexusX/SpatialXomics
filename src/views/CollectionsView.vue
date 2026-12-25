@@ -3,7 +3,7 @@
   <div class="min-h-screen bg-base-200">
     <div class="max-w-[1680px] mx-auto p-4 md:p-8 kawaru-text-100">
       <!-- 页头：标题/说明 + Create Collection。与 Public Datasets 等顶级页面同级，不带面包屑 -->
-      <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6 px-3">
+      <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 mb-6">
         <div class="min-w-0">
           <h1 class="kawaru-text-page-title leading-[1.15] font-bold text-base-content">{{ $t('common.page.collections') }}</h1>
           <p class="kawaru-text-100 text-base-content/70 mt-1">
@@ -23,14 +23,14 @@
             :to="link.to"
             class="btn bg-base-100 dark:bg-slate-800 border-base-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:border-base-content/25 shadow-sm kawaru-text-100 h-[2.6em] min-h-[2.6em] px-[1.2em]"
           >
-            <SvgIcon type="folder" class="w-[1em] h-[1em]" />
+            <SvgIcon type="folder" />
             {{ link.label }}
           </router-link>
           <button
             class="btn btn-primary kawaru-text-100 h-[2.6em] min-h-[2.6em] px-[1.2em]"
             @click="openCreate"
           >
-            <SvgIcon type="plus" class="w-[1em] h-[1em]" />
+            <SvgIcon type="plus" />
             {{ $t('collections.list.create') }}
           </button>
         </div>

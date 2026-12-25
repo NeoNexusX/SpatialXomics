@@ -1,9 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { showToast, loadFeatureMessages } = vi.hoisted(() => ({
-  showToast: vi.fn(),
-  loadFeatureMessages: vi.fn(),
-}))
+const { showToast } = vi.hoisted(() => ({ showToast: vi.fn() }))
 
 vi.mock('@/features/datasets/api/datasetApi', () => ({
   ANALYSIS_LIMIT: 5,
@@ -16,7 +13,6 @@ vi.mock('@/shared/composables/useToast', () => ({
 
 vi.mock('@/i18n', () => ({
   t: (key: string) => key,
-  loadFeatureMessages,
 }))
 
 import { countNonDirectProcesses } from '@/features/datasets/api/datasetApi'
@@ -35,7 +31,6 @@ describe('inspectAnalysisQuota', () => {
   beforeEach(() => {
     countMock.mockReset()
     showToast.mockReset()
-    loadFeatureMessages.mockReset().mockResolvedValue(undefined)
     vi.spyOn(console, 'error').mockImplementation(() => {})
   })
 
@@ -62,9 +57,7 @@ describe('inspectAnalysisQuota', () => {
 
     await expect(inspectAnalysisQuota()).resolves.toEqual({ overLimit: false, failed: true })
     expect(console.error).toHaveBeenCalledWith('Failed to check analysis quota:', expect.any(Error))
-    // 提示文案在 workspace 语言包里，弹出前先确保它已加载
-    expect(loadFeatureMessages).toHaveBeenCalledWith('workspace')
-    expect(showToast).toHaveBeenCalledWith('workspace.dashboard.analysisCheckFailed', 'error')
+    expect(showToast).toHaveBeenCalledWith('common.analysisLimit.checkFailed', 'error')
     expect(useAnalysisQuota().checking.value).toBe(false)
   })
 })

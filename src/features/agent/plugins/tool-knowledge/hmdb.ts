@@ -108,18 +108,14 @@ function section(parent: Element | undefined, tag: string): Element | undefined 
   return parent ? child(parent, tag) : undefined
 }
 
-/**
- * Semantic-aware description truncation: cut on the last sentence boundary
- * before the cap so a truncated description never stops mid-sentence (a
- * plain character cut would drop the point of the final clause). Falls back
- * to the character cap when no boundary fits.
- */
-export function truncateDescription(value: string, cap = 1000): string {
-  if (value.length <= cap) return value
-  const head = value.slice(0, cap)
+const DESCRIPTION_CHARS = 1000
+
+/** Cut a long description after its last full sentence, or at the limit when none fits. */
+export function truncateDescription(value: string): string {
+  if (value.length <= DESCRIPTION_CHARS) return value
+  const head = value.slice(0, DESCRIPTION_CHARS)
   const lastStop = Math.max(head.lastIndexOf('. '), head.lastIndexOf('.\n'))
-  if (lastStop > cap * 0.5) return head.slice(0, lastStop + 1)
-  return head
+  return lastStop > DESCRIPTION_CHARS / 2 ? head.slice(0, lastStop + 1) : head
 }
 
 /**

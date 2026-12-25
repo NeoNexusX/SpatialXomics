@@ -177,7 +177,7 @@ export function useAnnotationSpatial(opts: {
     const [a, b] = await Promise.all(
       [axisA, axisB].map((axis) => readImage(axis, { signal: lifetime.signal })),
     )
-    return pearsonUnionMask(hotspotClip(a!, 99), hotspotClip(b!, 99), minPixels)
+    return pearsonUnionMask(hotspotClip(a!), hotspotClip(b!), minPixels)
   }
 
   onUnmounted(() => {

@@ -90,10 +90,6 @@ export function apply(ctx: Context) {
    *
    * 作用：浏览公开数据。摘要形态：total | page 表头 + 前 20 行（public_id、文件名、
    * 大小、日期、状态）。免登录。
-   *
-   * 参数：
-   * - page (integer, 可选)：页码，默认 1
-   * - size (integer, 可选)：页大小，默认 10、cap 20
    */
   ctx.tools.register(
     defineTool({
@@ -116,10 +112,6 @@ export function apply(ctx: Context) {
    *
    * 作用：用户询问自己的文件时用。摘要形态同 list_files；未登录时 auth_api 401 转
    * isError 结果，模型据此提示用户登录。
-   *
-   * 参数：
-   * - page (integer, 可选)：页码，默认 1
-   * - size (integer, 可选)：页大小，默认 10、cap 20
    */
   ctx.tools.register(
     defineTool({
@@ -142,9 +134,6 @@ export function apply(ctx: Context) {
    *
    * 作用：仪器、样本、上传信息等一层字段摘要（≤30 字段、每字段值 ≤120 字符）。
    * 在 list_files / list_my_files 之后检视某个文件时用。
-   *
-   * 参数：
-   * - fileId (string, 必填)：文件列表中的 public_id，字符串原样保留（含前导零）
    */
   ctx.tools.register(
     defineTool({
@@ -173,10 +162,6 @@ export function apply(ctx: Context) {
    * list_my_processes —— 当前用户分析任务/进程列表及状态（需登录）。
    *
    * 作用：用户询问自己的分析任务时用。行摘要：#id、源文件名、预处理步骤、状态、创建时间。
-   *
-   * 参数：
-   * - page (integer, 可选)：页码，默认 1
-   * - size (integer, 可选)：页大小，默认 10、cap 20
    */
   ctx.tools.register(
     defineTool({
@@ -195,8 +180,6 @@ export function apply(ctx: Context) {
    * get_user_quota —— 当前用户存储与处理配额用量（需登录）。
    *
    * 作用：一层字段摘要（≤20 字段、每字段值 ≤100 字符）。未登录时同上转 isError。
-   *
-   * 参数：无
    */
   ctx.tools.register(
     defineTool({

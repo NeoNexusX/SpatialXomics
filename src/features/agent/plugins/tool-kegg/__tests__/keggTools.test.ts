@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
-import { apply, keggFind, keggMassSearch, keggPathwayAnnotations } from '../index'
+import * as kegg from '../index'
+import { keggFind, keggMassSearch, keggPathwayAnnotations } from '../index'
 import { KeggClient, parseAtext } from '../kegg'
-import { isPng, pngDataUrl, pngDimensions, ToolRuntime } from '../../tools'
-import { SystemPrompt } from '../../system-prompt'
+import { isPng, pngDataUrl, pngDimensions } from '../../tools'
+import { pngBytes, runTool, toolContext } from '../../../__tests__/toolContext'
 import {
   registerContextProviders,
   unregisterContextProviders,
@@ -78,29 +78,8 @@ function resultJson(text: string) {
   return JSON.parse(text.slice(0, text.indexOf('\nsource:')))
 }
 
-async function makeContext(): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  apply(ctx)
-  return ctx
-}
-
-async function callTool(name: string, args: Record<string, unknown>) {
-  const ctx = await makeContext()
-  try {
-    return await complete(
-      ctx.tools.execute({
-        callId: name,
-        name,
-        arguments: args,
-        signal: new AbortController().signal,
-      }),
-    )
-  } finally {
-    await ctx.fiber.dispose()
-  }
-}
+const callTool = async (name: string, args: Record<string, unknown>) =>
+  complete(runTool(await toolContext(kegg), name, args))
 
 it('retrieves all matches before slicing and reports the result window', async () => {
   const fetcher = stub({ 'find/compound/target': compoundRows(30) })
@@ -148,22 +127,10 @@ it('uses the pathway endpoint only when db is pathway', async () => {
 
 it('caps each result page at 25 without treating limit as a total cap', async () => {
   stub({ 'find/compound/target': compoundRows(30) })
-  const ctx = await makeContext()
-  try {
-    const result = await complete(
-      ctx.tools.execute({
-        callId: 'page-cap',
-        name: 'kegg_find',
-        arguments: { query: 'target', limit: 100 },
-        signal: new AbortController().signal,
-      }),
-    )
-    const parsed = resultJson(result.content)
-    expect(parsed.window).toMatchObject({ total: 30, limit: 25, returned: 25, nextOffset: 25 })
-    expect(parsed.entries).toHaveLength(25)
-  } finally {
-    await ctx.fiber.dispose()
-  }
+  const result = await callTool('kegg_find', { query: 'target', limit: 100 })
+  const parsed = resultJson(result.content)
+  expect(parsed.window).toMatchObject({ total: 30, limit: 25, returned: 25, nextOffset: 25 })
+  expect(parsed.entries).toHaveLength(25)
 })
 
 it('parses a-text continuations, multiple names, pathways, DBLINKS and pathway fields', () => {
@@ -284,44 +251,20 @@ it('isolates one invalid compound id in a batch instead of failing the whole cal
       '///',
     ].join('\n'),
   })
-  const ctx = await makeContext()
-  try {
-    const result = await complete(
-      ctx.tools.execute({
-        callId: 'compound-mixed-batch',
-        name: 'kegg_compound',
-        arguments: { ids: ['C00162', 'bad'] },
-        signal: new AbortController().signal,
-      }),
-    )
-    expect(result.isError).toBe(false)
-    expect(result.content).toContain('names: Caffeine')
-    expect(result.content).toContain('Error: Invalid KEGG compound id "BAD"')
-  } finally {
-    await ctx.fiber.dispose()
-  }
+  const result = await callTool('kegg_compound', { ids: ['C00162', 'bad'] })
+  expect(result.isError).toBe(false)
+  expect(result.content).toContain('names: Caffeine')
+  expect(result.content).toContain('Error: Invalid KEGG compound id "BAD"')
 })
 
 it('isolates one invalid pathway id in a batch instead of failing the whole call', async () => {
   stub({
     'get/map00010': pathwayEntry('map00010', 'Glycolysis / Gluconeogenesis'),
   })
-  const ctx = await makeContext()
-  try {
-    const result = await complete(
-      ctx.tools.execute({
-        callId: 'pathway-mixed-batch',
-        name: 'kegg_pathway',
-        arguments: { ids: ['map00010', 'nope'] },
-        signal: new AbortController().signal,
-      }),
-    )
-    expect(result.isError).toBe(false)
-    expect(result.content).toContain('name: Glycolysis / Gluconeogenesis')
-    expect(result.content).toContain('Error: Invalid KEGG pathway id "nope"')
-  } finally {
-    await ctx.fiber.dispose()
-  }
+  const result = await callTool('kegg_pathway', { ids: ['map00010', 'nope'] })
+  expect(result.isError).toBe(false)
+  expect(result.content).toContain('name: Glycolysis / Gluconeogenesis')
+  expect(result.content).toContain('Error: Invalid KEGG pathway id "nope"')
 })
 
 it('returns compound identity fields and official links without redundant mass/dblink output', async () => {
@@ -339,27 +282,15 @@ it('returns compound identity fields and official links without redundant mass/d
       '///',
     ].join('\n'),
   })
-  const ctx = await makeContext()
-  try {
-    const result = await complete(
-      ctx.tools.execute({
-        callId: 'compound-detail',
-        name: 'kegg_compound',
-        arguments: { ids: ['cpd:C00162'] },
-        signal: new AbortController().signal,
-      }),
-    )
-    expect(result.isError).toBe(false)
-    expect(result.content).toContain('https://www.kegg.jp/entry/C00162')
-    expect(result.content).toContain('formula: CHO2R')
-    expect(result.content).not.toContain('exact_mass:')
-    expect(result.content).not.toContain('mol_weight:')
-    expect(result.content).not.toContain('dblinks:')
-    expect(result.content).toContain('https://www.kegg.jp/pathway/map00062')
-    expect(result.content).toContain('https://www.kegg.jp/pathway/map00071')
-  } finally {
-    await ctx.fiber.dispose()
-  }
+  const result = await callTool('kegg_compound', { ids: ['cpd:C00162'] })
+  expect(result.isError).toBe(false)
+  expect(result.content).toContain('https://www.kegg.jp/entry/C00162')
+  expect(result.content).toContain('formula: CHO2R')
+  expect(result.content).not.toContain('exact_mass:')
+  expect(result.content).not.toContain('mol_weight:')
+  expect(result.content).not.toContain('dblinks:')
+  expect(result.content).toContain('https://www.kegg.jp/pathway/map00062')
+  expect(result.content).toContain('https://www.kegg.jp/pathway/map00071')
 })
 
 it.each(['kegg_compound', 'kegg_pathway'])(
@@ -448,28 +379,17 @@ it('allows independent requests to continue after an upstream error', async () =
 })
 
 it('validates compound ids and documents identity verification', async () => {
-  const ctx = await makeContext()
-  try {
-    const tool = ctx.tools.list().find((item) => item.name === 'kegg_compound')!
-    expect(tool.description).toContain('identity checking')
-    expect(tool.description).toContain('not formula alone')
-    for (const [callId, arguments_, expected] of [
-      ['missing-id', {}, 'ids'],
-      ['invalid-id', { ids: ['map00010'] }, 'Invalid KEGG compound id'],
-    ] as const) {
-      const result = await complete(
-        ctx.tools.execute({
-          callId,
-          name: 'kegg_compound',
-          arguments: arguments_,
-          signal: new AbortController().signal,
-        }),
-      )
-      expect(result.isError).toBe(true)
-      expect(result.content).toContain(expected)
-    }
-  } finally {
-    await ctx.fiber.dispose()
+  const ctx = await toolContext(kegg)
+  const tool = ctx.tools.list().find((item) => item.name === 'kegg_compound')!
+  expect(tool.description).toContain('identity checking')
+  expect(tool.description).toContain('not formula alone')
+  for (const [arguments_, expected] of [
+    [{}, 'ids'],
+    [{ ids: ['map00010'] }, 'Invalid KEGG compound id'],
+  ] as const) {
+    const result = await callTool('kegg_compound', arguments_)
+    expect(result.isError).toBe(true)
+    expect(result.content).toContain(expected)
   }
 })
 
@@ -541,40 +461,16 @@ it.each<[string, Record<string, unknown>]>([
 
 it('reports a successfully requested pathway whose entry was absent', async () => {
   stub({ 'get/map99999': '' })
-  const ctx = await makeContext()
-  try {
-    const result = await complete(
-      ctx.tools.execute({
-        callId: 'pathway-absent',
-        name: 'kegg_pathway',
-        arguments: { id: 'map99999' },
-        signal: new AbortController().signal,
-      }),
-    )
-    expect(result.isError).toBe(false)
-    expect(result.content).toContain('No KEGG pathway entry was returned for map99999')
-  } finally {
-    await ctx.fiber.dispose()
-  }
+  const result = await callTool('kegg_pathway', { id: 'map99999' })
+  expect(result.isError).toBe(false)
+  expect(result.content).toContain('No KEGG pathway entry was returned for map99999')
 })
 
 it('suggests the map form when an organism-specific pathway code is rejected', async () => {
-  const ctx = await makeContext()
-  try {
-    const result = await complete(
-      ctx.tools.execute({
-        callId: 'pathway-organism',
-        name: 'kegg_pathway',
-        arguments: { id: 'hsa00010' },
-        signal: new AbortController().signal,
-      }),
-    )
-    expect(result.isError).toBe(true)
-    expect(result.content).toContain('organism-specific codes like hsa00010')
-    expect(result.content).toContain('map00010')
-  } finally {
-    await ctx.fiber.dispose()
-  }
+  const result = await callTool('kegg_pathway', { id: 'hsa00010' })
+  expect(result.isError).toBe(true)
+  expect(result.content).toContain('organism-specific codes like hsa00010')
+  expect(result.content).toContain('map00010')
 })
 
 it('hints at the map form when find/pathway drops an organism-code query', async () => {
@@ -722,17 +618,6 @@ it('reports a 429 from the shared proxy bucket as a query failure, not an empty 
   await expect(complete(keggFind('glucose', 'compound', 0, 10))).rejects.toThrow('HTTP 429')
 })
 
-/** Minimal PNG: signature + IHDR carrying width/height, padded past the header. */
-function pngBytes(width: number, height: number): Uint8Array {
-  const bytes = new Uint8Array(33)
-  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0)
-  bytes.set([0, 0, 0, 13], 8)
-  bytes.set([0x49, 0x48, 0x44, 0x52], 12) // IHDR
-  new DataView(bytes.buffer).setUint32(16, width)
-  new DataView(bytes.buffer).setUint32(20, height)
-  return bytes
-}
-
 it('reads PNG dimensions from IHDR and rejects non-PNG bytes', () => {
   const bytes = pngBytes(910, 620)
   expect(isPng(bytes)).toBe(true)
@@ -746,7 +631,7 @@ it('reads PNG dimensions from IHDR and rejects non-PNG bytes', () => {
 it('attaches the official KEGG pathway map image for a single map id', async () => {
   const fetcher = stub({
     'get/map00010': pathwayEntry('map00010', 'Glycolysis / Gluconeogenesis'),
-    'get/map00010/image': new Response(pngBytes(910, 620).buffer as ArrayBuffer, {
+    'get/map00010/image': new Response(pngBytes(910, 620), {
       headers: { 'content-type': 'image/png' },
     }),
   })
@@ -909,34 +794,9 @@ it('requires loaded annotations before a pathway scan', async () => {
   expect(fetcher).not.toHaveBeenCalled()
 })
 
-it('exports the pathway annotation scan for direct testing', async () => {
-  registerContextProviders({
-    annotations: () => ({
-      count: 1,
-      rows: () => [
-        annotationRow(1, 'D-Glucose', 'C6H12O6', [
-          { id: 'C00031', name: 'D-Glucose', origin: null },
-        ]),
-      ],
-    }),
-  })
-  stub({
-    'link/compound/map00052': pathwayCompoundLinks('map00052', ['C00031']),
-    'get/C00031': memberEntry('C00031', 'D-Glucose', 'C6H12O6'),
-  })
-  const out = resultJson(await complete(keggPathwayAnnotations('map00052')))
-  expect(out.matchedMoleculeCount).toBe(1)
-})
-
 it('keeps formula-only isomers out of the confirmed count on a row that also matched by name', async () => {
   // 真实的 map00052 里 C00031/C00095/C00124 都是 C6H12O6。一行「D-Glucose」
   // 名字命中 C00031，分子式同时命中果糖和半乳糖——后两者只是同分异构体候选。
-  registerContextProviders({
-    annotations: () => ({
-      count: 1,
-      rows: () => [annotationRow(1, 'D-Glucose', 'C6H12O6')],
-    }),
-  })
   stub({
     'link/compound/map00052': pathwayCompoundLinks('map00052', ['C00031', 'C00095', 'C00124']),
     'get/C00031+C00095+C00124': [
@@ -945,7 +805,8 @@ it('keeps formula-only isomers out of the confirmed count on a row that also mat
       memberEntry('C00124', 'D-Galactose', 'C6H12O6'),
     ].join('\n'),
   })
-  const out = resultJson(await complete(keggPathwayAnnotations('map00052')))
+  const rows = [annotationRow(1, 'D-Glucose', 'C6H12O6')]
+  const out = resultJson(await complete(keggPathwayAnnotations('map00052', rows)))
   expect(out.matches[0].identity).toBe('name')
   expect(out.matches[0].idEvidence).toEqual({
     C00031: 'name',
@@ -958,12 +819,7 @@ it('keeps formula-only isomers out of the confirmed count on a row that also mat
 
 it('pages the member scan and marks partial counts as lower bounds', async () => {
   const members = compoundIds(25)
-  registerContextProviders({
-    annotations: () => ({
-      count: 1,
-      rows: () => [annotationRow(1, 'Compound C00021', 'C21H2')],
-    }),
-  })
+  const rows = [annotationRow(1, 'Compound C00021', 'C21H2')]
   const routes: Record<string, string> = {
     'link/compound/map00052': pathwayCompoundLinks('map00052', members),
   }
@@ -975,13 +831,13 @@ it('pages the member scan and marks partial counts as lower bounds', async () =>
   }
   stub(routes)
 
-  const first = resultJson(await complete(keggPathwayAnnotations('map00052')))
+  const first = resultJson(await complete(keggPathwayAnnotations('map00052', rows)))
   expect(first.scanComplete).toBe(true)
   expect(first.memberWindow).toEqual({ from: 0, scanned: 25 })
   expect(first.nextMemberOffset).toBeUndefined()
 
   // 从第 21 个成员续扫：只解析最后 5 个，前面的命中不在本页里。
-  const page = resultJson(await complete(keggPathwayAnnotations('map00052', undefined, 20)))
+  const page = resultJson(await complete(keggPathwayAnnotations('map00052', rows, 20)))
   expect(page.scanComplete).toBe(false)
   expect(page.memberWindow).toEqual({ from: 20, scanned: 5 })
   expect(page.resolvedMemberCount).toBe(5)
@@ -991,11 +847,9 @@ it('pages the member scan and marks partial counts as lower bounds', async () =>
 })
 
 it('rejects a member cursor past the end of the pathway', async () => {
-  registerContextProviders({
-    annotations: () => ({ count: 1, rows: () => [annotationRow(1, 'D-Glucose', 'C6H12O6')] }),
-  })
   stub({ 'link/compound/map00052': pathwayCompoundLinks('map00052', ['C00031']) })
-  await expect(complete(keggPathwayAnnotations('map00052', undefined, 5))).rejects.toThrow(
+  const rows = [annotationRow(1, 'D-Glucose', 'C6H12O6')]
+  await expect(complete(keggPathwayAnnotations('map00052', rows, 5))).rejects.toThrow(
     'past the end',
   )
 })

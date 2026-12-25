@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends { publicId: string; imagePath: string | null }">
-import DatasetThumb from '@/features/datasets/components/DatasetThumb.vue'
+import DatasetRow from '@/features/datasets/components/DatasetRow.vue'
 import { useDragReorder } from '../composables/useDragReorder'
 
 /** 集合里的数据集行：序号、缩略图、名称和说明，可拖拽或用按钮调序。成员列表和创建页的已选列表共用 */
@@ -11,7 +11,7 @@ defineProps<{
   reorderable?: boolean
   /** 正在保存顺序，暂不能再移动 */
   reordering?: boolean
-  /** 缩略图放大到 64px，看得清组织结构 */
+  /** 大缩略图；手机上改成上下排，图片占整行 */
   large?: boolean
   emptyText: string
 }>()
@@ -36,15 +36,27 @@ const { armed, arm, dragFrom, dragOver, onDragStart, onDrop, resetDrag } = useDr
 <template>
   <div
     v-if="items.length"
-    class="flex flex-col gap-1 border border-base-200 dark:border-slate-700 rounded-md p-2"
+    class="flex flex-col border-base-200 dark:border-slate-700"
+    :class="
+      large
+        ? 'max-sm:divide-y divide-base-300 sm:gap-1 sm:rounded-md sm:border sm:p-2'
+        : 'gap-1 rounded-md border p-2'
+    "
   >
-    <div
+    <DatasetRow
       v-for="(item, i) in items"
       :key="item.publicId"
+      :name="nameOf(item)"
+      :detail="detailOf(item)"
+      :image-path="item.imagePath"
+      :large="large"
+      :stack="large"
       :draggable="armed"
       :class="[
-        'relative px-3 rounded-lg flex items-center select-none transition-opacity',
-        large ? 'py-3 gap-4 kawaru-text-100' : 'py-2 gap-3 kawaru-text-87',
+        'relative select-none transition-opacity sm:rounded-lg sm:px-3',
+        large
+          ? 'py-4 max-sm:first:pt-0 max-sm:last:pb-0 sm:py-3 kawaru-text-100'
+          : 'px-2 py-2 kawaru-text-87',
         dragFrom === i ? 'opacity-40' : '',
         dragFrom >= 0 && dragOver === i && dragFrom !== i ? 'border-t-2 border-t-primary' : '',
       ]"
@@ -53,74 +65,61 @@ const { armed, arm, dragFrom, dragOver, onDragStart, onDrop, resetDrag } = useDr
       @drop.prevent="onDrop"
       @dragend="resetDrag"
     >
-      <slot name="leading" :item="item" />
+      <template #leading>
+        <slot name="leading" :item="item" />
 
-      <span class="w-6 text-center tabular-nums text-base-content/50 kawaru-text-95 shrink-0">
-        {{ i + 1 }}
-      </span>
-      <div
-        v-if="reorderable"
-        class="shrink-0 cursor-grab active:cursor-grabbing text-base-content/40 hover:text-base-content/70 p-1"
-        :title="$t('collections.selected.dragHint')"
-        aria-hidden="true"
-        @pointerdown="arm"
-      >
-        <SvgIcon type="bars3" class="w-[1em] h-[1em]" />
-      </div>
-
-      <div class="shrink-0" :class="large ? 'w-16 h-16' : 'w-10 h-10'">
-        <DatasetThumb
-          :image-path="item.imagePath"
-          :alt="$t('collections.picker.previewAlt', { name: nameOf(item) })"
-        />
-      </div>
-
-      <div class="flex-1 min-w-0">
-        <div class="font-medium truncate text-base-content" :title="nameOf(item)">
-          {{ nameOf(item) }}
-        </div>
-        <div
-          class="text-base-content/60 truncate"
-          :class="large ? 'kawaru-text-95' : 'kawaru-text-87'"
+        <span
+          class="w-6 text-center tabular-nums text-base-content/50 kawaru-text-95 shrink-0"
+          :class="{ 'max-sm:w-auto': large }"
         >
-          {{ detailOf(item) || '–' }}
+          {{ i + 1 }}
+        </span>
+        <!-- 触屏拖不动，手机和平板上不显示手柄 -->
+        <div
+          v-if="reorderable"
+          class="flex pointer-coarse:hidden shrink-0 cursor-grab active:cursor-grabbing text-base-content/40 hover:text-base-content/70 p-1"
+          :title="$t('collections.selected.dragHint')"
+          aria-hidden="true"
+          @pointerdown="arm"
+        >
+          <SvgIcon type="bars3" />
         </div>
-      </div>
+      </template>
 
       <slot name="meta" :item="item" />
 
-      <div class="flex items-center gap-1 shrink-0">
+      <div class="flex items-center gap-1">
         <!-- 触屏和键盘用不了拖拽，靠上移/下移调序 -->
         <template v-if="reorderable">
           <button
-            class="btn btn-ghost btn-sm btn-square kawaru-text-100"
+            class="btn btn-ghost btn-sm btn-square"
             :title="$t('collections.selected.moveUp')"
             :disabled="i === 0 || reordering"
             :aria-label="$t('collections.selected.moveUpAria', { name: nameOf(item) })"
             @click="emit('reorder', i, i - 1)"
           >
-            <SvgIcon type="chevron_up" class="w-[1em] h-[1em]" />
+            <SvgIcon type="chevron_up" class="size-5" />
           </button>
           <button
-            class="btn btn-ghost btn-sm btn-square kawaru-text-100"
+            class="btn btn-ghost btn-sm btn-square"
             :title="$t('collections.selected.moveDown')"
             :disabled="i === items.length - 1 || reordering"
             :aria-label="$t('collections.selected.moveDownAria', { name: nameOf(item) })"
             @click="emit('reorder', i, i + 1)"
           >
-            <SvgIcon type="chevron_down" class="w-[1em] h-[1em]" />
+            <SvgIcon type="chevron_down" class="size-5" />
           </button>
         </template>
         <slot name="actions" :item="item" />
       </div>
-    </div>
+    </DatasetRow>
   </div>
 
   <div
     v-else
     class="border-2 border-dashed border-base-300 dark:border-slate-600 rounded-lg p-8 text-center text-base-content/50"
   >
-    <SvgIcon type="queue_list" class="h-10 w-10 mx-auto mb-3 text-base-content/30" />
+    <SvgIcon type="queue_list" class="size-[2em] mx-auto mb-3 text-base-content/30" />
     <p>{{ emptyText }}</p>
   </div>
 </template>

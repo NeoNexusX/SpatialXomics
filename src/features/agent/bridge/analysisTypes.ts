@@ -1,8 +1,8 @@
 /** 分析页面交给助手的数据形状（前端运行时数据的统计摘要，不含原始数组） */
 
+import type { File } from '@/features/datasets/types/dataset'
 import type { RunSummary } from '@/features/vizworkbench/types/annotation'
-
-export type { RunSummary }
+import type { Polarity } from '@/shared/chem/polarity'
 
 /** 数据集段：来自 services/zarr/zarrSharedState */
 export interface DatasetOverview {
@@ -255,16 +255,15 @@ export interface KmeansClusterView {
 
 /**
  * get_dataset 的 DatasetInfo（与 VizInfoPanel 各段对齐；决策 5/6）。
- * attrs 与 sourceFile 全量透传（sourceFile 由 raw 展开 + 规范字段覆盖 + 双命名排除表，
- * raw 缺失时退化为规范字段），status 归 get_page.header，不在此列。
+ * attrs 全量透传；处理状态归 get_page.header，不在此列。
  */
 export interface DatasetInfo {
   /** zarr metadata attrs 全量（含未知键） */
   attrs: Record<string, unknown>
   /** 采集元数据（useResultMeta.acquisition） */
   acquisition: Record<string, unknown>
-  /** 源数据集记录投影（排除表见方案） */
-  sourceFile: Record<string, unknown> | null
+  /** 源数据集记录，不含标识和上传登记信息 */
+  sourceFile: Partial<File> | null
   /** 处理方法列表 */
   methods: string[]
   /** 显示范围（面板 Display Range 段） */
@@ -292,7 +291,7 @@ export interface AnnotationConditions {
   tolUnit: 'ppm' | 'Da'
   cutPct: number
   spatialPct: number
-  polarityOverride: 'positive' | 'negative' | null
+  polarityOverride: Polarity | null
   adductOverrides: Record<string, unknown>
   /** 面板输入的权重比例 */
   scoreRatio: AnnotationScoreWeights
@@ -324,7 +323,6 @@ export interface AnnotationPanelState {
   dbInfo: { label: string; count: number } | null
   /** 峰统计 */
   peakStats: { axis: number; nonZero: number; kept: number } | null
-  rows: AnnotationRow[]
 }
 
 export interface AnalysisSelection {

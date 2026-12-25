@@ -164,7 +164,6 @@
       "backToMy": "返回我的数据集",
       "invalidShare": "分享链接无效",
       "invalidShareDesc": "该公开概览链接无效。",
-      "noData": "暂无数据",
       "noDataDesc": "找不到该数据集的信息，它可能是私有的或已被删除。",
       "makePublic": "设为公开",
       "linkCopied": "链接已复制",

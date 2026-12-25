@@ -32,7 +32,7 @@ const contentId = useId()
           {{ title }}
           <SvgIcon
             :type="open ? 'chevron_up' : 'chevron_down'"
-            class="absolute right-0 top-1/2 -translate-y-1/2 w-[1.1em] h-[1.1em] text-base-content/60 group-hover:text-base-content"
+            class="absolute right-0 top-1/2 -translate-y-1/2 text-base-content/60 group-hover:text-base-content"
           />
         </button>
       </h2>

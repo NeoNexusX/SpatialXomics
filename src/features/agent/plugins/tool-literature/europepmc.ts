@@ -20,6 +20,7 @@ import {
   searchCount,
   validateYearRange,
   type PaperIds,
+  type SearchOptions,
 } from './shared'
 
 const EPMC_SEARCH_BASE = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search'
@@ -27,18 +28,11 @@ const EPMC_SEARCH_BASE = 'https://www.ebi.ac.uk/europepmc/webservices/rest/searc
 export type EuropePmcSort = 'relevance' | 'cited' | 'date'
 export type EuropePmcSource = 'all' | 'peer_reviewed' | 'preprint'
 
-export interface EuropePmcSearchOptions {
-  maxResults?: number
-  signal?: AbortSignal
-  excludeIds?: string[]
+export interface EuropePmcSearchOptions extends SearchOptions {
   sort?: EuropePmcSort
-  fromYear?: number
-  toYear?: number
   openAccessOnly?: boolean
   source?: EuropePmcSource
   cursor?: string
-  attemptTimeoutMs?: number
-  retryDelayMs?: number
 }
 
 interface EuropePmcAuthor {
@@ -133,7 +127,7 @@ export async function europepmcSearch(
   query: string,
   options: EuropePmcSearchOptions = {},
 ): Promise<string> {
-  const n = resultCount(query, options.maxResults ?? 5)
+  const n = resultCount(query, options.maxResults)
   const fullQuery = buildEuropePmcQuery(query, options)
   const excluded = parseExcludedIds(options.excludeIds)
   const pageSize = searchCount(n, excluded)
@@ -153,8 +147,7 @@ export async function europepmcSearch(
 
   const data = await fetchWithRetry((signal) => getJson(url, { signal }), {
     signal: options.signal,
-    attemptTimeoutMs: options.attemptTimeoutMs ?? 10000,
-    maxAttempts: 2,
+    timeoutMs: 10_000,
     retryDelayMs: options.retryDelayMs ?? 1500,
   })
   if (!Array.isArray(data?.resultList?.result)) {

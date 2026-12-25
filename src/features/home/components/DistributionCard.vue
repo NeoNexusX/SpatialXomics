@@ -107,7 +107,7 @@ const visible = useChartVisibility(content)
       </div>
       <div v-else-if="error" class="dist-card__state kawaru-text-81" role="alert">
         <span>{{ error }}</span>
-        <button type="button" class="btn btn-ghost btn-sm" @click="reload">
+        <button type="button" class="btn btn-ghost btn-sm kawaru-text-75" @click="reload">
           {{ $t('common.action.retry') }}
         </button>
       </div>

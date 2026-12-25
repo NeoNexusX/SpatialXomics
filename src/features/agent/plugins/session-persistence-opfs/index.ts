@@ -517,7 +517,7 @@ class OpfsStorage implements SessionStorage {
 }
 
 export class OpfsSessionPersistence extends SessionPersistence {
-  open(scope: string, target?: SessionTarget): Promise<SessionStorage> {
+  open(scope: string, target: SessionTarget): Promise<SessionStorage> {
     return openSessionStorage(scope, target)
   }
 

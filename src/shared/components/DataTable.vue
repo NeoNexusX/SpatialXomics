@@ -57,17 +57,6 @@ const emit = defineEmits<{
               </td>
             </tr>
           </template>
-          <tr v-else-if="!rows.length">
-            <td
-              :colspan="columns.length"
-              class="py-20 text-center text-base-content/40 kawaru-text-112"
-            >
-              <div class="flex flex-col items-center">
-                <SvgIcon :type="emptyIcon" class="h-10 w-10 mb-3 opacity-30" />
-                {{ emptyText }}
-              </div>
-            </td>
-          </tr>
           <template v-else>
             <tr
               v-for="row in rows"
@@ -79,6 +68,15 @@ const emit = defineEmits<{
           </template>
         </tbody>
       </table>
+    </div>
+
+    <!-- 放在横滑区外面：手机上表格比屏幕宽，写在表格里会居中到屏幕外 -->
+    <div
+      v-if="!loading && !rows.length"
+      class="flex flex-col items-center px-4 py-20 text-center text-base-content/40 kawaru-text-112"
+    >
+      <SvgIcon :type="emptyIcon" class="size-[1.8em] mb-3 opacity-30" />
+      {{ emptyText }}
     </div>
 
     <PaginationFooter

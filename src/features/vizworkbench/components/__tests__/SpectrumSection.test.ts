@@ -72,6 +72,20 @@ it('keeps statistics aligned with the displayed spectrum', async () => {
   wrapper.unmount()
 })
 
+it('shows the selected m/z with the same 8 decimals as the chart', () => {
+  const wrapper = mount(SpectrumSection, {
+    props: {
+      dataMode: 'continuous',
+      selectedMz: 478.76700314667255,
+      selectedMzIndex: 0,
+      mzTolerance: 0.001,
+    },
+    global: { plugins: [i18n] },
+  })
+  expect(wrapper.text()).toMatch(/Selected:\s*478\.76700315(?!\d)/)
+  wrapper.unmount()
+})
+
 it('keeps zeros of a profile spectrum, so the line does not cross empty ranges', async () => {
   mzAxisRef.value = new Float64Array([100, 200, 300, 400])
   meanSpectrumRef.value = new Float32Array([1, 0, 0, 2])

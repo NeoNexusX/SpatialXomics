@@ -1,6 +1,6 @@
 <template>
   <div class="flex flex-col gap-2">
-    <!-- 标签 + 用量 + 单位 + 溶剂 + 添加同一行；窄屏标签单独占一行。
+    <!-- 标签 + 用量 + 单位 + 溶剂 + 添加同一行；窄屏标签和溶剂各换一行。
          items-start：选 Other 时下拉下方会多出输入框，居中对齐会把整行拉偏；
          标签 h-10 与控件同高，文字才与输入框居中。
          字号与下拉一致（87），标签取 81，不大过外层字段名。 -->
@@ -9,7 +9,7 @@
         {{ $t('upload.solvent.amount') }}
       </label>
 
-      <div class="flex flex-col flex-1 min-w-0">
+      <div class="flex flex-col flex-1 min-w-[5em]">
         <input
           :id="amountId"
           v-model="amountStr"
@@ -47,7 +47,7 @@
         }}</span>
       </div>
 
-      <div class="flex-[2] min-w-0">
+      <div class="flex-[2] min-w-[9em]">
         <SelectWithOther
           v-model="selectedSolvent"
           :options="SOLVENTS"
@@ -58,12 +58,12 @@
       </div>
 
       <button
-        class="btn btn-primary btn-square shrink-0 kawaru-text-87"
+        class="btn btn-primary btn-square shrink-0"
         :disabled="!canAdd"
         :title="$t('upload.solvent.add')"
         @click="addSolvent"
       >
-        <SvgIcon type="plus" class="h-5 w-5" />
+        <SvgIcon type="plus" class="size-5" />
       </button>
     </div>
 
@@ -80,11 +80,11 @@
         >
           <span class="kawaru-text-87">{{ entryLabel(entry) }}</span>
           <button
-            class="btn btn-ghost btn-xs text-error kawaru-text-68"
+            class="btn btn-ghost btn-xs text-error"
             :title="$t('common.action.remove')"
             @click="removeSolvent(index)"
           >
-            <SvgIcon type="close" class="h-4 w-4" />
+            <SvgIcon type="close" class="size-4" />
           </button>
         </div>
       </div>

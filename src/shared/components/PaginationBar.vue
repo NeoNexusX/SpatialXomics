@@ -1,8 +1,9 @@
 <template>
-  <div class="flex flex-col sm:flex-row items-center w-full sm:w-auto">
+  <!-- 不换行：中文按钮可以在任意字间断开，最小宽度会被算小，两组按钮互相压住 -->
+  <div class="flex flex-col sm:flex-row items-center w-full sm:w-auto whitespace-nowrap">
     <div
       v-if="totalPages > 0"
-      class="flex flex-wrap sm:flex-nowrap items-center justify-center gap-2 sm:gap-3 w-full sm:w-auto"
+      class="flex flex-wrap items-center justify-center gap-2 sm:gap-3 w-full sm:w-auto"
     >
       <div class="join">
         <button
@@ -12,6 +13,7 @@
         >
           {{ $t('common.action.prev') }}
         </button>
+        <!-- 窄屏放不下整排页码，只留当前页 -->
         <template v-for="(p, idx) in pages" :key="`pg-${idx}`">
           <button
             v-if="p !== '...'"
@@ -19,13 +21,17 @@
             :class="
               currentPage === p
                 ? 'bg-primary text-primary-content border-primary z-10'
-                : 'hover:bg-primary/60 text-base-content/60'
+                : 'max-md:hidden hover:bg-primary/60 text-base-content/60'
             "
             @click="$emit('go-to-page', Number(p))"
           >
             {{ p }}
           </button>
-          <span v-else class="join-item btn btn-disabled h-[2em] min-h-[2em] kawaru-text-100">...</span>
+          <span
+            v-else
+            class="max-md:hidden join-item btn btn-disabled h-[2em] min-h-[2em] kawaru-text-100"
+            >...</span
+          >
         </template>
         <button
           class="join-item btn hover:bg-secondary/80 bg-base-100 border-base-content/20 text-base-content/70 h-[2em] min-h-[2em] px-[1em] kawaru-text-100"

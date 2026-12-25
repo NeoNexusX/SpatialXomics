@@ -73,7 +73,6 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { PropType } from 'vue'
 import CollapsibleText from './CollapsibleText.vue'
 import CollectionMetadataForm from './CollectionMetadataForm.vue'
 import MetaChip from './MetaChip.vue'
@@ -89,11 +88,11 @@ import {
 } from '../constants/metadataFields'
 import type { CollectionMetadata, CollectionMetadataDraft } from '../types/collection'
 
-const props = defineProps({
-  metadata: { type: Object as PropType<CollectionMetadata>, required: true },
+const props = defineProps<{
+  metadata: CollectionMetadata
   /** 传入草稿即编辑态：正文换成 CollectionMetadataForm，本组件不做提交 */
-  draft: { type: Object as PropType<CollectionMetadataDraft | null>, default: null },
-})
+  draft?: CollectionMetadataDraft | null
+}>()
 
 /** 该组的全部字段（不按值过滤——空字段也要占位显示） */
 function fieldsOf(group: MetadataGroupId) {

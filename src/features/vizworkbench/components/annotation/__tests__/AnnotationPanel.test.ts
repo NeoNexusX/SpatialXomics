@@ -5,7 +5,7 @@ import positiveCsv from '@/features/vizworkbench/utils/annotation/__fixtures__/p
 import dbCsv from '@/features/vizworkbench/utils/annotation/__fixtures__/annotation-db.csv?raw'
 import { parseTestSpectrum } from '@/features/vizworkbench/utils/annotation/__fixtures__/testPeaks'
 import { loadStoredDb, saveStoredDb } from '@/features/vizworkbench/utils/annotation/dbStore'
-import { captureTurnPage, getAnnotationRows } from '@/features/agent/bridge/analysisContext'
+import { captureTurnPage } from '@/features/agent/bridge/analysisContext'
 import {
   dataModeRef,
   ionDims,
@@ -91,6 +91,9 @@ const settle = async () => {
   }
 }
 
+/** 助手读到的注释行 */
+const assistantRows = () => captureTurnPage(undefined).annotations?.rows() ?? null
+
 function mountPanel(runId: string, selectMzIndex = vi.fn()) {
   return mount(AnnotationPanel, {
     props: { expanded: true, runId, acquisition, selectMzIndex, selectedMzIndex: -1 },
@@ -111,11 +114,19 @@ async function startAnnotation(wrapper: ReturnType<typeof mountPanel>) {
   await settle()
 }
 
-async function selectDb(wrapper: ReturnType<typeof mountPanel>, csv = dbCsv, name = 'test-db.csv') {
-  const input = wrapper.find('input[type="file"]')
-  const file = new File([csv], name, { type: 'text/csv' })
-  Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
-  await input.trigger('change')
+/** 点「Choose CSV」并选中文件。选择框的 input 不在页面里，从打开动作里拿到它 */
+async function chooseDb(wrapper: ReturnType<typeof mountPanel>) {
+  const open = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+  await wrapper
+    .findAll('button')
+    .find((b) => b.text() === 'Choose CSV')!
+    .trigger('click')
+  expect(open).toHaveBeenCalledOnce()
+  const input = open.mock.contexts[0] as HTMLInputElement
+  open.mockRestore()
+  const file = new File([dbCsv], 'test-db.csv', { type: 'text/csv' })
+  Object.defineProperty(input, 'files', { value: [file] })
+  input.dispatchEvent(new Event('change'))
   await settle()
 }
 
@@ -128,18 +139,12 @@ describe('AnnotationPanel', () => {
     expect(
       wrapper.get('button[aria-label="Start annotation"]').attributes('disabled'),
     ).toBeDefined()
-    expect(getAnnotationRows()).toBeNull()
+    expect(assistantRows()).toBeNull()
     expect(globalThis.fetch).not.toHaveBeenCalled()
 
-    // 通过按钮打开本地文件选择器；选择库后仍需点击开始。
-    const click = vi.spyOn(wrapper.find('input[type="file"]').element as HTMLInputElement, 'click')
-    await wrapper
-      .findAll('button')
-      .find((b) => b.text() === 'Choose CSV')!
-      .trigger('click')
-    expect(click).toHaveBeenCalledOnce()
-    await selectDb(wrapper)
-    expect(getAnnotationRows()).toBeNull()
+    // 选择库后仍需点击开始
+    await chooseDb(wrapper)
+    expect(assistantRows()).toBeNull()
 
     await startAnnotation(wrapper)
     const text = wrapper.text()
@@ -201,13 +206,13 @@ describe('AnnotationPanel', () => {
     const wrapper = mountPanel('snapshot')
     await settle()
     await startAnnotation(wrapper)
-    const expected = getAnnotationRows()
+    const expected = assistantRows()
     expect(expected?.length).toBeGreaterThan(0)
     const page = captureTurnPage(undefined)
     await wrapper.setProps({ acquisition: { ...acquisition, polarity: 'Negative' } })
     await settle()
-    expect(getAnnotationRows()).toBeNull()
-    expect(getAnnotationRows(page)).toEqual(expected)
+    expect(assistantRows()).toBeNull()
+    expect(page.annotations?.rows()).toEqual(expected)
     wrapper.unmount()
   })
 
@@ -226,7 +231,7 @@ describe('AnnotationPanel', () => {
     )
     const wrapper = mountPanel('run-5')
     await settle()
-    expect(getAnnotationRows()).toBeNull()
+    expect(assistantRows()).toBeNull()
     expect(
       wrapper.get('button[aria-label="Start annotation"]').attributes('disabled'),
     ).toBeUndefined()
@@ -234,7 +239,7 @@ describe('AnnotationPanel', () => {
       (wrapper.get('input[aria-label="Spatial scoring"]').element as HTMLInputElement).value,
     ).toBe('20')
     await startAnnotation(wrapper)
-    expect(getAnnotationRows()!.length).toBeGreaterThan(0)
+    expect(assistantRows()!.length).toBeGreaterThan(0)
     wrapper.unmount()
   })
 })

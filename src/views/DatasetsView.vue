@@ -78,11 +78,7 @@ onMounted(() => {
           :title="$t('datasets.my.refreshStatusHint')"
           @click="refreshCurrentPage()"
         >
-          <SvgIcon
-            type="refresh"
-            class="w-[1.2em] h-[1.2em]"
-            :class="{ 'animate-spin': loading }"
-          />
+          <SvgIcon type="refresh" :class="{ 'animate-spin': loading }" />
           {{ $t('datasets.my.refreshStatus') }}
         </button>
       </div>

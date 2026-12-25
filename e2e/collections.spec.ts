@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { withTemporaryCollection } from './utils.js'
 
 /**
  * Collections E2E 测试 — 真实后端
@@ -14,11 +15,11 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 
 /**
  * 选择器里可加入集合的行：跳过被禁选的「已在集合中」行（创建页与加成员弹窗共用）。
- * 用原生 :has(> …) 而不是 filter({ has })：has 的内层 locator 会被重新挂到
+ * 用原生 :has(…) 而不是 filter({ has })：has 的内层 locator 会被重新挂到
  * 候选 li 下解析，带上弹窗作用域前缀就永远匹配不到（首跑即踩坑）
  */
 function eligibleRows(scope: Page | Locator) {
-  return scope.locator('li:has(> input[type="checkbox"][aria-label^="Select "]:not([disabled]))')
+  return scope.locator('li:has(input[type="checkbox"][aria-label^="Select "]:not([disabled]))')
 }
 
 /** 在 scope（创建页 / 加成员弹窗）里勾选第 index 个可加入的公开 imzML 数据集，返回名称 */
@@ -244,30 +245,8 @@ test.describe('Share link copy', () => {
   test('copies the public collection URL to the clipboard', { tag: '@chromium-only' }, async ({ page, request }) => {
     // 剪贴板权限只有 Chromium 支持 grantPermissions（Firefox/WebKit 会挂），
     // 由 firefox/webkit 项目的 grepInvert 排除，不在这里运行时 skip。
-    // 后端不保证有存量集合：API 建临时集合 → 测 → 删，自足不依赖环境。
-    // request fixture 不带登录态（实测 POST /api/collections 401），显式登录拿 token
-    const files = await request.post('/api/files/list_files?page=1&size=1', { data: {} })
-    const memberId = ((await files.json())?.data ?? [])[0]?.public_id
-    test.skip(!memberId, 'No public dataset available on this backend')
-
-    const username = process.env.E2E_USERNAME
-    const password = process.env.E2E_PASSWORD
-    if (!username || !password) {
-      test.skip(true, '缺少 E2E_USERNAME / E2E_PASSWORD 环境变量')
-      throw new Error('skipped')
-    }
-    const login = await request.post('/api/login', { form: { username, password } })
-    test.skip(!login.ok(), '登录失败，无法建临时集合')
-    const auth = { Authorization: `Bearer ${(await login.json()).access_token}` }
-
     const name = `E2E Share Copy ${Date.now()}`
-    const created = await request.post('/api/collections', {
-      headers: auth,
-      data: { name, file_public_ids: [memberId] },
-    })
-    const publicId = (await created.json())?.public_id
-    test.skip(!publicId, '临时集合创建失败')
-    try {
+    await withTemporaryCollection(request, name, 1, async (publicId) => {
       // 授予剪贴板读写权限（localhost 属安全上下文，API 可用）
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
 
@@ -285,9 +264,7 @@ test.describe('Share link copy', () => {
       // 剪贴板内容 = 分享页 URL（与 PublicCollectionView 同构；查看需登录）
       const copied = await page.evaluate(() => navigator.clipboard.readText())
       expect(copied).toContain(`/collections/${publicId}`)
-    } finally {
-      await request.delete(`/api/collections/${publicId}`, { headers: auth })
-    }
+    })
   })
 })
 

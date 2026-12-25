@@ -52,18 +52,18 @@
         <span v-if="c.loading" class="loading loading-spinner loading-xs text-base-content/50" />
         <button
           v-else-if="c.error"
-          class="text-error shrink-0"
+          class="flex shrink-0 text-error"
           :title="$t('vizworkbench.channels.loadFailed')"
           @click="state.retryChannel(c.id)"
         >
-          <SvgIcon type="warning" class="w-[1.1em] h-[1.1em]" />
+          <SvgIcon type="warning" />
         </button>
         <button
-          class="ml-auto text-base-content/50 hover:text-error shrink-0"
+          class="ml-auto flex shrink-0 text-base-content/50 hover:text-error"
           :aria-label="$t('vizworkbench.channels.remove', { mz: c.mz })"
           @click="state.removeChannel(c.id)"
         >
-          <SvgIcon type="trash" class="w-[1em] h-[1em]" />
+          <SvgIcon type="trash" />
         </button>
       </div>
     </div>

@@ -104,6 +104,9 @@ export function useAgent() {
   async function retrySave(): Promise<void> {
     await (await whenAgentReady()).agent.retrySave()
   }
+  async function setInstructions(name: string, text: string): Promise<void> {
+    await (await whenAgentReady()).agent.setInstructions(name, text)
+  }
   function loadEarlier(): void {
     visibleCount.value += 50
   }
@@ -122,12 +125,14 @@ export function useAgent() {
     pressure: computed(() => snapshot.value.pressure),
     tokenUsage: computed(() => snapshot.value.tokenUsage),
     questions: computed(() => snapshot.value.questions),
+    instructionName: computed(() => snapshot.value.instructions?.name ?? ''),
     earlierAvailable: computed(() => snapshot.value.messages.length > visibleCount.value),
     send,
     stop,
     retry,
     compact,
     retrySave,
+    setInstructions,
     loadEarlier,
     refreshContext,
   }

@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, ref } from 'vue'
 import { useAnnotation } from '../useAnnotation'
-import type { Acquisition } from '@/features/vizworkbench/types/acquisition'
-import type { AdductId, IonAnnotation } from '@/features/vizworkbench/types/annotation'
+import {
+  ACQUISITION,
+  ionRow,
+} from '@/features/vizworkbench/utils/annotation/__tests__/annotationFixture'
 
 vi.mock('../useAnnotationSpatial', () => ({
   useAnnotationSpatial: () => ({ start: vi.fn(), cancel: vi.fn(), bump: vi.fn() }),
@@ -16,53 +18,13 @@ vi.mock('@/features/agent/bridge/analysisContext', () => ({
   unregisterContextProviders: vi.fn(),
 }))
 
-const acquisition: Acquisition = {
-  polarity: 'negative',
-  ionSource: 'MALDI',
-  analyzer: 'Orbitrap',
-  resolvingPower: '',
-  resolvingPowerMz: '',
-  maldiMatrix: '',
-  maldiMatrixApplication: '',
-  solvent: '',
-  spectrumMode: 'centroid',
-  storageMode: 'continuous',
-}
-
-function ion(id: number, adduct: AdductId): IonAnnotation {
-  return {
-    id,
-    adduct,
-    moleculeId: id,
-    fit: 1,
-    peak: id,
-    axisIndex: id,
-    theoMz: 100 + id,
-    obsMz: 100 + id,
-    intensity: 1,
-    errPpm: 0,
-    samePeak: [],
-    rank: id,
-    q: 0.01,
-    scores: {
-      mass: 1,
-      adduct: 1,
-      spatial: null,
-      spatialState: 'na',
-      chaos: null,
-      coloc: null,
-      total: 0.7,
-    },
-  }
-}
-
 function setupAnnotation() {
   let ann!: ReturnType<typeof useAnnotation>
   const app = createApp({
     setup() {
       ann = useAnnotation({
         runId: 'filter-test',
-        acquisition: ref(acquisition),
+        acquisition: ref(ACQUISITION),
         selectedMzIndex: ref(-1),
         selectMzIndex: vi.fn(),
       })
@@ -70,7 +32,7 @@ function setupAnnotation() {
     },
   })
   app.mount(document.createElement('div'))
-  ann.ions.value = [ion(1, 'M-H'), ion(2, 'M+Cl'), ion(3, 'M+HCOO')]
+  ann.ions.value = [ionRow(1), ionRow(2, { adduct: 'M+Cl' }), ionRow(3, { adduct: 'M+HCOO' })]
   return { ann, app }
 }
 

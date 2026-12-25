@@ -21,11 +21,12 @@ i {
   font-synthesis: style;
 }
 
-/* SvgIcon 的尺寸：比相邻文字大一号。规则不在任何 @layer 里，优先于 Tailwind 工具类，
-   所以图标上的 h-* / w-* / size-* 目前都不生效；移进 @layer base 才会生效。 */
-:where([data-svg-icon]) {
-  height: 1.125em;
-  width: 1.125em;
+/* SvgIcon 默认比相邻文字大一号。必须留在 base 层，图标上写的 size-* 才能覆盖它。 */
+@layer base {
+  [data-svg-icon] {
+    height: 1.125em;
+    width: 1.125em;
+  }
 }
 
 :root {
@@ -201,13 +202,6 @@ i:lang(zh-CN) {
 }
 @utility kawaru-text-drawer-item {
   font-size: clamp(0.9rem, 2.5vw, 1.2rem);
-}
-
-/* 表单字段图标。字号用数字档位就够（控件文字 87、标签 95），
-   但图标是「尺寸」不是「字号」，数字档位表达不了，故单列。 */
-@utility kawaru-field-icon {
-  width: calc(var(--kawaru-fs) * 1.45);
-  height: calc(var(--kawaru-fs) * 1.45);
 }
 
 /* 隐藏滚动条（横向轮播 / 场景容器）但保留可滚动 */

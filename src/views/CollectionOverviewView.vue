@@ -14,7 +14,7 @@
 
       <template v-else-if="detail">
         <CollectionHeader :name="headerName" :title="headerTitle">
-          <div v-if="canEdit" class="flex items-center gap-2 shrink-0">
+          <div v-if="canEdit" class="flex flex-wrap items-center gap-2 shrink-0">
             <!-- 编辑态：原地修改，头部换成保存/取消（Delete/Share 期间隐藏，避免误触） -->
             <template v-if="editing">
               <button
@@ -38,18 +38,18 @@
                 class="btn btn-outline border-base-300 kawaru-text-95"
                 @click="copyLink(collectionShareUrl(detail.publicId))"
               >
-                <SvgIcon type="share" class="w-[1em] h-[1em]" />
+                <SvgIcon type="share" />
                 {{ $t('common.action.share') }}
               </button>
               <button class="btn btn-outline border-base-300 kawaru-text-95" @click="start">
-                <SvgIcon type="pencil" class="w-[1em] h-[1em]" />
+                <SvgIcon type="pencil" />
                 {{ $t('common.action.edit') }}
               </button>
               <button
                 class="btn btn-outline border-base-300 text-error kawaru-text-95"
                 @click="deleteConfirm.open(detail.publicId)"
               >
-                <SvgIcon type="trash" class="w-[1em] h-[1em]" />
+                <SvgIcon type="trash" />
                 {{ $t('common.action.delete') }}
               </button>
             </template>
@@ -91,16 +91,14 @@
     <dialog class="modal" :class="{ 'modal-open': addOpen }">
       <div class="modal-box max-w-2xl kawaru-text-100">
         <!-- 已达成员上限：选择器照常可浏览，但任何追加都会被拦下并提示 -->
-        <p
-          v-if="members.length >= COLLECTION_MEMBER_LIMIT"
-          class="text-error kawaru-text-87 mb-3"
-        >
+        <p v-if="members.length >= COLLECTION_MEMBER_LIMIT" class="text-error kawaru-text-87 mb-3">
           {{ $t('collections.overview.memberLimitHint', { max: COLLECTION_MEMBER_LIMIT }) }}
         </p>
         <CollectionDatasetPicker
           :picker="picker"
-          :title="$t('collections.overview.addMembers')"
+          :title="$t('collections.members.add')"
           :exclude-public-ids="memberPublicIds"
+          plain
         />
         <div class="modal-action">
           <button class="btn kawaru-text-100" :disabled="adding" @click="closeAddMembers">

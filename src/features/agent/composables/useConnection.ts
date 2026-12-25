@@ -5,7 +5,6 @@
  */
 
 import { computed, reactive, ref } from 'vue'
-import { createGlobalState } from '@vueuse/core'
 import type { ResolvedConnection, ResolvedEndpoint } from '../plugins/connection'
 import {
   endpointKey,
@@ -15,6 +14,7 @@ import {
   type ConnectionConfig,
 } from '../plugins/connection'
 import { whenAgentReady } from '../bootstrap'
+import { agentBinding } from './agentBinding'
 
 const settings = ref<ConnectionConfig>(loadConnectionConfig())
 const form = reactive<ConnectionConfig>({ ...settings.value })
@@ -22,15 +22,10 @@ const form = reactive<ConnectionConfig>({ ...settings.value })
 const active = computed<ResolvedConnection | null>(() => resolveConnection(settings.value))
 const formEndpoint = computed<ResolvedEndpoint | null>(() => resolveEndpoint(form))
 
-const bind = createGlobalState(() => {
-  whenAgentReady()
-    .then((ctx) => {
-      ctx.on('connection/changed', () => {
-        settings.value = ctx.connection.settings()
-      })
-    })
-    // 启动失败由 useAgent 报告
-    .catch(() => {})
+const bind = agentBinding((ctx) => {
+  ctx.on('connection/changed', () => {
+    settings.value = ctx.connection.settings()
+  })
 })
 
 export function useConnection() {

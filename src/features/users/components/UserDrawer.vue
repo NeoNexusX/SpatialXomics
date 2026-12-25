@@ -69,11 +69,11 @@ watch(
       <div class="px-6 py-4 border-b border-base-200 flex items-center justify-between">
         <h2 class="kawaru-text-125 font-semibold">{{ $t('users.drawer.title') }}</h2>
         <button
-          class="btn btn-sm btn-circle btn-ghost text-base-content/60 hover:bg-base-200 kawaru-text-75"
+          class="btn btn-sm btn-circle btn-ghost text-base-content/60 hover:bg-base-200"
           :aria-label="$t('common.action.close')"
           @click="$emit('close')"
         >
-          ✕
+          <SvgIcon type="close" class="size-5" />
         </button>
       </div>
 

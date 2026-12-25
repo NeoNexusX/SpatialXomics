@@ -2,8 +2,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { flushPromises } from '@vue/test-utils'
 import { createApp, ref } from 'vue'
 import { useAnnotation } from '../useAnnotation'
-import type { Acquisition } from '@/features/vizworkbench/types/acquisition'
 import { loadFeatureMessages } from '@/i18n'
+import { ACQUISITION } from '../../utils/annotation/__tests__/annotationFixture'
 import {
   installFakeAnnotationWorker,
   type FakeWorkerHarness,
@@ -42,19 +42,6 @@ import {
 } from '../../utils/annotation/dbStore'
 import { useToast } from '@/shared/composables/useToast'
 
-const acquisition: Acquisition = {
-  polarity: 'negative',
-  ionSource: 'MALDI',
-  analyzer: 'Orbitrap',
-  resolvingPower: '',
-  resolvingPowerMz: '',
-  maldiMatrix: '',
-  maldiMatrixApplication: '',
-  solvent: '',
-  spectrumMode: 'centroid',
-  storageMode: 'continuous',
-}
-
 const STORED_CSV = 'ID,Name,Formula\nS1,Sorbitol,C6H14O6\nS2,Ribose,C5H10O5'
 const IMPORTED_CSV = 'ID,Name,Formula\nA1,Glucose,C6H12O6'
 
@@ -64,7 +51,7 @@ function setupAnnotation() {
     setup() {
       ann = useAnnotation({
         runId: 'db-test',
-        acquisition: ref(acquisition),
+        acquisition: ref(ACQUISITION),
         selectedMzIndex: ref(-1),
         selectMzIndex: vi.fn(),
       })

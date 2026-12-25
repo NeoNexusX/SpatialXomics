@@ -9,7 +9,7 @@ vi.mock('@/shared/composables/useToast', () => ({
 
 vi.mock('../../api/collectionApi', () => ({
   updateCollection: vi.fn(),
-  collectionErrorMessage: (err: any, fallback: string) => err?.message || fallback,
+  collectionErrorMessage: (err: Error | undefined, fallback: string) => err?.message || fallback,
 }))
 
 import { updateCollection } from '../../api/collectionApi'
@@ -80,7 +80,7 @@ describe('useCollectionEdit', () => {
 
   it('save 只提交差量，成功后回写详情并退出编辑态', async () => {
     const updated = { ...makeDetail(), name: 'Renamed' }
-    updateMock.mockResolvedValue(updated as any)
+    updateMock.mockResolvedValue(updated)
 
     edit.start()
     edit.draft.value!.name = 'Renamed'

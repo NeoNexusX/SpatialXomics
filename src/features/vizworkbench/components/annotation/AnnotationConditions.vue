@@ -18,6 +18,7 @@ import IconButton from './IconButton.vue'
 import SectionHelp from '@/features/vizworkbench/components/SectionHelp.vue'
 import { ANNOTATION_KEY } from '@/features/vizworkbench/composables/useAnnotation'
 import { DATABASE_SOURCES } from '@/features/databases/sources'
+import { vocabLabel } from '@/features/datasets/constants/vocabLabels'
 import { adductDisplay, fmtScoreRatio } from '@/features/vizworkbench/utils/annotation/format'
 import { keptCount, MAX_CUT_PCT } from '@/features/vizworkbench/utils/annotation/peaks'
 import {
@@ -31,6 +32,7 @@ import {
   adductRequirementText,
 } from '@/features/vizworkbench/utils/annotation/adductRuleText'
 import type { AdductId, ResolvedAdduct } from '@/features/vizworkbench/types/annotation'
+import type { Polarity } from '@/shared/chem/polarity'
 import { t } from '@/i18n'
 
 const emit = defineEmits<{ (e: 'import'): void }>()
@@ -79,13 +81,10 @@ const unwatchFirstRun = watch(runState, (s) => {
   unwatchFirstRun()
 })
 
-const polarityLabel = computed(() =>
-  context.value.polarity === 'positive'
-    ? t('vizworkbench.annotation.positive')
-    : context.value.polarity === 'negative'
-      ? t('vizworkbench.annotation.negative')
-      : '',
-)
+const POLARITY_LABELS: Record<Polarity, () => string> = {
+  positive: () => vocabLabel('Positive'),
+  negative: () => vocabLabel('Negative'),
+}
 
 /** 'DHB (2,5-Dihydroxybenzoic acid)' → 'DHB'；'NEDC(N-(1-naphthyl)…)' → 'NEDC' */
 function shortName(s: string): string {
@@ -94,7 +93,7 @@ function shortName(s: string): string {
 
 const datasetParts = computed(() =>
   [
-    polarityLabel.value,
+    context.value.polarity ? POLARITY_LABELS[context.value.polarity]() : '',
     acquisition.value.ionSource,
     acquisition.value.maldiMatrix ? shortName(acquisition.value.maldiMatrix) : '',
     acquisition.value.analyzer,
@@ -104,7 +103,7 @@ const datasetParts = computed(() =>
 const datasetLine = computed(() => {
   const { solvent } = acquisition.value
   const parts = solvent
-    ? [...datasetParts.value, `${t('vizworkbench.annotation.solvent')} ${solvent}`]
+    ? [...datasetParts.value, `${t('common.meta.solvent')} ${solvent}`]
     : datasetParts.value
   return parts.join(' · ')
 })
@@ -175,7 +174,7 @@ const summaryLine = computed(() =>
     ...datasetParts.value,
     dbLabel.value,
     meanState.value === 'ready'
-      ? t('vizworkbench.annotation.peaksShort', { count: peakStats.value.kept })
+      ? t('vizworkbench.spectrum.peakCount', { count: peakStats.value.kept })
       : '',
     `${tolerance.value.value} ${tolerance.value.unit}`,
     hasCustomScoreRatio.value
@@ -202,9 +201,11 @@ function adductTitle(a: ResolvedAdduct): string {
   return `${shift}\n${reason}`
 }
 
+/** 清空或填了非正数时恢复默认，输入框也跟着清空（绑定值没变时不会重画） */
 function onTolInput(e: Event) {
-  const v = parseFloat((e.target as HTMLInputElement).value)
-  tolValue.value = Number.isFinite(v) && v > 0 ? v : null
+  const input = e.target as HTMLInputElement
+  tolValue.value = input.valueAsNumber > 0 ? input.valueAsNumber : null
+  input.value = String(tolValue.value ?? '')
 }
 
 /** 数字框提交：清空 = 恢复默认，越界时不改；最后写回实际生效的值 */
@@ -241,7 +242,7 @@ const weightParts = computed(() =>
       >
         <SvgIcon
           type="chevron_down"
-          class="h-3.5 w-3.5 shrink-0 transition-transform"
+          class="shrink-0 transition-transform"
           :class="{ '-rotate-90': !open }"
         />
         <span class="shrink-0">{{ $t('vizworkbench.annotation.conditions') }}</span>
@@ -257,10 +258,7 @@ const weightParts = computed(() =>
 
     <div v-show="open" class="flex min-w-0 flex-col gap-3 border-t border-base-content/20 p-3">
       <!-- 数据集采集条件 -->
-      <ConditionRow
-        :label="$t('vizworkbench.annotation.dataset')"
-        content-class="basis-40 flex-col"
-      >
+      <ConditionRow :label="$t('common.field.dataset')" content-class="basis-40 flex-col">
         <div v-if="datasetLine" class="min-w-0 truncate" :title="datasetLine">
           {{ datasetLine }}
         </div>
@@ -272,8 +270,9 @@ const weightParts = computed(() =>
             class="select select-bordered select-sm max-w-full kawaru-text-62"
           >
             <option :value="null" disabled>{{ $t('vizworkbench.annotation.choose') }}</option>
-            <option value="positive">{{ $t('vizworkbench.annotation.positive') }}</option>
-            <option value="negative">{{ $t('vizworkbench.annotation.negative') }}</option>
+            <option v-for="(label, polarity) in POLARITY_LABELS" :key="polarity" :value="polarity">
+              {{ label() }}
+            </option>
           </select>
         </div>
       </ConditionRow>
@@ -359,7 +358,7 @@ const weightParts = computed(() =>
                   class="flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left outline-none data-[highlighted]:bg-base-200"
                   @select="pickPlatformDb(s.id)"
                 >
-                  <SvgIcon type="circle_stack" class="h-4 w-4 shrink-0" />
+                  <SvgIcon type="circle_stack" class="shrink-0" />
                   <span class="min-w-0 whitespace-normal break-words">{{ s.label() }}</span>
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -406,14 +405,14 @@ const weightParts = computed(() =>
           </div>
         </template>
         <span v-else-if="meanState === 'loading'" class="kawaru-text-62 text-base-content/50">
-          {{ $t('vizworkbench.annotation.meanLoading') }}
+          {{ $t('vizworkbench.spectrum.loadingAverage') }}
         </span>
         <span v-else class="text-warning">{{ $t('vizworkbench.annotation.meanMissing') }}</span>
       </ConditionRow>
 
       <!-- 容差 -->
       <ConditionRow
-        :label="$t('vizworkbench.annotation.tolerance')"
+        :label="$t('vizworkbench.spectrum.tolerance')"
         content-class="basis-44 flex-col"
       >
         <div class="flex min-w-0 items-baseline gap-2">

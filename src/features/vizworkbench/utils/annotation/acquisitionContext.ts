@@ -21,15 +21,7 @@ import type {
   AnalyzerFamily,
   MatrixKey,
 } from '@/features/vizworkbench/types/annotation'
-
-// ---- 极性 -----------------------------------------------------------------
-
-export function normalizePolarity(p: string | null | undefined): 'positive' | 'negative' | null {
-  const s = (p ?? '').trim().toLowerCase()
-  if (s.startsWith('pos') || s === '+') return 'positive'
-  if (s.startsWith('neg') || s === '-') return 'negative'
-  return null
-}
+import { normalizePolarity, type Polarity } from '@/shared/chem/polarity'
 
 // ---- 质量分析器 -----------------------------------------------------------
 
@@ -171,7 +163,7 @@ export function additivesOf(solvent: string | null | undefined): AdditiveKey[] {
 
 export function buildAcquisitionContext(
   acq: Pick<Acquisition, 'polarity' | 'ionSource' | 'analyzer' | 'maldiMatrix' | 'solvent'>,
-  polarityOverride: 'positive' | 'negative' | null = null,
+  polarityOverride: Polarity | null = null,
 ): AcquisitionContext {
   return {
     polarity: polarityOverride ?? normalizePolarity(acq.polarity),

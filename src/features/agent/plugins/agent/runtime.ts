@@ -85,8 +85,7 @@ export class AgentRuntime extends Service implements Agent {
   async ready(): Promise<void> {
     if (this.disposed) throw new Error('Agent is disposed')
     await this.transition
-    this.opening ??= this.open('last')
-    await this.opening
+    await (this.opening ?? this.reopen())
   }
 
   private async restore(storage: SessionStorage): Promise<Session> {
@@ -114,8 +113,8 @@ export class AgentRuntime extends Service implements Agent {
     return this.ctx.sessionPersistence.open(this.ctx.analysisBinding.datasetId(), target)
   }
 
-  private async open(target: SessionTarget): Promise<void> {
-    const storage = await this.openStorage(target)
+  private async openLast(): Promise<void> {
+    const storage = await this.openStorage('last')
     try {
       this.attach(await this.restore(storage))
     } catch (error) {
@@ -125,9 +124,9 @@ export class AgentRuntime extends Service implements Agent {
     }
   }
 
-  /** 回到上次的对话 */
+  /** 打开上次的对话 */
   private reopen(): Promise<void> {
-    return (this.opening = this.open('last'))
+    return (this.opening = this.openLast())
   }
 
   snapshot(): AgentSnapshot {

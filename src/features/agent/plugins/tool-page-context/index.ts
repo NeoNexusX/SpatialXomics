@@ -1,9 +1,8 @@
 /**
  * 前端上下文工具集：从当前页面运行时数据读取整体结构与统计（全部只读）。
  *
- * 数据来源：
- * - services/zarr/zarrSharedState 的模块级共享状态
- * - bridge/analysisContext 的实例级 provider 注册表（selectedIon / kmeans / annotations / datasetInfo）
+ * 页面状态一律取自提问时的快照（exec.turnPage），之后页面上的变化属于下一个问题；
+ * 只有按坐标或 m/z 重读数据时才访问当前的 Zarr。
  *
  * 排名窗口契约（决策 7）：两个谱峰工具支持零基 offset/limit 任意窗口，默认窗口 rank 1–10，
  * offset 可达任意 rank（rank 20–30 = offset 19 + limit 11），绝不能先截前 N 再分页。
@@ -19,7 +18,6 @@ import { dataModeRef, store } from '@/services/zarr/zarrSharedState'
 import { clusterMask } from '@/features/vizworkbench/utils/overlayRaster'
 import {
   displayRange,
-  questionIon,
   rasterView,
   readIon,
   renderIonImages,
@@ -31,9 +29,9 @@ import {
 } from '../tool-ion-image'
 import {
   defineTool,
-  batchInput,
   EVIDENCE_BATCH_BUDGET,
   renderBatch,
+  textOrImagesOutput,
   TOOL_RESULT_CHARS_EVIDENCE,
   MAX_BATCH_QUERIES,
 } from '../tools'
@@ -41,28 +39,16 @@ import { fmt, renderDataset } from '../../bridge/renderDataset'
 import {
   type TurnPage,
   jsonSafe,
-  buildDatasetOverview,
   buildIonState,
-  buildKmeansState,
-  buildUmapState,
-  buildDatasetState,
-  buildPageHeader,
-  getKmeansRaster,
-  getUmapRaster,
   buildMeanSpectrumPeakWindow,
   buildPixelSpectrumPeakWindow,
-  getAnnotationWindow,
-  getAnnotationPanelState,
-  getAnnotationRows,
-  hasAnnotationContext,
-  hasKmeansContext,
 } from '../../bridge/analysisContext'
 import {
   resolveRankWindow,
   resolveRankRange,
   annotationRankRangeMeta,
 } from '../../bridge/analysisTypes'
-import type { AnnotationRow, SpectrumPeak, IonView } from '../../bridge/analysisTypes'
+import type { AnnotationRow, IonView } from '../../bridge/analysisTypes'
 
 /** Render the same matrix that supplied the page statistics, without another Zarr read. */
 function renderPageIon(
@@ -94,20 +80,9 @@ function renderPageIon(
   return images.map((image) => ({ ...image, view }))
 }
 
-function renderPeaks(peaks: SpectrumPeak[]): string {
-  if (peaks.length === 0)
-    return 'No spectrum data available (not in continuous mode, or not loaded).'
-  return peaks.map((p, i) => `${i + 1}. mz=${fmt(p.mz)} intensity=${fmt(p.intensity)}`).join('\n')
-}
-
 /** guard：无数据时返回提示而不是抛错（模型可理解并告知用户） */
 function unavailable(what: string): string {
   return `${what} is not available in the current page context. Ask the user to open a result detail page and select an ion / enable annotations.`
-}
-
-/** guard：页面没问题、只是这一项还没算——引导用户去算，而不是换页面 */
-function notComputed(what: string, action: string): string {
-  return `${what} is unavailable because it has not been computed on this page yet. ${action}`
 }
 
 /** Deterministically reduce oversized JSON without ever breaking its syntax. */
@@ -306,18 +281,22 @@ function annotationMoleculeMatches(
   })
 }
 
-/** Build a bounded annotation page and keep the cursor aligned with returned rows. */
+/**
+ * 按 rank 取一页注释行（1 基闭区间），与表格当前的筛选和排序无关。结果放不下时先截面板头、
+ * 再少给行，分页信息始终对应实际返回的行。
+ */
 function annotationPage(
-  turn: TurnPage | undefined,
+  annotations: NonNullable<TurnPage['annotations']>,
   rankFrom: number,
   rankTo: number,
   max = TOOL_RESULT_CHARS_EVIDENCE - 32,
-): string | undefined {
-  const window = getAnnotationWindow(rankFrom, rankTo, turn)
-  if (!window) return undefined
-  const originalPanel = turn ? turn.annotations?.panel : getAnnotationPanelState()
+): string {
+  const all = [...annotations.rows()].sort((a, b) => a.rank - b.rank)
+  const requested = all.slice(rankFrom - 1, rankTo)
+  const paging = (returned: number) =>
+    annotationRankRangeMeta(all.length, rankFrom, rankTo, returned)
   const panelLimit = Math.min(max - 512, Math.max(128, Math.floor(max / 4)))
-  let panel: unknown = originalPanel
+  let panel: unknown = annotations.panel
   let truncated = false
   if (JSON.stringify(panel ?? {}).length > panelLimit) {
     panel = JSON.parse(budgetJson(panel ?? {}, panelLimit))
@@ -325,18 +304,11 @@ function annotationPage(
   }
 
   const rows: AgentAnnotationRow[] = []
-  for (const row of window.rows.map(agentRow)) {
-    const candidateRows = [...rows, row]
-    const paging = annotationRankRangeMeta(
-      window.window.total,
-      rankFrom,
-      rankTo,
-      candidateRows.length,
-    )
+  for (const row of requested.map(agentRow)) {
     const candidate = {
       panel,
-      paging,
-      rows: candidateRows,
+      paging: paging(rows.length + 1),
+      rows: [...rows, row],
       ...(truncated ? { truncated: true } : {}),
     }
     if (JSON.stringify(candidate).length <= max) {
@@ -350,37 +322,28 @@ function annotationPage(
     break
   }
 
-  const omittedRows = window.rows.length - rows.length
+  const omittedRows = requested.length - rows.length
   const result = {
     panel,
-    paging: annotationRankRangeMeta(window.window.total, rankFrom, rankTo, rows.length),
+    paging: paging(rows.length),
     rows,
     ...(truncated || omittedRows > 0 ? { truncated: true } : {}),
     ...(omittedRows > 0 ? { omittedRows } : {}),
   }
-  let json = JSON.stringify(result)
-  if (json.length > max) {
-    // Keep the row identity/page cursor and sacrifice panel details before rows.
-    const first = rows[0]
-    const minimal = {
-      panel: null,
-      paging: annotationRankRangeMeta(window.window.total, rankFrom, rankTo, first ? 1 : 0),
-      rows: first ? [fitAnnotationRow(first)] : [],
-      truncated: true,
-      omitted: [
-        'panel details',
-        ...(window.rows.length > (first ? 1 : 0) ? ['additional rows'] : []),
-      ],
-    }
-    json = JSON.stringify(minimal)
-  }
-  return json.length <= max
-    ? json
-    : JSON.stringify({
-        paging: annotationRankRangeMeta(window.window.total, rankFrom, rankTo, 0),
-        rows: [],
-        truncated: true,
-      })
+  const json = JSON.stringify(result)
+  if (json.length <= max) return json
+  // Keep the row identity/page cursor and sacrifice panel details before rows.
+  const kept = rows.slice(0, 1).map(fitAnnotationRow)
+  const minimal = JSON.stringify({
+    panel: null,
+    paging: paging(kept.length),
+    rows: kept,
+    truncated: true,
+    omitted: ['panel details', ...(requested.length > kept.length ? ['additional rows'] : [])],
+  })
+  return minimal.length <= max
+    ? minimal
+    : JSON.stringify({ paging: paging(0), rows: [], truncated: true })
 }
 
 /** 注释行文本渲染（get_annotation 精确 ranks 模式沿用 detail 批量语义） */
@@ -469,6 +432,15 @@ const overlayOutput = {
     typeof value === 'string' ? undefined : value.images,
 }
 
+/** 两个谱峰工具的分页参数 */
+const peakWindowParameters = {
+  offset: {
+    type: 'integer',
+    description: 'Zero-based start into the intensity ranking (any rank; default 0).',
+  },
+  limit: { type: 'integer', description: 'Window size, default 10, page cap 25.' },
+} as const
+
 export const name = 'tool-page-context'
 export const inject = ['tools']
 
@@ -482,9 +454,6 @@ export function apply(ctx: Context) {
    * BUDGET，不与 header/dataset/ion 抢总预算）。预览之外的注释行走
    * get_annotation(rankFrom/rankTo)。默认图像目标 = 提问时（turn/start 绑定）捕获的离子，
    * 不受 turn 中途切换选择影响；外层预算截断弹掉预览行时会以实际返回行数重写分页游标。
-   *
-   * 参数：
-   * - withImage (boolean, 可选)：附带当前离子图像，默认 true；仅文本足够时传 false
    */
   ctx.tools.register(
     defineTool({
@@ -506,35 +475,17 @@ export function apply(ctx: Context) {
         },
       },
       timeoutMs: 60000,
-      async execute(args, exec) {
-        const turnPage = exec.turnPage
-        const header = turnPage ? turnPage.header : buildPageHeader()
-        const dataset = turnPage ? turnPage.dataset : buildDatasetState()
-        const ion = buildIonState(turnPage?.ion)
-        const kmeans = turnPage ? turnPage.kmeans : buildKmeansState()
-        const umap = turnPage ? turnPage.umap : buildUmapState()
+      async execute(args, { turnPage, signal }) {
+        const { header, dataset, kmeans, umap, overview, target, annotations } = turnPage
+        const ion = turnPage.ion && buildIonState(turnPage.ion)
         // 预览用独立子预算，不与 header/dataset/ion 抢总预算
-        const preview = annotationPage(turnPage, 1, 10, PAGE_PREVIEW_ANNOTATION_BUDGET)
-        const overview = turnPage ? turnPage.overview : buildDatasetOverview()
+        const preview =
+          annotations && annotationPage(annotations, 1, 10, PAGE_PREVIEW_ANNOTATION_BUDGET)
 
         const page: Record<string, unknown> = {
           header: header ?? { datasetName: overview?.name ?? '', status: '' },
-          dataset:
-            dataset ??
-            (overview
-              ? {
-                  attrs: {},
-                  acquisition: {},
-                  sourceFile: null,
-                  methods: [],
-                  displayRange: null,
-                  imageInfo: {
-                    pixels: null,
-                    pixelSize: null,
-                    displayedImage: { nonZero: null, intensitySum: null },
-                  },
-                }
-              : null),
+          // 信息面板还没有内容时退回 zarr 概览，与 get_dataset 相同
+          dataset: dataset ?? (overview ? renderDataset(overview) : null),
           kmeans: kmeans
             ? { ready: kmeans.labelsAvailable, k: kmeans.k, computing: kmeans.computing }
             : null,
@@ -547,31 +498,22 @@ export function apply(ctx: Context) {
         }
 
         let images: ToolImage[] | undefined
-        const captured = questionIon(exec)
-        if (captured) page.imageTarget = { ...captured, source: 'turn-start' }
-        if (args.withImage !== false && captured) {
+        if (target) page.imageTarget = { ...target, source: 'turn-start' }
+        if (args.withImage !== false && target) {
           try {
-            const targetMz = captured.mz > 0 ? captured.mz : undefined
-            // A turn can outlive the selection. Never apply a different ion's
-            // intensity range or TIC mode to a freshly read raw image.
-            const current =
-              ion && ion.view.mz === captured.mz && ion.view.tolerance === captured.tolerance
-                ? ion
-                : undefined
-            const raster = current
-              ? { ...current, mz: current.view.mz, tolerance: current.view.tolerance }
-              : await readIon(
-                  targetMz,
-                  targetMz == null ? undefined : captured.tolerance,
-                  exec.signal,
-                )
+            const targetMz = target.mz > 0 ? target.mz : undefined
+            // A regenerated question can name another ion than the one shown then; its raw
+            // image is read again and never takes the shown ion's range or TIC mode.
+            const raster = ion
+              ? { ...ion, ...target }
+              : await readIon(targetMz, targetMz && target.tolerance, signal)
             images = renderPageIon(
               raster,
               targetMz == null ? 'turn-start TIC' : `turn-start ion m/z ${fmt(targetMz)}`,
-              current?.view.display,
+              ion?.view.display,
             )
           } catch {
-            exec.signal.throwIfAborted()
+            signal.throwIfAborted()
             // 无可用图时省略 images 字段（不返回空数组）
           }
         }
@@ -614,10 +556,7 @@ export function apply(ctx: Context) {
    * 作用：zarr attrs（全键透传，后端新字段自动纳入）、采集元数据、源文件记录（剔除
    * 技术/注册字段）、前处理方法、显示范围与图像统计。图像统计属于页面当前显示的离子图
    * （imageInfo.displayedImage），不是数据集级覆盖率。处理状态不在本工具（在
-   * get_page.header）。datasetInfo provider 未注册（非 VizWorkbench 页面/测试桩）时
-   * 回退 zarr 概览文本，两者皆无则返回 unavailable 引导语。
-   *
-   * 参数：无
+   * get_page.header）。面板还没有内容时回退 zarr 概览文本，两者皆无则返回 unavailable 引导语。
    */
   ctx.tools.register(
     defineTool({
@@ -631,11 +570,9 @@ export function apply(ctx: Context) {
         'describes the ion image at question time, not dataset-wide pixel coverage. Processing ' +
         "status is NOT here — get it from get_page's header.",
       parameters: {},
-      async execute(_args, exec) {
-        const d = exec.turnPage ? exec.turnPage.dataset : buildDatasetState()
-        if (d) return budgetJson(d, TOOL_RESULT_CHARS_EVIDENCE)
-        // datasetInfo provider 未注册（非 VizWorkbench 页面/测试桩）时退回 zarr 概览
-        const overview = exec.turnPage ? exec.turnPage.overview : buildDatasetOverview()
+      async execute(_args, { turnPage: { dataset, overview } }) {
+        if (dataset) return budgetJson(dataset, TOOL_RESULT_CHARS_EVIDENCE)
+        // 信息面板还没有内容时退回 zarr 概览
         return overview ? renderDataset(overview) : unavailable('Dataset info')
       },
     }),
@@ -649,9 +586,6 @@ export function apply(ctx: Context) {
    * 计数、强度统计。附图是按当前显示参数重渲染的栅格而非画布截图——ROI 高亮、通道
    * 混合、KMeans/UMAP 叠加不在图中；processed 数据 provider 为 null 时回退 TIC。
    * 任意 m/z 查询用 get_ion_image_by_mzs。
-   *
-   * 参数：
-   * - withImage (boolean, 可选)：附带重渲染的离子图，默认 true
    */
   ctx.tools.register(
     defineTool({
@@ -673,16 +607,18 @@ export function apply(ctx: Context) {
         },
       },
       timeoutMs: 60000,
-      async execute(args, exec) {
-        exec.signal.throwIfAborted()
-        let ion = buildIonState(exec.turnPage?.ion)
-        const target = exec.turnPage?.target
-        if (!ion && target && target.mz > 0)
-          ion = buildIonState(await readIon(target.mz, target.tolerance, exec.signal))
-        if (!ion && dataModeRef.value === 'processed') {
-          ion = buildIonState(await readIon(undefined, undefined, exec.signal))
-        }
-        if (!ion) throw new Error('No image has finished loading')
+      async execute(args, { turnPage, signal }) {
+        signal.throwIfAborted()
+        const { target } = turnPage
+        const shown =
+          turnPage.ion ??
+          (target && target.mz > 0
+            ? await readIon(target.mz, target.tolerance, signal)
+            : dataModeRef.value === 'processed'
+              ? await readIon(undefined, undefined, signal)
+              : undefined)
+        if (!shown) throw new Error('No image has finished loading')
+        const ion = buildIonState(shown)
         let images: ToolImage[] | undefined
         if (args.withImage !== false) {
           try {
@@ -712,12 +648,6 @@ export function apply(ctx: Context) {
    * 模式只按 ranks 取完整行，与 rankFrom/rankTo 互斥。一行 = 一个加合物离子；精确模式
    * 批量走 renderBatch，单项失败不拖垮整批。反向模式按 molecule/molecules（候选名、库 id
    * 或分子式）检索完整注释结果，用于判断某通路/文献中的分子是否已在数据集中被注释。
-   *
-   * 参数：
-   * - rankFrom (integer, 可选)：窗口模式起点 rank（1 基，含），默认 1、可达任意 rank
-   * - rankTo (integer, 可选)：窗口模式终点 rank（1 基，含），默认 rankFrom+9、单页 cap 25
-   *   行（字符预算可能少给）
-   * - ranks (integer[], 可选)：精确模式按面板 rank 找行；批量（≤25）
    */
   ctx.tools.register(
     defineTool({
@@ -774,26 +704,15 @@ export function apply(ctx: Context) {
       async execute(args, exec) {
         // 根 schema 是开放对象，未声明的键会静默透传。旧的 offset/limit 若被忽略，
         // 模型以为取到了深窗口、实际拿到 rank 1–10——宁可报错也不静默取错窗。
-        const legacy = args as {
-          offset?: unknown
-          limit?: unknown
-          mz?: unknown
-          mzs?: unknown
-          rowId?: unknown
-          rowIds?: unknown
-        }
-        if (legacy.offset != null || legacy.limit != null) {
+        const given = args as Record<string, unknown>
+        const has = (...keys: string[]) => keys.some((key) => given[key] != null)
+        if (has('offset', 'limit')) {
           throw new Error(
             'get_annotation no longer takes offset/limit; use the inclusive 1-based rank range ' +
               'rankFrom/rankTo instead (rank 11–20 = rankFrom 11 + rankTo 20)',
           )
         }
-        if (
-          legacy.mz != null ||
-          legacy.mzs != null ||
-          legacy.rowId != null ||
-          legacy.rowIds != null
-        ) {
+        if (has('mz', 'mzs', 'rowId', 'rowIds')) {
           throw new Error(
             'get_annotation exact lookup now takes ranks only; mz/mzs/rowId/rowIds were removed. ' +
               'Use the panel rank shown in get_annotation/get_page.',
@@ -804,19 +723,17 @@ export function apply(ctx: Context) {
           throw new Error('matchMode is only valid with molecule/molecules reverse lookup')
         }
         const exact = reverse || args.ranks != null
-        const rows = exact ? getAnnotationRows(exec.turnPage) : undefined
+        const { annotations } = exec.turnPage
         const windowed = args.rankFrom != null || args.rankTo != null
         if (exact && windowed) {
           throw new Error(
             'rankFrom/rankTo (rank window) and ranks/molecule/molecules (exact/reverse lookup) are mutually exclusive; pass one mode only',
           )
         }
-        if (exact && !rows) return unavailable('Annotation data')
-        if (!exact && !(exec.turnPage ? exec.turnPage.annotations : hasAnnotationContext()))
-          return unavailable('Annotation data')
+        if (!annotations) return unavailable('Annotation data')
 
         if (reverse) {
-          const queries = batchInput<string>(args.molecules, args.molecule)
+          const queries = args.molecules ?? [args.molecule!]
           if (!queries.length || queries.some((query) => !query.trim())) {
             throw new Error('Provide nonempty "molecule"/"molecules" values')
           }
@@ -825,10 +742,10 @@ export function apply(ctx: Context) {
           }
           return renderBatch(
             queries,
-            (query) => `molecule ${query}`,
-            (query) => annotationMoleculeMatches(rows!, query, args.matchMode ?? 'exact'),
+            (query) =>
+              annotationMoleculeMatches(annotations.rows(), query, args.matchMode ?? 'exact'),
             {
-              ...args,
+              label: (query) => `molecule ${query}`,
               paginateInputs: false,
               ...EVIDENCE_BATCH_BUDGET,
               session: exec.session,
@@ -837,28 +754,21 @@ export function apply(ctx: Context) {
           )
         }
 
-        if (exact) {
-          const rankList = args.ranks ?? []
-          if (rankList.length === 0) {
+        if (args.ranks != null) {
+          if (args.ranks.length === 0) {
             throw new Error('Provide "ranks" to identify the annotation row(s)')
           }
-          const findByRank = (rank: number): AnnotationRow | undefined =>
-            rows!.find((r) => r.rank === rank)
-          const renderRow = (rank: number) => {
-            const row = findByRank(rank)
-            if (!row) {
-              return `No annotation row with rank ${rank}. Call get_annotation to list valid ranks.`
-            }
-            return renderAnnotationDetail(row)
-          }
           return renderBatch(
-            rankList,
-            (rank) => `rank ${rank}`,
-            (rank) => renderRow(rank),
+            args.ranks,
+            (rank) => {
+              const row = annotations.rows().find((item) => item.rank === rank)
+              return row
+                ? renderAnnotationDetail(row)
+                : `No annotation row with rank ${rank}. Call get_annotation to list valid ranks.`
+            },
             {
-              ...args,
-              // 精确选择器没有输入分页语义：传 rankFrom 会撞互斥校验，
-              // 默认的 limit 5 会把 25 个选择器截成 5 个且无法续取。
+              label: (rank) => `rank ${rank}`,
+              // 精确选择器没有输入分页：默认的 limit 5 会把 25 个选择器截成 5 个且无法续取。
               paginateInputs: false,
               ...EVIDENCE_BATCH_BUDGET,
               session: exec.session,
@@ -868,7 +778,7 @@ export function apply(ctx: Context) {
         }
 
         const { rankFrom, rankTo } = resolveRankRange(args.rankFrom, args.rankTo)
-        return annotationPage(exec.turnPage, rankFrom, rankTo) ?? unavailable('Annotation data')
+        return annotationPage(annotations, rankFrom, rankTo)
       },
     }),
   )
@@ -879,11 +789,8 @@ export function apply(ctx: Context) {
    * 作用：k、簇颜色/像素数、选中簇、labels 是否可用、计算中状态、叠加可见性。附图
    * 为 KMeans 叠加 PNG：透明背景、未选中簇隐藏、最近邻放大（与导出按钮同一逻辑），
    * 带色图例（簇 id、像素数），图例只列可见簇（= 选中簇，与图像前景同一集合）。
-   * 没有结果时分两种引导：页面没注册分析上下文 → unavailable（去结果详情页）；
-   * 页面正常但本页没跑过 KMeans → notComputed（让用户启用 UMAP / KMeans 并运行）。
-   *
-   * 参数：
-   * - withImage (boolean, 可选)：附带叠加图，默认 true
+   * 没有结果时分两种引导：页面没有分析上下文 → 去结果详情页；页面正常但还没跑过
+   * KMeans → 让用户启用 UMAP / KMeans 并运行，再重新提问。
    */
   ctx.tools.register(
     defineTool({
@@ -906,18 +813,13 @@ export function apply(ctx: Context) {
       },
       timeoutMs: 60000,
       async execute(args, { session, turnPage }) {
-        const k = turnPage ? turnPage.kmeans : buildKmeansState()
+        const { kmeans: k, kmeansRaster: raster, hasKmeans } = turnPage
         if (!k) {
-          return (turnPage ? turnPage.hasKmeans : hasKmeansContext())
-            ? notComputed(
-                'KMeans clustering',
-                turnPage
-                  ? 'Ask for a new question after KMeans has completed.'
-                  : 'Ask the user to enable UMAP / KMeans and run KMeans clustering, then call this again.',
-              )
+          return hasKmeans
+            ? 'KMeans clustering had not been computed on this page when the question was asked. ' +
+                'Ask the user to enable UMAP / KMeans, run KMeans clustering, then send a new question.'
             : unavailable('KMeans clustering')
         }
-        const raster = turnPage ? turnPage.kmeansRaster : getKmeansRaster()
         let image: ToolImage | undefined
         if (raster && args.withImage !== false) {
           // 图例和图像前景是同一批簇：选中的
@@ -943,9 +845,6 @@ export function apply(ctx: Context) {
    * 作用：聚类 zarr 是否已加载（ready，另有 error 优先于 computing/ready）、后端任务
    * 是否计算中、栅格尺寸、叠加当前是否显示。附图为 UMAP 叠加 PNG（透明背景；前景
    * 由嵌入坐标决定，不由颜色决定）。讨论 UMAP 降维/空间聚类前先调用。
-   *
-   * 参数：
-   * - withImage (boolean, 可选)：附带叠加图，默认 true
    */
   ctx.tools.register(
     defineTool({
@@ -967,9 +866,8 @@ export function apply(ctx: Context) {
       },
       timeoutMs: 60000,
       async execute(args, { session, turnPage }) {
-        const u = turnPage ? turnPage.umap : buildUmapState()
+        const { umap: u, umapRaster: raster } = turnPage
         if (!u) return unavailable('UMAP clustering overlay')
-        const raster = turnPage ? turnPage.umapRaster : getUmapRaster()
         const image =
           raster && args.withImage !== false
             ? overlayImage({ ...raster, mask: raster.occupancy }, 'UMAP overlay')
@@ -986,11 +884,6 @@ export function apply(ctx: Context) {
    * 作用：仅 continuous 模式。默认窗口 rank 1–10；offset 可达任意 rank（rank 20–30
    * = offset 19 + limit 11）；mzMin/mzMax 在排序前过滤谱段。无谱数据时返回提示而非
    * 抛错。返回 {window:{total,offset,returned,nextOffset}, peaks}。
-   *
-   * 参数：
-   * - offset (integer, 可选)：强度排序的零基窗口起点，默认 0
-   * - limit (integer, 可选)：窗口大小，默认 10、页 cap 25
-   * - mzMin / mzMax (number, 可选)：含端的 m/z 过滤下/上界（mzMin ≤ mzMax）
    */
   ctx.tools.register(
     defineTool({
@@ -1003,11 +896,7 @@ export function apply(ctx: Context) {
         '19 + limit 11). mzMin/mzMax filter the spectrum before ranking (inclusive bounds). Returns ' +
         '{window:{total,offset,returned,nextOffset},peaks}; continue with nextOffset.',
       parameters: {
-        offset: {
-          type: 'integer',
-          description: 'Zero-based start into the intensity ranking (any rank; default 0).',
-        },
-        limit: { type: 'integer', description: 'Window size, default 10, page cap 25.' },
+        ...peakWindowParameters,
         mzMin: { type: 'number', description: 'Inclusive lower m/z bound applied before ranking.' },
         mzMax: { type: 'number', description: 'Inclusive upper m/z bound; must be ≥ mzMin.' },
       },
@@ -1015,15 +904,16 @@ export function apply(ctx: Context) {
         if (args.mzMin != null && args.mzMax != null && args.mzMin > args.mzMax)
           throw new Error('mzMin must be at most mzMax')
         const { offset, limit } = resolveRankWindow(args.offset, args.limit)
-        const { window, peaks } = buildMeanSpectrumPeakWindow(
+        const page = buildMeanSpectrumPeakWindow(
+          exec.turnPage,
           offset,
           limit,
           args.mzMin,
           args.mzMax,
-          exec.turnPage,
         )
-        if (!window.total) return renderPeaks([])
-        return `${JSON.stringify({ window, peaks })}`
+        return page
+          ? JSON.stringify(page)
+          : 'No spectrum data available (not in continuous mode, or not loaded).'
       },
     }),
   )
@@ -1041,13 +931,6 @@ export function apply(ctx: Context) {
    * 慢网络下可超过一分钟：超时放到 180 s，超时后 chunk 下载仍在后台继续（不绑定工具
    * 的中止信号），所以 timeoutHint 让模型原样再调一次（命中缓存即返回），而不是把该
    * 像素记成读不到。
-   *
-   * 参数：
-   * - offset / limit (integer, 可选)：零基 rank 窗口，默认 0/10、limit cap 25
-   * - withImage (boolean, 可选)：附全谱棒图，默认 true
-   * - pixelIndex (integer, 可选)：零基谱行索引（与 pixelIndices 互斥）
-   * - pixelIndices (integer[], 可选)：1–4 个谱行索引
-   * - x / y (integer, 可选)：1 起采集坐标对，必须成对（与索引选择器互斥）
    */
   ctx.tools.register(
     defineTool({
@@ -1067,11 +950,7 @@ export function apply(ctx: Context) {
         'Pixel spectra are still loading from storage for this dataset and the load continues in the ' +
         'background. Call get_pixel_spectrum again with the same arguments instead of treating the pixel as unreadable.',
       parameters: {
-        offset: {
-          type: 'integer',
-          description: 'Zero-based start into the intensity ranking (any rank; default 0).',
-        },
-        limit: { type: 'integer', description: 'Window size, default 10, page cap 25.' },
+        ...peakWindowParameters,
         withImage: {
           type: 'boolean',
           description:
@@ -1124,7 +1003,7 @@ export function apply(ctx: Context) {
 
         const { pixelIndex, pixelIndices, x, y } = args
         if (pixelIndex == null && !pixelIndices && x == null && y == null) {
-          append(buildPixelSpectrumPeakWindow(offset, limit, exec.turnPage?.pixel, wantImage))
+          append(buildPixelSpectrumPeakWindow(offset, limit, exec.turnPage.pixel, wantImage))
         } else {
           const requestStore = store
           if (!requestStore) throw new Error('Zarr store is unavailable')
@@ -1155,10 +1034,7 @@ export function apply(ctx: Context) {
         }
         return { text: results.join('\n\n'), images: images.length ? images : undefined }
       },
-      output: {
-        render: (_, value) => value.text,
-        images: (_, value) => value.images,
-      },
+      output: textOrImagesOutput,
     }),
   )
 }

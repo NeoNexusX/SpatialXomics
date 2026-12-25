@@ -1,14 +1,13 @@
 /** SXO KEGG snapshot tools. These are independent of the live official tool-kegg client. */
 import type { Context } from '@deepseek-ai/cordis'
 import {
-  defineTool, excerpt, pngToolImage, TOOL_RESULT_CHARS_EVIDENCE,
-  renderBatch, EVIDENCE_BATCH_BUDGET,
+  batchPageParameters, defineTool, excerpt, pngToolImage, textOrImagesOutput, TOOL_RESULT_CHARS_EVIDENCE,
+  mapLimit, renderBatch, EVIDENCE_BATCH_BUDGET, MAX_BATCH_QUERIES,
 } from '../tools'
-import { massShifts, neutralMassRange, PathwayMemberIndex, rankMassHits } from '../tool-kegg'
-import { getAnnotationRows, type TurnPage } from '../../bridge/analysisContext'
-import { rankWindowMeta } from '../../bridge/analysisTypes'
+import { loadedAnnotationRows, massShifts, neutralMassRange, PathwayMemberIndex, rankMassHits } from '../tool-kegg'
+import { rankWindowMeta, type AnnotationRow } from '../../bridge/analysisTypes'
 import {
-  mapBounded, normalizeEntryId, SxoKeggClient, sourceLink,
+  normalizeEntryId, SxoKeggClient, sourceLink,
   type BriteNode, type SxoCollection, type SxoCompound, type SxoEntry, type SxoMatch, type SxoPathway,
 } from './client'
 import { errorText } from '@/shared/utils/errorText'
@@ -16,7 +15,10 @@ import { errorText } from '@/shared/utils/errorText'
 export { refdbUrl, refdbXml } from './refdb'
 
 const collection = { type: 'string', required: true, enum: ['compounds', 'reactions', 'pathways', 'brite'] } as const
-const id = { type: 'string', required: true, description: 'One entry id, e.g. C00031, R00001, map00010 or br08001.' } as const
+const batchIds = {
+  ids: { type: 'array', required: true, items: { type: 'string' }, maxItems: MAX_BATCH_QUERIES, description: `1–${MAX_BATCH_QUERIES} entry ids, fetched individually.` },
+  ...batchPageParameters,
+} as const
 const resultWindow = {
   offset: { type: 'integer', description: 'Zero-based result position (default 0).' },
   limit: { type: 'integer', description: 'Page size (default 50, max 200).' },
@@ -74,17 +76,14 @@ function formatSxoEntry(entry: SxoEntry): string {
   return lines.join('\n')
 }
 
-// page = 工具的 offset/limit（输入分页）。不传下去的话 schema 里声明的分页就是摆设：
-// limit=8 仍只出 5 条，模型按脚注带 offset 续取又会拿到同一批。
 async function batchEntries(
-  ids: string[],
+  { ids, ...page }: { ids: string[]; offset?: number; limit?: number },
   collection: SxoCollection,
   signal: AbortSignal,
-  page: { offset?: number; limit?: number } = {},
 ): Promise<string> {
   if (!ids.length) throw new Error('Provide "ids"')
   const client = new SxoKeggClient(signal)
-  const text = await renderBatch(ids, (id) => id, async (value) => {
+  const text = await renderBatch(ids, async (value) => {
     const entry = await client.entry(collection, value, true)
     return entry ? formatSxoEntry(entry) : `No ${collection} entry ${normalizeEntryId(value, collection)} exists in this SXO RefDB snapshot. This is a snapshot lookup miss, not biological absence.`
   }, { ...page, ...EVIDENCE_BATCH_BUDGET, signal })
@@ -138,11 +137,9 @@ export function summarizeBrite(root: BriteNode): BriteSummary {
 }
 
 /** One bounded continuation; never pretend a page's counts cover an unscanned pathway. */
-export async function sxoKeggPathwayAnnotations(pathwayId: string, signal: AbortSignal, memberOffset = 0, turn?: TurnPage): Promise<string> {
+export async function sxoKeggPathwayAnnotations(pathwayId: string, rows: AnnotationRow[], memberOffset: number, signal: AbortSignal): Promise<string> {
   const map = normalizeEntryId(pathwayId, 'pathways')
   if (!Number.isInteger(memberOffset) || memberOffset < 0) throw new Error('memberOffset must be a non-negative integer')
-  const rows = getAnnotationRows(turn)
-  if (!rows?.length) throw new Error('Annotation data is unavailable; load annotations before scanning a pathway')
   const client = new SxoKeggClient(signal)
   const pathway = await client.entry<SxoPathway>('pathways', map)
   const members = pathway!.compounds.map((entry) => entry.id).sort()
@@ -154,7 +151,7 @@ export async function sxoKeggPathwayAnnotations(pathwayId: string, signal: Abort
   const missing: string[] = []
   const failed: { id: string; error: string }[] = []
   let scanned = 0
-  await mapBounded(selected, async (id) => {
+  await mapLimit(selected, 3, signal, async (id) => {
     if (scanned > 0 && Date.now() > deadline) return
     try {
       const entry = await client.entry<SxoCompound>('compounds', id, true)
@@ -165,7 +162,7 @@ export async function sxoKeggPathwayAnnotations(pathwayId: string, signal: Abort
       failed.push({ id, error: errorText(error) })
     }
     scanned++
-  }, signal)
+  })
   // Formula-only candidates stay in the total even when another row confirms the same
   // compound by id/name. This avoids hiding isomer ambiguity.
   const { matches, confirmed, formulaOnly } = index.matchRows(rows)
@@ -212,30 +209,30 @@ export function apply(ctx: Context) {
     ctx.tools.register(defineTool({
       name: tool, category: 'biology', timeoutMs: 60_000, maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
       description: `DEFAULT ${collection} DETAIL SOURCE: use the SXO RefDB KEGG snapshot before live official KEGG. JSON-derived names, annotations and associations; each id is fetched individually (no official 10-id get batching). Supports prefix forms where appropriate. ${collection === 'compounds' ? 'Includes formula, exact/molecular mass, comments, pathway/reaction links and BRITE paths; no DBLINKS/HMDB cross-reference field is available.' : 'Includes names, definition, equation, remark, comment and linked compounds/pathways.'} Batch with ids (at most 25); a missing item does not discard other results. Fall back to the corresponding live official tool only on a snapshot miss/unavailability or when current official data is specifically required.`,
-      parameters: { ids: { type: 'array', required: true, items: { type: 'string' }, maxItems: 25, description: '1–25 entry ids, fetched individually.' }, offset: { type: 'integer', description: 'Input start (default 0).' }, limit: { type: 'integer', description: 'Input page size (default 5, max 8).' } },
-      execute: (args, exec) => batchEntries(args.ids, collection, exec.signal, args),
+      parameters: batchIds,
+      execute: (args, exec) => batchEntries(args, collection, exec.signal),
     }))
   }
 
   ctx.tools.register(defineTool({
     name: 'sxo_kegg_pathway', category: 'biology', timeoutMs: 60_000, maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
     description: 'DEFAULT PATHWAY SOURCE: use the SXO RefDB KEGG snapshot before live official KEGG. Each map id is a separate request; only map##### is supported, not organism-specific hsa#####. Returns class, description, member compounds and reactions. Add withImage=true for exactly one id to attach the stored pathway PNG. The diagram is not quantitative evidence. Use kegg_pathway only after a snapshot miss/unavailability or when current official data is specifically required.',
-    parameters: { ids: { type: 'array', required: true, items: { type: 'string' }, maxItems: 25, description: '1–25 reference map ids.' }, offset: { type: 'integer', description: 'Input start (default 0).' }, limit: { type: 'integer', description: 'Input page size (default 5, max 8).' }, withImage: { type: 'boolean', description: 'Attach one map PNG; requires exactly one id and no input pagination.' } },
+    parameters: { ...batchIds, withImage: { type: 'boolean', description: 'Attach one map PNG; requires exactly one id and no input pagination.' } },
     async execute(args, exec) {
       if (args.withImage && (args.ids.length !== 1 || args.offset !== undefined || args.limit !== undefined)) throw new Error('withImage requires exactly one id without offset/limit')
-      const text = await batchEntries(args.ids, 'pathways', exec.signal, args)
+      const text = await batchEntries(args, 'pathways', exec.signal)
       if (!args.withImage) return text
       const map = normalizeEntryId(args.ids[0]!, 'pathways')
       const bytes = await new SxoKeggClient(exec.signal).pathwayImage(map)
       return { text, images: [pngToolImage(bytes, `SXO RefDB KEGG pathway ${map}`)] }
     },
-    output: { render: (_args, value) => typeof value === 'string' ? value : value.text, images: (_args, value) => typeof value === 'string' ? undefined : value.images },
+    output: textOrImagesOutput,
   }))
 
   ctx.tools.register(defineTool({
     name: 'sxo_kegg_tree', category: 'biology', timeoutMs: 60_000, maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
     description: 'Read one BRITE hierarchy from the SXO RefDB KEGG snapshot using its metadata endpoint and /tree endpoint. Always returns br##### metadata plus a bounded tree preview, node/entry counts and entry types. A truncated preview is not the complete tree. Leaf entry_type may be drug, enzyme or another unsupported detail collection; do not fetch those as compounds.',
-    parameters: { entryId: { ...id, description: 'One BRITE hierarchy id, e.g. br08001 or br:br08001.' } },
+    parameters: { entryId: { type: 'string', required: true, description: 'One BRITE hierarchy id, e.g. br08001 or br:br08001.' } },
     async execute(args, exec) {
       const client = new SxoKeggClient(exec.signal)
       const entry = await client.entry('brite', args.entryId)
@@ -247,7 +244,7 @@ export function apply(ctx: Context) {
   ctx.tools.register(defineTool({
     name: 'sxo_kegg_link', category: 'biology', timeoutMs: 60_000, maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
     description: 'Read links for ONE entry in the SXO RefDB KEGG snapshot. Collections are compounds, reactions, pathways and brite; compound↔pathway, compound↔reaction, reaction↔pathway and compound↔brite relationships are stored. Some combinations have no source data and may be empty or unavailable; no species databases, modules or glycans. Returns source/target JSON-derived pairs, not official TXT.',
-    parameters: { collection, entryId: { ...id }, target: collection },
+    parameters: { collection, entryId: { type: 'string', required: true, description: 'One entry id, e.g. C00031, R00001, map00010 or br08001.' }, target: collection },
     async execute(args, exec) {
       const client = new SxoKeggClient(exec.signal)
       const entry = normalizeEntryId(args.entryId, args.collection)
@@ -276,6 +273,6 @@ export function apply(ctx: Context) {
     name: 'sxo_kegg_pathway_reverse_search', category: 'biology', timeoutMs: 180_000, maxResultChars: TOOL_RESULT_CHARS_EVIDENCE,
     description: 'DEFAULT PATHWAY REVERSE SEARCH: given one SXO RefDB reference pathway, reverse-search EVERY loaded annotation row for members. This is not just pathway detail/membership lookup. Fetches its compounds and individual compound details (up to 100 members per call), then grades evidence per KEGG id: id > exact name > formula. Formula-only hits are isomer candidates. No DBLINKS/HMDB cross-references exist in this snapshot, so no HMDB-id matching is claimed. While nextMemberOffset is not null, continue with memberOffset=nextMemberOffset and union member ids across pages; counts of a page with scanComplete=false are lower bounds. A completed zero-match result is a result, not a reason to repeat with live KEGG. Descriptive co-membership, not enrichment, activity or biological absence.',
     parameters: { pathwayId: { type: 'string', required: true, description: 'Reference map id, e.g. map00010 or path:map00010.' }, memberOffset: { type: 'integer', description: 'Sorted member start (default 0); continue with the returned nextMemberOffset.' } },
-    execute: (args, exec) => sxoKeggPathwayAnnotations(args.pathwayId, exec.signal, args.memberOffset ?? 0, exec.turnPage),
+    execute: (args, exec) => sxoKeggPathwayAnnotations(args.pathwayId, loadedAnnotationRows(exec.turnPage), args.memberOffset ?? 0, exec.signal),
   }))
 }

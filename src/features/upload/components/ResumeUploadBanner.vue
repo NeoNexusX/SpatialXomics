@@ -28,7 +28,7 @@ defineEmits<{
     class="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-950"
   >
     <div class="flex items-start gap-2.5">
-      <SvgIcon type="info" class="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+      <SvgIcon type="info" class="mt-[0.19em] shrink-0 text-blue-600 dark:text-blue-400" />
 
       <!-- min-w-0 让长文件名在这里换行，而不是把整个卡片撑开 -->
       <div class="flex min-w-0 flex-1 flex-col gap-2">

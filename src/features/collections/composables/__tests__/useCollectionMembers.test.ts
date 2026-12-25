@@ -12,7 +12,7 @@ vi.mock('../../api/collectionApi', () => ({
   removeMembers: vi.fn(),
   reorderMembers: vi.fn(),
   updateCollection: vi.fn(),
-  collectionErrorMessage: (err: any, fallback: string) => err?.message || fallback,
+  collectionErrorMessage: (err: Error | undefined, fallback: string) => err?.message || fallback,
 }))
 
 import {

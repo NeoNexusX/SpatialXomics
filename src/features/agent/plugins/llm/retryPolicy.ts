@@ -136,7 +136,6 @@ export function nextRetryDelayMs(
   policy: ResolvedRetryPolicy,
   retry: number,
   failure: LlmFailure,
-  random: () => number = Math.random,
 ): number | undefined {
   if (failure.code === LlmCode.INVALID_REQUEST || failure.status === 400 || failure.status === 422)
     return undefined
@@ -146,5 +145,5 @@ export function nextRetryDelayMs(
   if (after !== undefined && Number.isFinite(after) && after > 0) {
     return after > policy.maxDelayMs ? undefined : after
   }
-  return backoffDelayMs(policy, retry, random)
+  return backoffDelayMs(policy, retry)
 }

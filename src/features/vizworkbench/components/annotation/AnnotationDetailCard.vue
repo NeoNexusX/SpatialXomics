@@ -111,7 +111,7 @@ const { copy } = useCopyToClipboard()
           <OriginBadge :origin="moleculeOrigin(molecule)" molecule />
         </div>
         <div class="mt-1 flex items-center gap-2 font-mono text-base-content/60">
-          <span class="annotation-adduct badge badge-sm shrink-0">{{
+          <span class="badge badge-sm shrink-0 kawaru-text-68">{{
             adductDisplay(ion.adduct)
           }}</span>
           <span
@@ -140,7 +140,7 @@ const { copy } = useCopyToClipboard()
       <IconButton
         v-if="pinned"
         icon="close"
-        :title="$t('vizworkbench.annotation.close')"
+        :title="$t('common.action.close')"
         @click="emit('close')"
       />
     </div>
@@ -214,7 +214,7 @@ const { copy } = useCopyToClipboard()
         class="mb-2 flex cursor-help items-center gap-1 text-base-content/60"
         :title="$t('vizworkbench.annotation.samePeakNote')"
       >
-        <SvgIcon type="layers" class="h-4 w-4" />
+        <SvgIcon type="layers" />
         {{ $t('vizworkbench.annotation.samePeakTitle') }}
       </div>
       <ul class="space-y-1.5">
@@ -278,10 +278,3 @@ const { copy } = useCopyToClipboard()
     </div>
   </div>
 </template>
-
-<style scoped>
-/* badge-sm 与详情卡中的辅助文字保持同一字号。 */
-.annotation-adduct {
-  font-size: 0.6875rem;
-}
-</style>

@@ -31,7 +31,7 @@ const AgentWorkspace = defineAsyncComponent({
           'button',
           {
             type: 'button',
-            class: 'btn btn-sm btn-primary rounded-full',
+            class: 'btn btn-sm btn-primary rounded-full kawaru-text-75',
             onClick: () => location.reload(),
           },
           t('common.action.refresh'),
@@ -40,7 +40,7 @@ const AgentWorkspace = defineAsyncComponent({
           'button',
           {
             type: 'button',
-            class: 'btn btn-sm btn-ghost rounded-full',
+            class: 'btn btn-sm btn-ghost rounded-full kawaru-text-75',
             onClick: () => (show.value = false),
           },
           t('common.action.close'),
@@ -88,9 +88,9 @@ watch(show, (open) => {
     <div
       v-for="handle in RESIZE_HANDLES"
       :key="handle.direction"
-      class="absolute"
+      class="absolute touch-none"
       :class="handle.position"
-      @mousedown.stop="startResize($event, handle.direction)"
+      @pointerdown="startResize($event, handle.direction)"
     ></div>
   </div>
 </template>

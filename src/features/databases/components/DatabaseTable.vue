@@ -104,7 +104,7 @@ async function handleDownload() {
       <SearchInput
         :model-value="keyword"
         :placeholder="source.searchPlaceholder()"
-        class="w-full sm:w-72"
+        class="w-full sm:w-[17em]"
         @update:model-value="(v) => emit('update:keyword', v)"
         @search="emit('search')"
       />
@@ -169,7 +169,7 @@ async function handleDownload() {
         @click="handleDownload"
       >
         <span v-if="downloading" class="loading loading-spinner loading-sm"></span>
-        <SvgIcon v-else type="download" class="h-4 w-4" />
+        <SvgIcon v-else type="download" />
         {{ source.download.label() }}
       </button>
     </template>
@@ -190,7 +190,7 @@ async function handleDownload() {
           :aria-label="col.label()"
           @click="pubchemQuery = String(row[col.pubchemField] ?? '').trim()"
         >
-          <SvgIcon type="search" class="h-5 w-5" />
+          <SvgIcon type="search" class="size-5" />
         </button>
 
         <a
@@ -202,7 +202,7 @@ async function handleDownload() {
           :title="$t('databases.hmdb.openEntry')"
           :aria-label="col.label()"
         >
-          <SvgIcon type="share" class="h-5 w-5" />
+          <SvgIcon type="share" class="size-5" />
         </a>
 
         <div v-else class="flex min-w-0 items-center justify-center gap-1">
@@ -217,7 +217,7 @@ async function handleDownload() {
             :aria-label="$t('common.action.copy')"
             @click="copy(String(row[col.key]))"
           >
-            <SvgIcon type="duplicate" class="h-4 w-4" />
+            <SvgIcon type="duplicate" class="size-4" />
           </button>
         </div>
       </td>

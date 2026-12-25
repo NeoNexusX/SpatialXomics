@@ -35,6 +35,14 @@ it('shows the full file name, type, status and size of each member', () => {
   expect(text).toContain('2.0 KB')
 })
 
+it('offers a second remove button for phones once a member is selected', async () => {
+  const w = mountList({ manageMode: true })
+  expect(w.findAll('.btn-error')).toHaveLength(0)
+  await w.findAll('input[type="checkbox"]')[1]!.trigger('change')
+  await w.get('.btn-error').trigger('click')
+  expect(w.emitted('remove')).toEqual([[['pid0000000000001']]])
+})
+
 describe('CollectionMemberList 调序控件门控', () => {
   it('manageMode 下浏览态（未开 Edit）不显示调序控件，但显示多选框', () => {
     const w = mountList({ manageMode: true, editMode: false })

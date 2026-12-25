@@ -1,5 +1,5 @@
 import { computed, reactive, ref, watch } from 'vue'
-import { getColormapStops } from '@/shared/viz/colormapLut'
+import { colormapGradient } from '@/shared/viz/colormapLut'
 import { formatIntensity } from '../utils/formatIntensity'
 import type { ZarrSession } from './useZarrIonImage'
 
@@ -79,19 +79,15 @@ export function useIonImageDisplay(zarr: ZarrSession) {
 
   const span = computed(() => globalMax.value - globalMin || 1)
 
+  /** Colors run between the two handles; outside them the first and last color continue. */
   const gradientCss = computed(() => {
-    const stops = getColormapStops(colormap.value).map((color) => `rgb(${color.join(' ')})`)
-    const darkest = stops[0]!
-    const brightest = stops[stops.length - 1]!
-    const lo = ((displayMin.value - globalMin) / span.value) * 100
-    const hi = ((displayMax.value - globalMin) / span.value) * 100
-    const inner = stops
-      .map((color, index) => {
-        const pct = lo + ((hi - lo) * index) / (stops.length - 1)
-        return `${color} ${pct}%`
-      })
-      .join(', ')
-    return `linear-gradient(to top, ${darkest} 0%, ${darkest} ${lo}%, ${inner}, ${brightest} ${hi}%, ${brightest} 100%)`
+    const percent = (value: number) => ((value - globalMin) / span.value) * 100
+    return colormapGradient(
+      colormap.value,
+      'to top',
+      percent(displayMin.value),
+      percent(displayMax.value),
+    )
   })
 
   const intensityHistogram = computed(() => {

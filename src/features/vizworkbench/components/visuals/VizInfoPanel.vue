@@ -44,7 +44,7 @@
 
     <!-- ─── 强度：直方图、显示上下限与 Gamma 都在调「强度 → 颜色」的映射，
          多离子叠加时一起置灰（同一句提示） ─── -->
-    <CollapsibleSection :title="$t('vizworkbench.info.intensity')" class="mt-5">
+    <CollapsibleSection :title="$t('vizworkbench.spectrum.intensity')" class="mt-5">
       <div class="space-y-3 text-base-content">
         <div>
           <div class="relative h-[5em] rounded border border-base-content/50 bg-base-200">

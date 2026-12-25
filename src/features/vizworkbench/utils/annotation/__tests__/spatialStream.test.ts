@@ -136,7 +136,7 @@ describe('AnnotationSession.applyImage', () => {
     const { session, result } = newSession()
     const { ions, pairR } = deliverAll(session, result, axesOf(result))
     const { minPixels } = CONFIG
-    const clipOf = (axis: number) => hotspotClip(imageFor(axis), 99)
+    const clipOf = (axis: number) => hotspotClip(imageFor(axis))
     const chaosOf = (axis: number) => {
       const clip = clipOf(axis)
       const chaos = countNonZero(clip) < minPixels ? 0 : (measureOfChaos(clip, W, H) ?? 0)

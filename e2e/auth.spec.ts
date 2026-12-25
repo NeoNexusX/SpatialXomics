@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { signIn, signInAndSave } from './utils.js'
 
 /**
  * Auth E2E 测试
@@ -27,21 +28,10 @@ test.describe('Unauthenticated', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
   // ── 登录 ──
-  // 账号密码与 auth.setup.ts 保持一致，从环境变量读取（CI: GitHub Secrets，本地: 当前 shell export）
 
   test('can login with valid credentials', async ({ page }) => {
-    const username = process.env.E2E_USERNAME
-    const password = process.env.E2E_PASSWORD
-    if (!username || !password) {
-      throw new Error('缺少 E2E_USERNAME / E2E_PASSWORD，请在 CI secrets 或当前 shell 中 export')
-    }
-
     await page.goto('/login')
-
-    await page.fill('input[placeholder="Username"]', username)
-    await page.fill('input[placeholder="Password"]', password)
-
-    await page.click('button:has-text("Sign In")')
+    await signIn(page)
 
     // 成功 toast + 跳转到默认落地页。每个项目的第一条用例赶上浏览器冷启动，
     // 登录请求又要走真实后端，默认 5s 不够（webkit 上偶发）
@@ -135,12 +125,6 @@ test.describe('Authenticated', () => {
   // ── 登出（放本组最后：真实调用 POST /logout，可能吊销共享 token）──
 
   test('logout — clears the session and redirects to login', async ({ page }) => {
-    const username = process.env.E2E_USERNAME
-    const password = process.env.E2E_PASSWORD
-    if (!username || !password) {
-      throw new Error('缺少 E2E_USERNAME / E2E_PASSWORD，请在 CI secrets 或当前 shell 中 export')
-    }
-
     await page.goto('/profile')
     await expect(page.getByText('Quota Usage')).toBeVisible()
 
@@ -162,13 +146,6 @@ test.describe('Authenticated', () => {
     // 登出真实调用 POST /logout：若后端吊销 token，.auth/user.json 里的旧 token
     // 就失效了，本轮后续所有已登录测试（本文件及其它 spec）都会 401。这里用
     // 同一账号重新登录，并拿新会话覆写共享状态文件（workers:1 顺序执行，无并发写）。
-    // login() 在跳转前就把 token 写进 localStorage，waitForURL 返回即可保存；
-    // h1 断言只是确认应用带会话正常启动了。
-    await page.fill('input[placeholder="Username"]', username)
-    await page.fill('input[placeholder="Password"]', password)
-    await page.click('button:has-text("Sign In")')
-    await page.waitForURL(/\/(datasets|profile)/)
-    await expect(page.locator('h1').first()).toBeVisible({ timeout: 10_000 })
-    await page.context().storageState({ path: '.auth/user.json' })
+    await signInAndSave(page)
   })
 })

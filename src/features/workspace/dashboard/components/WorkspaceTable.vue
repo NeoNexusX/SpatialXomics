@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 import { t } from '@/i18n'
+import FileName from '@/shared/components/FileName.vue'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
 import { parseUtcDate } from '@/shared/utils/date'
 import type { VizWorkbenchState } from '@/shared/utils/processRun'
 import type { TaskRow } from '../composables/useWorkspaceDashboard'
 import MethodBadges from './MethodBadges.vue'
 
-/** 处理任务列表：桌面端是表格，手机端是卡片 */
+/** 处理任务列表：宽屏是表格，窄屏放不下 8 列，改用卡片 */
 defineProps<{ rows: TaskRow[]; loading: boolean }>()
 
 const emit = defineEmits<{
@@ -28,7 +29,7 @@ function canDelete(row: TaskRow): boolean {
 
 function openRow(row: TaskRow) {
   if (row.status === 'failed') {
-    emit('view-error', row.errorMessage || t('workspace.table.unknownError'))
+    emit('view-error', row.errorMessage || t('common.state.unknownError'))
     return
   }
   const state: VizWorkbenchState = {
@@ -53,24 +54,25 @@ function openRow(row: TaskRow) {
     </div>
 
     <template v-else>
-      <div class="hidden md:block w-full overflow-x-auto">
+      <div class="hidden lg:block w-full overflow-x-auto">
         <table class="table w-full table-fixed min-w-[900px]">
+          <!-- 1280 以下多分一些给任务号和状态，免得被截断 -->
           <colgroup>
-            <col style="width: 12%" />
-            <col style="width: 20%" />
-            <col style="width: 22%" />
-            <col style="width: 11%" />
-            <col style="width: 11%" />
-            <col style="width: 12%" />
-            <col style="width: 6%" />
-            <col style="width: 6%" />
+            <col class="w-[15%] xl:w-[12%]" />
+            <col class="w-[18%] xl:w-[20%]" />
+            <col class="w-[21%] xl:w-[22%]" />
+            <col class="w-[10.5%] xl:w-[11%]" />
+            <col class="w-[10.5%] xl:w-[11%]" />
+            <col class="w-[13%] xl:w-[12%]" />
+            <col class="w-[5.5%] xl:w-[6%]" />
+            <col class="w-[6.5%] xl:w-[6%]" />
           </colgroup>
           <thead>
             <tr class="kawaru-text-87 text-base-content/70">
               <th class="text-center py-3 px-2">{{ $t('workspace.table.process') }}</th>
-              <th class="text-center py-3 px-2">{{ $t('workspace.table.dataset') }}</th>
+              <th class="text-center py-3 px-2">{{ $t('common.field.dataset') }}</th>
               <th class="text-center py-3 px-2">{{ $t('workspace.table.methods') }}</th>
-              <th class="text-center py-3 px-2">{{ $t('workspace.table.created') }}</th>
+              <th class="text-center py-3 px-2">{{ $t('common.field.created') }}</th>
               <th class="text-center py-3 px-2">{{ $t('workspace.table.finished') }}</th>
               <th class="text-center py-3 px-2">{{ $t('common.field.status') }}</th>
               <th class="text-center py-3 px-1">{{ $t('common.action.view') }}</th>
@@ -84,7 +86,11 @@ function openRow(row: TaskRow) {
               class="hover:bg-base-300 transition-colors kawaru-text-87 text-center"
             >
               <td class="font-medium truncate py-3 px-2" :title="r.name">{{ r.name }}</td>
-              <td class="truncate py-3 px-2" :title="r.dataset">{{ r.dataset }}</td>
+              <td class="py-3 px-2" :title="r.dataset">
+                <div class="line-clamp-2 wrap-anywhere text-balance">
+                  <FileName :name="r.dataset" />
+                </div>
+              </td>
               <td class="py-3 px-2"><MethodBadges :methods="r.methods" class="justify-center" /></td>
               <td class="py-3 px-2 kawaru-text-75 text-base-content/60">
                 <div>{{ r.createdDate }}</div>
@@ -98,22 +104,22 @@ function openRow(row: TaskRow) {
               <td class="py-3 px-1">
                 <button
                   v-if="r.status !== 'processing'"
-                  class="btn btn-ghost btn-sm btn-circle hover:bg-base-200 kawaru-text-75"
+                  class="btn btn-ghost btn-sm btn-circle hover:bg-base-200"
                   :aria-label="$t('common.action.view')"
                   @click="openRow(r)"
                 >
-                  <SvgIcon type="chevron_right" class="w-6 h-6 text-base-content/60" />
+                  <SvgIcon type="chevron_right" class="size-5 text-base-content/60" />
                 </button>
                 <span v-else class="text-base-content/30">—</span>
               </td>
               <td class="py-3 px-1">
                 <button
                   v-if="canDelete(r)"
-                  class="btn btn-ghost btn-sm btn-circle hover:bg-error/10 hover:text-error kawaru-text-75"
+                  class="btn btn-ghost btn-sm btn-circle hover:bg-error/10 hover:text-error"
                   :aria-label="$t('common.action.delete')"
                   @click="emit('delete', r.id)"
                 >
-                  <SvgIcon type="trash" class="w-5 h-5 text-base-content/50" />
+                  <SvgIcon type="trash" class="size-5 text-base-content/50" />
                 </button>
                 <span v-else class="text-base-content/30">—</span>
               </td>
@@ -122,7 +128,7 @@ function openRow(row: TaskRow) {
         </table>
       </div>
 
-      <div class="md:hidden flex flex-col divide-y divide-base-200">
+      <div class="lg:hidden flex flex-col divide-y divide-base-200">
         <div v-for="r in rows" :key="r.id" class="p-4 flex flex-col gap-2">
           <div class="flex items-center justify-between gap-2">
             <h3 class="font-semibold kawaru-text-100 truncate flex-1 min-w-0" :title="r.name">
@@ -134,11 +140,11 @@ function openRow(row: TaskRow) {
           <dl
             class="grid grid-cols-[4rem_minmax(0,1fr)] gap-x-2 gap-y-1 pl-0.5 kawaru-text-87 text-base-content/70 [&>dt]:text-base-content/40"
           >
-            <dt>{{ $t('workspace.table.dataset') }}</dt>
-            <dd class="truncate" :title="r.dataset">{{ r.dataset }}</dd>
+            <dt>{{ $t('common.field.dataset') }}</dt>
+            <dd class="wrap-anywhere"><FileName :name="r.dataset" /></dd>
             <dt>{{ $t('workspace.table.methods') }}</dt>
             <dd><MethodBadges :methods="r.methods" /></dd>
-            <dt>{{ $t('workspace.table.created') }}</dt>
+            <dt>{{ $t('common.field.created') }}</dt>
             <dd>{{ r.createdDate }} {{ r.createdTime }}</dd>
             <template v-if="r.finishedDate">
               <dt>{{ $t('workspace.table.finished') }}</dt>
@@ -152,7 +158,7 @@ function openRow(row: TaskRow) {
               class="btn btn-ghost btn-sm kawaru-text-75"
               @click="openRow(r)"
             >
-              <SvgIcon type="chevron_right" class="w-5 h-5" />
+              <SvgIcon type="chevron_right" class="size-4" />
               {{ $t('common.action.view') }}
             </button>
             <button
@@ -160,7 +166,7 @@ function openRow(row: TaskRow) {
               class="btn btn-ghost btn-sm text-error/70 hover:text-error hover:bg-error/10 kawaru-text-75"
               @click="emit('delete', r.id)"
             >
-              <SvgIcon type="trash" class="w-4 h-4" />
+              <SvgIcon type="trash" class="size-4" />
               {{ $t('common.action.delete') }}
             </button>
           </div>

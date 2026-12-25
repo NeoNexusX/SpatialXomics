@@ -42,10 +42,6 @@ export function apply(ctx: Context) {
    * 数据库结果；全文已写入会话存储）。长存档分窗返回：每次 ≤ARCHIVE_WINDOW_CHARS
    * 字符 + nextOffset 续读指针；本工具 maxResultChars 提到 Evidence 上限，读回内容
    * 不会被 ToolRuntime 再截一次。存档不存在/过期/OPFS 不可用时返回提示而非报错。
-   *
-   * 参数：
-   * - archiveId (string, 必填)：截断桩中的存档 id
-   * - offset (integer, 可选)：起始字符偏移，默认 0；用上次返回的 nextOffset 续读
    */
   ctx.tools.register(
     defineTool({

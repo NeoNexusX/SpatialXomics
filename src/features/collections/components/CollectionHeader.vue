@@ -10,7 +10,7 @@ defineProps<{ name: string; title?: string | null }>()
         to="/collections"
         class="inline-flex items-center gap-1 kawaru-text-87 text-base-content/60 hover:text-primary transition-colors"
       >
-        <SvgIcon type="back" class="w-[0.9em] h-[0.9em]" />
+        <SvgIcon type="back" />
         {{ $t('common.page.collections') }}
       </router-link>
       <h1

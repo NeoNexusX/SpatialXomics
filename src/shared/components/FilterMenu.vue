@@ -57,7 +57,7 @@ function submit(source: FilterValues) {
     class="flex w-full sm:w-auto items-center justify-center gap-2 bg-base-100 dark:bg-slate-800 border border-base-300 text-base-content h-10 px-4 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors kawaru-text-100 font-medium"
     @click="open = !open"
   >
-    <SvgIcon type="plus" class="w-[1.1em] h-[1.1em]" />
+    <SvgIcon type="plus" />
     {{ $t('common.filter.add') }}
   </button>
 
@@ -90,7 +90,7 @@ function submit(source: FilterValues) {
           <input
             v-else
             v-model="values[field.key]"
-            class="w-full mt-1 p-2 rounded border border-base-300 bg-base-200 kawaru-text-87"
+            class="input input-bordered w-full kawaru-text-95"
             :placeholder="field.placeholder ?? field.label"
           />
         </div>

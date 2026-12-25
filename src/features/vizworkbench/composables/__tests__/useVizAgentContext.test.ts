@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { defineComponent, reactive } from 'vue'
 import { mount } from '@vue/test-utils'
 import {
-  getSelectedIon,
-  hasAnnotationContext,
+  buildPageState,
+  captureTurnPage,
   registerContextProviders,
   unregisterContextProviders,
 } from '@/features/agent/bridge/analysisContext'
@@ -225,10 +225,10 @@ describe('useVizAgentContext', () => {
         },
       }),
     )
-    expect(getSelectedIon()?.mz).toBe(445.05)
+    expect(buildPageState().selectedIon?.mz).toBe(445.05)
 
     page.unmount()
-    expect(getSelectedIon()).toBeNull()
-    expect(hasAnnotationContext()).toBe(true)
+    expect(buildPageState().selectedIon).toBeUndefined()
+    expect(captureTurnPage(undefined).annotations).not.toBeNull()
   })
 })

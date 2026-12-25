@@ -268,7 +268,7 @@ function cancelEnable() {
               :disabled="clustering.kmeansComputing || kTarget <= K_MIN"
               @click="stepK(-1)"
             >
-              <SvgIcon type="minus" />
+              <SvgIcon type="minus" class="size-4" />
             </button>
             <!-- daisyUI 的 .input-xs 给隐藏的微调箭头留了 -0.75rem 右外边距，px-0 时会把
                  数字挤偏右，所以箭头的外边距要清零 -->
@@ -292,7 +292,7 @@ function cancelEnable() {
               :disabled="clustering.kmeansComputing || kTarget >= K_MAX"
               @click="stepK(1)"
             >
-              <SvgIcon type="plus" />
+              <SvgIcon type="plus" class="size-4" />
             </button>
           </div>
           <button
@@ -449,7 +449,7 @@ function cancelEnable() {
         open
         :title="$t('vizworkbench.overlay.umapTitle')"
         :message="$t('vizworkbench.overlay.umapMessage')"
-        :confirm-label="$t('vizworkbench.overlay.continue')"
+        :confirm-label="$t('common.action.continue')"
         @confirm="confirmEnable"
         @cancel="cancelEnable"
       />

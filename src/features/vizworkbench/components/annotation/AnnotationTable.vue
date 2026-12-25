@@ -238,7 +238,7 @@ const pubchemQuery = ref('')
             class="shrink-0 text-base-content/60"
             :title="$t('vizworkbench.annotation.samePeakHint', { count: ion.samePeak.length })"
           >
-            <SvgIcon type="layers" class="h-4 w-4" />
+            <SvgIcon type="layers" />
           </span>
           <span
             class="ml-auto shrink-0 font-mono kawaru-text-68"

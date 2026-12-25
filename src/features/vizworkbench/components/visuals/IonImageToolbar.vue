@@ -116,7 +116,7 @@
         >
           <SvgIcon type="download" />
           JPG
-          <SvgIcon type="chevron_down" class="w-[0.8em] h-[0.8em] opacity-60" />
+          <SvgIcon type="chevron_down" class="size-[0.8em] opacity-60" />
         </button>
         <ul
           class="menu dropdown-content w-max rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
@@ -234,7 +234,7 @@ function onToleranceBlur(e: Event) {
   height: 2em;
   min-height: 1rem;
   padding-inline: 0.75em;
-  gap: 0.1em;
+  gap: 0.25em;
 }
 
 /* select 版的流体尺寸，高度与 .btn-fluid 对齐。

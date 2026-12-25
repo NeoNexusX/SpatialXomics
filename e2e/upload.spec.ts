@@ -246,9 +246,7 @@ async function runUploadCase(
   test.setTimeout(timeout)
 
   const found = await runUploadRoundTrip(page, params)
-  if (!found) {
-    test.skip(true, `Target dataset ${params.filename} not found`)
-  }
+  test.skip(!found, `Target dataset ${params.filename} not found`)
 }
 
 test.describe('Upload Round-Trip', () => {

@@ -75,17 +75,22 @@ async function waitUntilFinished(page: Page, row: Locator) {
   }
 }
 
-/** 打开 Workspace 并返回 submit 创建且已完成的任务行；本轮没有创建任务时直接 skip。 */
-async function completedProcessRow(page: Page) {
-  if (!createdProcessId) {
-    // test.skip(true, ...) 抛出 skip 异常结束测试；throw 只为让 TS 收窄类型
-    test.skip(true, '本轮 submit 未创建 Peak Alignment 任务（skip / 创建前失败）')
-    throw new Error('skipped')
-  }
+/** 从 Workspace 打开 submit 创建且已完成的结果；本轮没有创建任务时直接 skip。 */
+async function openCompletedResult(page: Page) {
+  test.setTimeout(VIEW_TEST_TIMEOUT_MS)
+  test.skip(!createdProcessId, '本轮 submit 未创建 Peak Alignment 任务（skip / 创建前失败）')
   await page.goto('/workspace')
-  const row = processRow(page, createdProcessId)
+  const row = processRow(page, createdProcessId!)
   await expect(row.getByText('Completed')).toBeVisible({ timeout: 15_000 })
-  return row
+  await row.getByRole('button', { name: 'View' }).click()
+  await expect(page).toHaveURL(/\/vizworkbench/)
+}
+
+/** 打开新建分析页，数据源切到「我的数据集」，返回列表里的数据集行（点整行即选中） */
+async function openMyDatasets(page: Page): Promise<Locator> {
+  await page.goto('/workspace/new')
+  await page.locator('.tab:has-text("My Datasets")').click()
+  return page.locator('li:has(input[name="selectedDataset"])')
 }
 
 // ============================================================
@@ -119,56 +124,45 @@ test.describe('New Analysis', () => {
   })
 
   test('selecting and switching dataset updates summary panel', async ({ page }) => {
-    await page.goto('/workspace/new')
-    await page.locator('.tab:has-text("My Datasets")').click()
-    await expect(page.locator('.animate-pulse')).toHaveCount(0, { timeout: 15_000 })
+    const rows = await openMyDatasets(page)
 
     // 至少需要 2 个数据集：一条用例同时覆盖"选中"与"切换"
-    const radios = page.locator('input[name="selectedDataset"]')
-    await radios.first().waitFor({ state: 'visible', timeout: 10_000 })
-    const count = await radios.count()
-    if (count < 2) {
-      test.skip(true, `Only ${count} dataset(s), need ≥ 2 to test selection & switching`)
-      return
-    }
+    await rows.first().waitFor({ state: 'visible', timeout: 10_000 })
+    const count = await rows.count()
+    test.skip(count < 2, `Only ${count} dataset(s), need ≥ 2 to test selection & switching`)
 
-    // 选第一个
-    const firstLi = radios.first().locator('..')
-    const firstName = await firstLi.locator('.font-medium').innerText()
-    await firstLi.click()
-    await expect(firstLi.locator('input[type="radio"]')).toBeChecked()
+    // 选第一个。单选框的可访问名称就是数据集文件名
+    const first = rows.first().getByRole('radio')
+    const firstName = (await first.getAttribute('aria-label'))!
+    await rows.first().click()
+    await expect(first).toBeChecked()
 
     // Summary 显示第一个名称；空态消失，Dataset metadata 区域出现（自动回填 MS 设置）
     const summarySection = page.locator('.lg\\:col-span-1')
-    await expect(summarySection.getByText(firstName!.trim())).toBeVisible()
+    await expect(summarySection.getByText(firstName)).toBeVisible()
     await expect(page.getByText('No dataset selected')).toBeHidden()
     await expect(page.getByText('Dataset metadata')).toBeVisible()
 
     // 换选第二个
-    const secondLi = radios.nth(1).locator('..')
-    const secondName = await secondLi.locator('.font-medium').innerText()
-    await secondLi.click()
+    const second = rows.nth(1).getByRole('radio')
+    const secondName = (await second.getAttribute('aria-label'))!
+    await rows.nth(1).click()
 
     // 第二个 radio 选中，第一个取消
-    await expect(secondLi.locator('input[type="radio"]')).toBeChecked()
-    await expect(firstLi.locator('input[type="radio"]')).not.toBeChecked()
+    await expect(second).toBeChecked()
+    await expect(first).not.toBeChecked()
 
     // Summary 更新为第二个名称
-    await expect(summarySection.getByText(secondName!.trim())).toBeVisible()
-    await expect(summarySection.getByText(firstName!.trim())).toBeHidden()
+    await expect(summarySection.getByText(secondName)).toBeVisible()
+    await expect(summarySection.getByText(firstName)).toBeHidden()
   })
 
   test('selecting a preprocessing method enables submit', async ({ page }) => {
-    await page.goto('/workspace/new')
-    await page.locator('.tab:has-text("My Datasets")').click()
-    await expect(page.locator('.animate-pulse')).toHaveCount(0, { timeout: 15_000 })
+    const rows = await openMyDatasets(page)
 
-    // 先选数据集（通过 radio input 定位）
-    const radios = page.locator('input[name="selectedDataset"]')
-    await radios.first().waitFor({ state: 'visible', timeout: 10_000 })
-    const count = await radios.count()
-    const pick = count > 1 ? Math.floor(Math.random() * count) : 0
-    await radios.nth(pick).locator('..').click()
+    // 先选数据集
+    await rows.first().waitFor({ state: 'visible', timeout: 10_000 })
+    await rows.nth(Math.floor(Math.random() * (await rows.count()))).click()
 
     // Start Analysis 仍然 disabled（没选 method）
     await expect(page.getByRole('button', { name: 'Start Analysis' })).toBeDisabled()
@@ -194,9 +188,7 @@ test.describe.serial('Peak Alignment journey', { tag: '@chromium-only' }, () => 
 
   test('submit — creates Peak Alignment task and waits for completion', async ({ page }) => {
     test.setTimeout(ALIGN_TEST_TIMEOUT_MS)
-    await page.goto('/workspace/new')
-    await page.locator('.tab:has-text("My Datasets")').click()
-    await expect(page.locator('.animate-pulse')).toHaveCount(0, { timeout: 15_000 })
+    await openMyDatasets(page)
 
     // 用真实数据集跑算法（不再按文件大小随机挑卡——可能选中 1KB 合成测试文件，
     // 后端解析必然 Failed）。从 ALGO_DATASET_NAMES 里随机选一个，用搜索框按名称过滤后选中。
@@ -216,10 +208,7 @@ test.describe.serial('Peak Alignment journey', { tag: '@chromium-only' }, () => 
       .waitFor({ state: 'visible', timeout: 15_000 })
       .then(() => true)
       .catch(() => false)
-    if (!found) {
-      test.skip(true, `Dataset "${name}" not found on this backend`)
-      return
-    }
+    test.skip(!found, `Dataset "${name}" not found on this backend`)
     await datasetRow.click()
 
     // 明确选中 Peak Alignment，而不是"点最后一个方法"——随机数据集下最后一个方法未必是 align。
@@ -233,10 +222,7 @@ test.describe.serial('Peak Alignment journey', { tag: '@chromium-only' }, () => 
         await expect(alignMethod).toBeVisible({ timeout: 5_000 })
       }
     }
-    if ((await alignMethod.count()) === 0) {
-      test.skip(true, `Dataset "${name}" 不支持 Peak Alignment，无法构建对齐任务`)
-      return
-    }
+    test.skip((await alignMethod.count()) === 0, `Dataset "${name}" 不支持 Peak Alignment，无法构建对齐任务`)
     await alignMethod.click()
 
     const [created] = await Promise.all([
@@ -256,23 +242,19 @@ test.describe.serial('Peak Alignment journey', { tag: '@chromium-only' }, () => 
   })
 
   test('vizworkbench — loads ion image, spectrum, metadata, and responds to click', async ({ page }) => {
-    test.setTimeout(VIEW_TEST_TIMEOUT_MS)
-    const completedRow = await completedProcessRow(page)
-    await completedRow.getByRole('button', { name: 'View' }).click()
-    await expect(page).toHaveURL(/\/vizworkbench/)
+    await openCompletedResult(page)
 
     // header
     await expect(page.locator('h1')).not.toBeEmpty()
     await expect(page.getByText('completed')).toBeVisible()
 
-    // ion image + spectrum 加载完成。UI 文案是 "Loading ion image, please wait a moment..."，
-    // 用正则前缀匹配，同时兼容旧文案（"Loading ion image..."）。
-    await expect(page.getByText(/^Loading ion image/)).not.toBeVisible({ timeout: 30_000 })
-    await expect(page.getByText(/^Loading average spectrum/)).not.toBeVisible({ timeout: 30_000 })
+    // ion image + spectrum 加载完成。平均谱的文案在谱图区和注释面板里各有一处，所以按数量判断
+    await expect(page.getByText(/^Loading ion image/)).toHaveCount(0, { timeout: 30_000 })
+    await expect(page.getByText(/^Loading mean spectrum/)).toHaveCount(0, { timeout: 30_000 })
 
     // 平均谱图
     await expect(page.getByRole('heading', { name: 'Spectrum View' })).toBeVisible()
-    await expect(page.getByText(/peaks/)).toBeVisible()
+    await expect(page.getByText(/^[\d,]+ peaks$/)).toBeVisible()
 
     // 右侧信息栏元数据（zarr 加载可能较慢）
     const toolbox = page.getByRole('button', { name: 'Toolbox', exact: true })
@@ -306,10 +288,7 @@ test.describe.serial('Peak Alignment journey', { tag: '@chromium-only' }, () => 
   })
 
   test('vizworkbench — switches colormap and keeps ion image stable', async ({ page }) => {
-    test.setTimeout(VIEW_TEST_TIMEOUT_MS)
-    const completedRow = await completedProcessRow(page)
-    await completedRow.getByRole('button', { name: 'View' }).click()
-    await expect(page).toHaveURL(/\/vizworkbench/)
+    await openCompletedResult(page)
 
     await expect(page.getByText(/^Loading ion image/)).not.toBeVisible({ timeout: 30_000 })
 
@@ -326,10 +305,7 @@ test.describe.serial('Peak Alignment journey', { tag: '@chromium-only' }, () => 
   test('vizworkbench — multi-ion overlay grays Gamma and Display Range while active', async ({ page }) => {
     // 覆盖 14abcc8：overlayActive（enabled && 有已加载通道）时 Gamma 滑块与
     // Display Range 输入框不参与叠加渲染，置灰禁用；关闭后恢复。
-    test.setTimeout(VIEW_TEST_TIMEOUT_MS)
-    const completedRow = await completedProcessRow(page)
-    await completedRow.getByRole('button', { name: 'View' }).click()
-    await expect(page).toHaveURL(/\/vizworkbench/)
+    await openCompletedResult(page)
     // 只等「Loading ion image」消失不够：首帧还没挂出加载文案时它会立即通过。
     // 叠加通道复用 zarr store，必须等图像真正加载完成、选中 m/z 已渲染，
     // 否则 Add m/z 可能仍处于 disabled（ready=false）而卡到动作超时。
@@ -402,14 +378,11 @@ test.describe('Cleanup', () => {
     test.setTimeout(ALIGN_TEST_TIMEOUT_MS)
     // submit 没有创建任务（skip / 创建前失败）时不删任何行——
     // 宁可留下未清理的任务，也不误删历史数据
-    if (!createdProcessId) {
-      test.skip(true, '本轮 submit 未创建 Peak Alignment 任务，不删除任何行以免误删历史数据')
-      throw new Error('skipped')
-    }
+    test.skip(!createdProcessId, '本轮 submit 未创建 Peak Alignment 任务，不删除任何行以免误删历史数据')
     await page.goto('/workspace')
 
     // 等本次任务跑完（查看用例失败时它可能还在 Running，运行中的任务没有 Delete 按钮）
-    const row = processRow(page, createdProcessId)
+    const row = processRow(page, createdProcessId!)
     await waitUntilFinished(page, row)
 
     const openModal = page.locator('dialog.modal-open')

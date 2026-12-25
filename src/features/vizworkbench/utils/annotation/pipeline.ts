@@ -404,7 +404,7 @@ export class AnnotationSession {
     // 失败过的峰不再用；图还留着或峰对都有结果了：重复送来的图没有新东西
     if (st.failed || st.clip || (st.delivered && st.pending === 0)) return
     const { minPixels } = this.input.config
-    const clip = hotspotClip(image, 99)
+    const clip = hotspotClip(image)
     if (!st.delivered) {
       st.delivered = true
       const chaos = countNonZero(clip) < minPixels ? 0 : (measureOfChaos(clip, width, height) ?? 0)

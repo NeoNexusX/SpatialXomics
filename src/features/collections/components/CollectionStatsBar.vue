@@ -14,19 +14,19 @@ const updatedDate = computed(() => formatDate(props.detail.updatedAt))
     class="flex flex-wrap items-center gap-x-6 gap-y-2 bg-base-100 dark:bg-slate-800 rounded-xl shadow-sm border border-base-300 px-4 py-3 mb-6 kawaru-text-87 text-base-content/70"
   >
     <span class="inline-flex items-center gap-1.5">
-      <SvgIcon type="queue_list" class="w-[1.1em] h-[1.1em]" />
+      <SvgIcon type="queue_list" />
       <span class="font-semibold text-base-content">{{ detail.memberCount }}</span>
       {{ $t('collections.unit.dataset', detail.memberCount) }}
     </span>
     <span class="inline-flex items-center gap-1.5">
-      <SvgIcon type="folder" class="w-[1.1em] h-[1.1em]" />
+      <SvgIcon type="folder" />
       {{ formatBytes(detail.totalSize) }}
     </span>
     <span
       class="inline-flex items-center gap-1.5"
       :title="$t('collections.card.owner', { name: detail.ownerUsername })"
     >
-      <SvgIcon type="user" class="w-[1.1em] h-[1.1em]" />
+      <SvgIcon type="user" />
       {{ detail.ownerUsername }}
     </span>
     <span v-if="updatedDate" class="ml-auto whitespace-nowrap">

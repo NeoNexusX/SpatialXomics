@@ -46,7 +46,7 @@ const {
         @click="goToUploadDataset"
         :title="$t('workspace.analysis.uploadHint')"
       >
-        <SvgIcon type="upload" class="w-5 h-5" />
+        <SvgIcon type="upload" />
         {{ $t('common.action.uploadDataset') }}
       </button>
     </div>

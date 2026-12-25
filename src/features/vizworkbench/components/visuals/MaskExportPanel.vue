@@ -43,18 +43,10 @@
         <SvgIcon type="download" />
         {{ $t('vizworkbench.mask.export') }}
       </button>
-      <input
-        ref="importInput"
-        type="file"
-        class="hidden"
-        accept=".npz,.csv"
-        multiple
-        @change="onImportChange"
-      />
       <button
         type="button"
         class="btn btn-sm btn-ghost flex-1 kawaru-text-68"
-        @click="importInput?.click()"
+        @click="importDialog.open()"
       >
         <SvgIcon type="upload" />
         {{ $t('vizworkbench.mask.import') }}
@@ -64,7 +56,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, shallowRef, useTemplateRef } from 'vue'
+import { computed, shallowRef } from 'vue'
+import { useFileDialog } from '@vueuse/core'
 import SectionHelp from '@/features/vizworkbench/components/SectionHelp.vue'
 import type { ExportFormat } from '@/features/vizworkbench/utils/maskExport'
 import type { Region } from '@/features/vizworkbench/utils/region'
@@ -94,7 +87,10 @@ const FORMATS: { value: ExportFormat; label: string }[] = [
 ]
 
 const format = shallowRef<ExportFormat>('npz')
-const importInput = useTemplateRef<HTMLInputElement>('importInput')
+const importDialog = useFileDialog({ accept: '.npz,.csv', multiple: true, reset: true })
+importDialog.onChange((files) => {
+  if (files?.length) emit('import-masks', [...files])
+})
 
 // Export what the image shows: highlighted ROIs, then the drawn clusters while
 // KMeans is visible.
@@ -112,12 +108,5 @@ const targets = computed(() => {
 
 function onExport() {
   if (targets.value.length) emit('export-masks', format.value, targets.value)
-}
-
-function onImportChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const files = Array.from(input.files ?? [])
-  input.value = ''
-  if (files.length) emit('import-masks', files)
 }
 </script>

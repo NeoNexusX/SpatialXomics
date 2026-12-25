@@ -34,16 +34,22 @@ Check this table before writing a new page or list. If something falls short, ex
 | List toolbar | `ListToolbar`, `SearchInput`, `FilterMenu`, `SortSelect` |
 | Load failure with retry, full-block state | `LoadErrorAlert`, `StateCard` |
 | Status badge | `StatusBadge` |
+| File names, text containing *m/z* | `FileName`, `MzText` |
+| A dataset row in a list | `DatasetRow` in `features/datasets` |
+| Phone or tablet, regardless of window width | `useMobileDevice` |
 | Confirmation dialog, delete flow | `ConfirmDialog`, `useConfirmDelete` |
 | Form controls | `IconInput`, `IconSelect`, `SelectWithOther`, `TagInput` |
 | Form validation and account field rules | `useFormValidation` and `validationRules.ts` in `features/auth` |
+| Picking local files from a button | `useFileDialog` from VueUse |
 | Ordering of other async requests | `useLatestRequest` |
 | Error text, HTTP status, deliberate cancellation | `errorText`, `httpStatus`, `isAbortError` |
 | Display of numbers, bytes, dates, and pixel sizes | `utils/format.ts` |
 | Download, copy | `utils/download.ts`, `useCopyToClipboard` |
-| Drag tracking, popover placement | `useMouseDrag`, `useAnchoredPosition` |
+| Drag tracking, popover placement | `usePointerDrag`, `useAnchoredPosition` |
 | JSON in `localStorage` | `utils/jsonStorage.ts` |
 | Names and order of dataset metadata fields | `features/datasets/constants/fileMetadataFields.ts` |
+| Normalizing different spellings of polarity | `normalizePolarity` in `chem/polarity.ts` |
+| UI text used by more than one feature | `common.json`, for example `common.action.*` and `common.state.*` |
 
 ## State Boundaries
 
@@ -82,6 +88,14 @@ Check this table before writing a new page or list. If something falls short, ex
 Text size starts from the `--kawaru-fs` base and splits into numeric `kawaru-text-*` steps and named curves; the interface language affects Chinese font synthesis through `html lang`.
 
 <ArchDiagram name="text-size-architecture" title="Text size and language" />
+
+## Narrow Layouts
+
+When content does not fit, change the arrangement instead of shrinking the picture: name, picture, text, and actions, from top to bottom.
+
+- Cards switch by their own width, using `@container` and container variants such as `@lg:`; see `DatasetCard`. The tablet list has two columns, so each card is as narrow as on a phone and viewport breakpoints would pick the wrong arrangement.
+- Lists that span the full page width switch at viewport breakpoints; see `stack` on `DatasetRow`.
+- Limit the lines of a name with `line-clamp-*`, not `truncate`: the `<wbr>` in `FileName` still wraps under `truncate`.
 
 ## SXO-Harness Plugin Structure
 

@@ -191,7 +191,7 @@ export function createViewRenderer() {
       size: number,
       label: string,
       signal: AbortSignal,
-      saveClean = true,
+      saveClean: boolean,
     ): Promise<ToolImage> {
       // planOutput has already checked size against 256–1536 px.
       const ctx = draw(scene, view, size)

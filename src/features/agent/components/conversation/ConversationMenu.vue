@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** 标题栏里的对话切换器：当前数据集的对话，可以切换、新建、导入、导出和删除。运行中只能导出 */
-import { useTemplateRef, watch } from 'vue'
+import { watch } from 'vue'
+import { useFileDialog } from '@vueuse/core'
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -39,19 +40,15 @@ const {
   importFile,
 } = useConversations()
 
-const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
+const importDialog = useFileDialog({ accept: '.zip,application/zip', multiple: false, reset: true })
+importDialog.onChange((files) => {
+  if (files?.[0]) void importFile(files[0])
+})
 const deleteConfirm = useConfirmDelete({ onDelete: remove })
 
 function askDelete(id: string): void {
   menuOpen.value = false
   deleteConfirm.open(id)
-}
-
-function onFileChosen(event: Event): void {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (file) void importFile(file)
 }
 
 watch([sessionId, streaming], () => void refresh(), { immediate: true })
@@ -84,7 +81,7 @@ watch(menuOpen, (isOpen) => {
             variant="ghost"
             size="xs"
             :disabled="locked || atLimit"
-            @click="fileInput?.click()"
+            @click="importDialog.open()"
           >
             <UploadIcon />
             {{ $t('common.agent.conversations.import') }}
@@ -147,14 +144,6 @@ watch(menuOpen, (isOpen) => {
         </ul>
       </PopoverContent>
     </Popover>
-    <!-- 放在浮层外面：选文件时浮层可能关闭，input 不能跟着卸载 -->
-    <input
-      ref="fileInput"
-      type="file"
-      accept=".zip,application/zip"
-      class="hidden"
-      @change="onFileChosen"
-    />
     <Teleport to="body">
       <ConfirmDialog
         class="z-[10002]"

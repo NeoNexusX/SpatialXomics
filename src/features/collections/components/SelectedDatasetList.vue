@@ -10,7 +10,7 @@
   >
     <template v-if="selected.length" #aside>
       <button class="btn btn-ghost btn-sm kawaru-text-95 text-error" @click="emit('clear-all')">
-        <SvgIcon type="trash" class="w-[1em] h-[1em]" />
+        <SvgIcon type="trash" />
         {{ $t('common.action.clearAll') }}
       </button>
     </template>
@@ -25,12 +25,12 @@
     >
       <template #actions="{ item }">
         <button
-          class="btn btn-ghost btn-sm btn-square kawaru-text-100 text-error"
+          class="btn btn-ghost btn-sm btn-square text-error"
           :title="$t('collections.selected.removeTitle')"
           :aria-label="$t('collections.selected.removeAria', { name: item.name })"
           @click="emit('remove', item.publicId)"
         >
-          <SvgIcon type="close" class="w-[1em] h-[1em]" />
+          <SvgIcon type="close" class="size-5" />
         </button>
       </template>
     </DatasetRows>

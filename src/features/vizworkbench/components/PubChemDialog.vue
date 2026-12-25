@@ -99,7 +99,7 @@ const identifiers = computed(() => {
     <div class="modal-box max-w-2xl">
       <div class="flex items-start justify-between gap-2 mb-3">
         <h3 class="min-w-0 kawaru-text-95 font-bold flex items-center gap-2">
-          <SvgIcon type="search" class="w-6 h-6 text-primary" />
+          <SvgIcon type="search" class="size-[1.25em] text-primary" />
           {{ $t('vizworkbench.pubchem.title') }}
         </h3>
         <button
@@ -107,7 +107,7 @@ const identifiers = computed(() => {
           :aria-label="$t('common.action.close')"
           @click="emit('close')"
         >
-          <SvgIcon type="close" class="w-6 h-6" />
+          <SvgIcon type="close" class="size-5" />
         </button>
       </div>
 
@@ -119,7 +119,7 @@ const identifiers = computed(() => {
       </div>
 
       <div v-else-if="error" class="py-8 text-center">
-        <SvgIcon type="warning" class="w-10 h-10 text-warning mx-auto mb-2" />
+        <SvgIcon type="warning" class="size-[2em] text-warning mx-auto mb-2" />
         <p class="kawaru-text-81 text-base-content/70">{{ error }}</p>
       </div>
 
@@ -180,7 +180,7 @@ const identifiers = computed(() => {
                     :title="$t('common.action.copy')"
                     @click="copy(item.value)"
                   >
-                    <SvgIcon type="duplicate" />
+                    <SvgIcon type="duplicate" class="size-4" />
                   </button>
                 </td>
               </tr>

@@ -34,16 +34,22 @@
 | 列表工具栏 | `ListToolbar`、`SearchInput`、`FilterMenu`、`SortSelect` |
 | 加载失败提示与重试、整块状态页 | `LoadErrorAlert`、`StateCard` |
 | 状态徽标 | `StatusBadge` |
+| 文件名、含 *m/z* 的文字 | `FileName`、`MzText` |
+| 列表里的一行数据集 | `features/datasets` 的 `DatasetRow` |
+| 是否手机或平板（与窗口宽度无关） | `useMobileDevice` |
 | 确认弹窗、删除流程 | `ConfirmDialog`、`useConfirmDelete` |
 | 表单控件 | `IconInput`、`IconSelect`、`SelectWithOther`、`TagInput` |
 | 表单校验和账号字段规则 | `features/auth` 的 `useFormValidation`、`validationRules.ts` |
+| 点按钮选择本地文件 | VueUse 的 `useFileDialog` |
 | 其他异步请求的先后顺序 | `useLatestRequest` |
 | 错误文字、HTTP 状态码、是否为主动取消 | `errorText`、`httpStatus`、`isAbortError` |
 | 数字、字节、日期、像素尺寸的显示 | `utils/format.ts` |
 | 下载、复制 | `utils/download.ts`、`useCopyToClipboard` |
-| 拖拽跟踪、弹层定位 | `useMouseDrag`、`useAnchoredPosition` |
+| 拖拽跟踪、弹层定位 | `usePointerDrag`、`useAnchoredPosition` |
 | `localStorage` 中的 JSON | `utils/jsonStorage.ts` |
 | 数据集元数据字段的名称和顺序 | `features/datasets/constants/fileMetadataFields.ts` |
+| 极性的不同写法归一 | `chem/polarity.ts` 的 `normalizePolarity` |
+| 多个功能都用到的界面文案 | `common.json`，例如 `common.action.*`、`common.state.*` |
 
 ## 状态边界
 
@@ -82,6 +88,14 @@
 字号从 `--kawaru-fs` 基准出发，分为 `kawaru-text-*` 数字档位和具名曲线；界面语言通过 `html lang` 影响中文字体合成。
 
 <ArchDiagram name="text-size-architecture" title="字号与语言适配" />
+
+## 窄屏排版
+
+放不下时换排版，不缩小图片：从上到下依次是名称、图片、文字、操作。
+
+- 卡片按自身宽度换，用 `@container` 和 `@lg:` 这类容器断点，如 `DatasetCard`。平板上列表是两列，每张卡片和手机上一样窄，按窗口宽度判断会选错排版。
+- 占满整页宽度的列表按窗口断点换，如 `DatasetRow` 的 `stack`。
+- 限制名称行数用 `line-clamp-*`，不用 `truncate`：`FileName` 里的 `<wbr>` 在 `truncate` 下仍会换行。
 
 ## SXO-Harness 的插件结构
 

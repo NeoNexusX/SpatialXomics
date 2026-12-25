@@ -28,14 +28,15 @@
       @mousedown.prevent="onStripMouseDown"
     >
       <div class="absolute inset-0 rounded-sm" :style="{ background: display.gradientCss }"></div>
-      <!-- 上下两个拖拽手柄结构一致，只是绑定的端点不同 -->
+      <!-- 上下两个拖拽手柄结构一致，只是绑定的端点不同；触屏上按手指大小放大可按范围 -->
       <div
         v-for="handle in ['max', 'min'] as const"
         :key="handle"
         :data-testid="`display-range-${handle}`"
-        class="absolute left-0 right-0 h-3 cursor-ns-resize z-10 flex items-center justify-center"
+        class="absolute inset-x-0 h-3 pointer-coarse:-inset-x-3 pointer-coarse:h-8 pointer-coarse:px-3 touch-none cursor-ns-resize z-10 flex items-center justify-center"
         :style="{ top: handleTop(handle) + '%', transform: 'translateY(-50%)' }"
-        @mousedown.stop="dragHandle($event, handle)"
+        @pointerdown="dragHandle($event, handle)"
+        @mousedown.stop
       >
         <div class="w-full h-[3px] bg-base-100 rounded shadow-[0_0_0_1px_rgba(0,0,0,0.5)]"></div>
       </div>
@@ -53,7 +54,7 @@
 import { computed, useTemplateRef } from 'vue'
 import type { IonImageDisplay } from '@/features/vizworkbench/composables/useIonImageDisplay'
 import { formatIntensity } from '@/features/vizworkbench/utils/formatIntensity'
-import { useMouseDrag } from '@/shared/composables/useMouseDrag'
+import { usePointerDrag } from '@/shared/composables/usePointerDrag'
 
 const props = defineProps<{
   display: IonImageDisplay
@@ -91,10 +92,10 @@ function onStripMouseDown(event: MouseEvent) {
   else props.display.setDisplayMax(value)
 }
 
-const startDrag = useMouseDrag()
+const startDrag = usePointerDrag()
 
 /** Drag one handle; it stays inside the data range. */
-function dragHandle(start: MouseEvent, handle: 'min' | 'max') {
+function dragHandle(start: PointerEvent, handle: 'min' | 'max') {
   const element = strip.value
   if (!element) return
   const rect = element.getBoundingClientRect()

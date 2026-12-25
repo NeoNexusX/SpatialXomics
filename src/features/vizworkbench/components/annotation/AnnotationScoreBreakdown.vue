@@ -101,7 +101,7 @@ const rows = computed<ScoreRow[]>(() => {
                 $t('vizworkbench.annotation.theoretical', { mz: fmtMz(ion.theoMz) })
               }}</span>
               <span v-if="Number.isFinite(ion.intensity)">
-                {{ $t('vizworkbench.annotation.intensity') }} {{ fmtIntensity(ion.intensity) }}
+                {{ $t('vizworkbench.spectrum.intensity') }} {{ fmtIntensity(ion.intensity) }}
               </span>
             </div>
           </td>

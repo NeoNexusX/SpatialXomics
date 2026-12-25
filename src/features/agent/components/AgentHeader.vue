@@ -15,7 +15,7 @@ const CHROME = { fontSize: 'var(--agent-fixed-q)' }
 defineProps<{ view: AgentViewName; canStartNew: boolean; busy: boolean }>()
 
 const emit = defineEmits<{
-  dragStart: [event: MouseEvent]
+  dragStart: [event: PointerEvent]
   switchView: [view: AgentViewName]
   newChat: []
   close: []
@@ -24,14 +24,13 @@ const emit = defineEmits<{
 
 <template>
   <header
-    class="flex h-12 shrink-0 cursor-grab items-center gap-2 pr-2 pl-4 select-none active:cursor-grabbing"
-    @mousedown="emit('dragStart', $event)"
+    class="flex h-12 shrink-0 cursor-grab touch-none items-center gap-2 pr-2 pl-4 select-none active:cursor-grabbing"
+    @pointerdown="emit('dragStart', $event)"
   >
     <template v-if="view === 'connection'">
       <IconButton
         class="-ml-2"
         :label="$t('common.agent.back')"
-        @mousedown.stop
         @click="emit('switchView', 'chat')"
       >
         <ArrowLeftIcon />
@@ -42,10 +41,10 @@ const emit = defineEmits<{
       <h1 class="kawaru-text-81 flex min-w-0 shrink">
         <HarnessWordmark class="min-w-0 truncate" />
       </h1>
-      <div class="flex min-w-0" @mousedown.stop><ConversationMenu /></div>
+      <div class="flex min-w-0"><ConversationMenu /></div>
     </template>
 
-    <div class="ml-auto flex shrink-0 items-center gap-0.5" @mousedown.stop>
+    <div class="ml-auto flex shrink-0 items-center gap-0.5">
       <template v-if="view === 'chat'">
         <TextScaleControl />
         <IconButton

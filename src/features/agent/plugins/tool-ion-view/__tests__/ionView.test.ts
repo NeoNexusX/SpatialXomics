@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLockedAgent, toolCall, text, type LockedAgent } from '../../../__tests__/lockedAgent'
+import { runTool, turnPage } from '../../../__tests__/toolContext'
 import {
   registerContextProviders,
   unregisterContextProviders,
@@ -49,14 +50,7 @@ let frames: Recipe[]
 let scenes: IonScene[]
 const dispose = vi.fn()
 
-function runArgs(args: unknown) {
-  return harness.ctx.tools.execute({
-    name: tool,
-    callId: 'test',
-    signal: new AbortController().signal,
-    arguments: args,
-  })
-}
+const runArgs = (args: unknown) => runTool(harness.ctx, tool, args)
 
 function run(actions: unknown[], source = 'current') {
   return runArgs({ actions, source })
@@ -364,7 +358,7 @@ describe('ion view', () => {
     expect(frames[0]?.source).toMatchObject({ mz: 885.55, tolerance: 0.01 })
     const binding = harness.ctx.analysisBinding.capture()
     setAgentDataset('ion-test', true)
-    expect(() => harness.ctx.analysisBinding.assert(binding, tool)).toThrow(/dataset changed/)
+    expect(() => harness.ctx.analysisBinding.assert(binding)).toThrow(/dataset changed/)
   })
 
   it('round trips session figure handles through the real agent and saves drafts as figures', async () => {
@@ -827,30 +821,20 @@ describe('ion view', () => {
     expect(frames[1]?.marks[0]?.points[0]?.x).toBe(0)
   })
 
-  it('only computes full annotation signatures for guards that depend on rank order', async () => {
-    const order = vi.fn(() => 1)
+  it('lets a regenerated answer continue unless the tool depends on what changed', async () => {
     registerContextProviders({
-      annotations: () => ({ count: 5, rows: () => [], orderSignature: order }),
+      annotations: () => ({ count: 5, rows: () => [], orderSignature: () => 1 }),
     })
     harness = await createLockedAgent([], { fullTools: true })
-    const binding = harness.ctx.analysisBinding.capture()
-    order.mockClear()
-    for (const name of [
-      undefined,
-      'get_pixel_spectrum',
-      'get_kmeans',
-      'get_ion',
-      tool,
-      'get_dataset',
-      'list_files',
-      'pubmed_search',
-    ])
-      harness.ctx.analysisBinding.assert(binding, name)
-    expect(order).not.toHaveBeenCalled()
-    order.mockReturnValue(2)
-    expect(() => harness.ctx.analysisBinding.assert(binding, 'get_ion_image_by_ranks')).toThrow(
-      /ranks changed/,
-    )
+    const { analysisBinding } = harness.ctx
+    const binding = analysisBinding.capture()
+    const selection = { ...binding.selection!, annotationOrder: 2 }
+    for (const name of ['get_pixel_spectrum', 'get_kmeans', 'get_ion', tool, 'pubmed_search'])
+      expect(() => analysisBinding.assert(binding, { tool: name, selection })).not.toThrow()
+    for (const name of ['get_page', 'get_annotation', 'get_ion_image_by_ranks'])
+      expect(() => analysisBinding.assert(binding, { tool: name, selection })).toThrow(
+        /ranks changed/,
+      )
   })
 
   it('rejects expired views, invalid action arguments and oversize batches before exporting', async () => {
@@ -863,32 +847,26 @@ describe('ion view', () => {
       { source: 'current', actions: [{ type: 'set_display', range: [3, 0] }] },
       { source: 'current', actions: Array(5).fill(capture) },
     ]) {
-      const result = await harness.ctx.tools.execute({
-        name: tool,
-        callId: 't',
-        signal: new AbortController().signal,
-        arguments: args,
-      })
-      expect(result.isError).toBe(true)
+      expect((await runArgs(args)).isError).toBe(true)
     }
     expect(frames).toEqual([])
   })
   it('rejects changed layers and keeps TIC and composites distinct from a single ion', async () => {
-    const original = currentFrame()
+    const original = currentFrame(turnPage())
     expect(original.view.source).toMatchObject({ kind: 'page', mz: 885.55, tolerance: 0.01 })
     registerContextProviders({ ionViewport: () => ({ ...page, identity: 'scene-2' }) })
-    await expect(restoreFrame(original.view, new AbortController().signal)).rejects.toThrow(
-      /layers changed/,
-    )
+    await expect(
+      restoreFrame(original.view, new AbortController().signal, turnPage()),
+    ).rejects.toThrow(/layers changed/)
     registerContextProviders({
       selectedIon: () => ({ matrix, width: 2, height: 2, mz: 0, tolerance: 0 }),
     })
-    expect(currentFrame().view.source.label).toMatch(/^TIC/)
+    expect(currentFrame(turnPage()).view.source.label).toMatch(/^TIC/)
     const channels = [{ mz: 412.3, matrix, color: { r: 255, g: 0, b: 0 }, opacity: 1 }]
     registerContextProviders({
       ionViewport: () => ({ ...page, scene: { ...page.scene, channelsMode: true, channels } }),
     })
-    const composite = currentFrame()
+    const composite = currentFrame(turnPage())
     expect(composite.view.source.label).toContain('composite m/z 412.3')
     expect(() => setDisplay(composite, { type: 'set_display', gamma: 2 })).toThrow(/composite/)
   })

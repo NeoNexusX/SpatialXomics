@@ -1,3 +1,5 @@
+import type { TurnPage } from '../../bridge/analysisContext'
+import type { AnalysisSelection } from '../../bridge/analysisTypes'
 import type { ResolvedConnection } from '../connection'
 import type {
   PreparedLlmCall,
@@ -17,12 +19,8 @@ import type { QuestionRecords } from '../user-questions'
 declare module '@deepseek-ai/cordis' {
   /** 循环的扩展点。监听方抛错就结束这一轮，不会影响下一轮 */
   interface Events {
-    /** 轮次开始、每步开始、每个工具前后各检查一次，还能不能继续 */
-    'agent/guard'(
-      binding: AnalysisBinding,
-      toolName?: string,
-      selection?: AnalysisBinding['selection'],
-    ): void
+    /** 轮次开始、每步开始、每个工具前后各检查一次，还能不能继续；call 是即将执行的工具 */
+    'agent/guard'(binding: AnalysisBinding, call?: GuardedCall): void
     /** 提交轮次开头的事件之前，追加同批提交的事件 */
     'agent/pre-turn'(context: TurnStart, next: () => SessionEventInput[]): SessionEventInput[]
     /** request/context 提交之后、请求发出之前 */
@@ -38,6 +36,12 @@ declare module '@deepseek-ai/cordis' {
       next: () => Promise<StoredToolResult>,
     ): Promise<StoredToolResult>
   }
+}
+
+export interface GuardedCall {
+  tool: string
+  /** 这一轮的工具实际读到的选择 */
+  selection: AnalysisSelection
 }
 
 export interface TurnStart {
@@ -135,7 +139,8 @@ export interface Agent {
 }
 
 export interface TurnPlan {
-  turnPage?: import('../../bridge/analysisContext').TurnPage
+  /** 提交时的页面状态，只在这一轮内存在，不写进会话 */
+  turnPage: TurnPage
   user: UserMessage
   binding: AnalysisBinding
   system: string

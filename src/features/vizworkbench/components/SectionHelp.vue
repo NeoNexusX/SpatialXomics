@@ -17,7 +17,7 @@ defineProps<{ label: string }>()
       class="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center self-center rounded-full text-base-content/60 transition-colors outline-none hover:text-base-content focus-visible:ring-2 focus-visible:ring-primary/60 data-[state=open]:text-primary"
       :aria-label="$t('vizworkbench.helpFor', { label })"
     >
-      <SvgIcon type="info" class="h-4 w-4" />
+      <SvgIcon type="info" />
     </PopoverTrigger>
     <PopoverPortal>
       <PopoverContent

@@ -5,7 +5,7 @@
  */
 
 import { computed, reactive } from 'vue'
-import { useMouseDrag } from '@/shared/composables/useMouseDrag'
+import { usePointerDrag } from '@/shared/composables/usePointerDrag'
 
 export type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
 
@@ -49,19 +49,19 @@ export function useFloatingWindow() {
     height: `${rect.height}px`,
   }))
 
-  const trackMouse = useMouseDrag()
+  const trackPointer = usePointerDrag()
 
-  function startDrag(event: MouseEvent): void {
+  function startDrag(event: PointerEvent): void {
     const { x, y } = rect
-    trackMouse(event, (dx, dy) => {
+    trackPointer(event, (dx, dy) => {
       rect.x = Math.max(0, Math.min(window.innerWidth - rect.width, x + dx))
       rect.y = Math.max(0, Math.min(window.innerHeight - rect.height, y + dy))
     })
   }
 
-  function startResize(event: MouseEvent, direction: ResizeDirection): void {
+  function startResize(event: PointerEvent, direction: ResizeDirection): void {
     const { x, y, width, height } = rect
-    trackMouse(event, (dx, dy) => {
+    trackPointer(event, (dx, dy) => {
       if (direction.includes('e')) rect.width = Math.max(MIN_WIDTH, width + dx)
       if (direction.includes('w')) {
         rect.width = Math.max(MIN_WIDTH, width - dx)

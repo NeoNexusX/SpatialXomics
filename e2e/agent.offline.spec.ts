@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test'
+import { devices, type Locator, type Page } from '@playwright/test'
 import { test, expect, openAgent, fulfillSse, sseText, sseTool, sseWebSearch, PNG, type OfflineBackend } from './fixtures/offline.js'
 
 /** 会话恢复时输入框已可编辑，但此时按 Enter 不会发送。省略 text 时提交已有草稿。 */
@@ -23,6 +23,15 @@ async function sendImage(page: Page, backend: OfflineBackend) {
   await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
   expect(backend.requests[0]!.messages.at(-1)!.content).toContainEqual(expect.objectContaining({ type: 'image' }))
   await expect(panel.getByRole('button', { name: 'Remove image' })).toHaveCount(0)
+}
+
+/** 第二次请求带回模型的那一个工具结果，以及它的文字 */
+function toolResult(backend: OfflineBackend) {
+  const results = backend.requests[1]!.messages.flatMap((m) => m.content).filter((part) => part.type === 'tool_result')
+  expect(results).toHaveLength(1)
+  const { content } = results[0]!
+  const text = typeof content === 'string' ? content : (content as { text: string }[])[0]!.text
+  return { result: results[0]!, text }
 }
 
 test.describe('Agent browser journeys', () => {
@@ -147,17 +156,11 @@ test.describe('Agent browser journeys', () => {
     await expect(panel.getByText('Page state inspected.', { exact: true })).toBeVisible()
     expect(backend.requests).toHaveLength(2)
     expect(backend.requests[0]!.tools).toContainEqual(expect.objectContaining({ name: 'get_page' }))
-    const results = backend.requests[1]!.messages.flatMap((m) => m.content).filter((part) => part.type === 'tool_result')
-    expect(results).toHaveLength(1)
-    expect(results[0]).toMatchObject({ tool_use_id: 'e2e-tool-call' })
-    expect(results[0]!.is_error).not.toBe(true)
+    const { result, text } = toolResult(backend)
+    expect(result).toMatchObject({ tool_use_id: 'e2e-tool-call' })
+    expect(result.is_error).not.toBe(true)
     // The rendered tool result is the get_page JSON payload (header/dataset/ion/...).
-    const payload = JSON.stringify(results[0]!.content)
-    expect(payload).toContain('header')
-    const text = typeof results[0]!.content === 'string'
-      ? (results[0]!.content as string)
-      : String((results[0]!.content as { text: string }[])[0]!.text)
-    expect(() => JSON.parse(text)).not.toThrow()
+    expect(JSON.parse(text)).toHaveProperty('header')
   })
 
   test('shows a search the endpoint ran and sends its blocks back unchanged', async ({ page, backend }) => {
@@ -223,12 +226,7 @@ test.describe('Agent browser journeys', () => {
     await expect(panel.getByText('Which regions should be compared?')).toBeVisible()
     expect(backend.requests).toHaveLength(2)
     expect(backend.requests[0]!.tools).toContainEqual(expect.objectContaining({ name: 'ask_user_question' }))
-    const results = backend.requests[1]!.messages.flatMap((m) => m.content).filter((part) => part.type === 'tool_result')
-    expect(results).toHaveLength(1)
-    const text = typeof results[0]!.content === 'string'
-      ? (results[0]!.content as string)
-      : String((results[0]!.content as { text: string }[])[0]!.text)
-    expect(JSON.parse(text)).toEqual({
+    expect(JSON.parse(toolResult(backend).text)).toEqual({
       answers: [
         { id: 'adduct', selected: ['[M+Na]+'] },
         { id: 'regions', selected: ['Cortex', 'Hippocampus'] },
@@ -319,6 +317,55 @@ test.describe('Agent browser journeys', () => {
     await expect(image).toBeVisible()
     await expect.poll(() => image.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
   })
+})
+
+test('puts the drawer and the button menu away when the agent opens and on sign out', async ({ page }) => {
+  await page.goto('/vizworkbench')
+  const drawer = page.locator('.drawer-side nav')
+  const menuItem = page.locator('button[data-tip="Toggle theme"]')
+  const openMenu = async () => {
+    await page.getByRole('button', { name: 'Open menu', exact: true }).click()
+    await expect(drawer).toBeVisible()
+    await expect(menuItem).toBeVisible()
+  }
+  await openMenu()
+  await page.locator('button[data-tip="SXO-Harness"]').click()
+  const agent = page.getByRole('dialog', { name: 'SXO Harness Agent', exact: true })
+  await expect(agent).toBeVisible()
+  await expect(drawer).toBeHidden()
+  await expect(menuItem).toBeHidden()
+
+  // The assistant window covers the navigation button.
+  await agent.getByRole('button', { name: 'Close', exact: true }).click()
+  await openMenu()
+  await page.locator('button[data-tip="Sign out"]').click()
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(drawer).toBeHidden()
+  await expect(menuItem).toBeHidden()
+})
+
+// 手机和平板上没有助手入口。看的是设备，电脑上的窄窗口不算
+test.describe('Agent entry by device', () => {
+  test('stays in a phone-sized window on a computer', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 })
+    await page.goto('/vizworkbench')
+    await openAgent(page)
+  })
+
+  for (const name of ['Pixel 7', 'iPad (gen 7) landscape']) {
+    const { viewport, userAgent, isMobile, hasTouch } = devices[name]!
+    test.describe(`on ${name}`, () => {
+      test.skip(({ browserName }) => browserName === 'firefox', 'Firefox 不能模拟移动设备')
+      test.use({ viewport, userAgent, isMobile, hasTouch })
+
+      test('has no agent entry', async ({ page }) => {
+        await page.goto('/vizworkbench')
+        await page.getByRole('button', { name: 'Open menu', exact: true }).tap()
+        await expect(page.locator('button[data-tip="Toggle theme"]')).toBeVisible()
+        await expect(page.locator('button[data-tip="SXO-Harness"]')).toHaveCount(0)
+      })
+    })
+  }
 })
 
 test.describe('Agent storage fallback', () => {

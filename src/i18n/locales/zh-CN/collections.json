@@ -29,7 +29,6 @@
       "mineBadge": "我的集合",
       "label": {
         "creator": "创建者",
-        "created": "创建时间",
         "updated": "最后更新"
       },
       "copyShareLink": "复制分享链接",
@@ -70,7 +69,6 @@
       "selected": "已选 {count} 个",
       "searchPlaceholder": "搜索公开数据集",
       "selectAria": "选择 {name}",
-      "previewAlt": "{name} 的预览图",
       "alreadyIn": "已在集合中",
       "empty": "未找到公开数据集。"
     },
@@ -139,7 +137,6 @@
       "backToCollections": "返回数据集合",
       "notFound": "未找到该集合",
       "target": "数据集合",
-      "addMembers": "添加成员",
       "addButton": "添加数据集 | 添加 {count} 个数据集 | 添加 {count} 个数据集",
       "memberLimitHint": "该集合已有 {max} 个数据集，已达成员上限，无法再添加。"
     },

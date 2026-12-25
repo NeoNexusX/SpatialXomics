@@ -76,6 +76,7 @@
 - Centroid 数据显示为**柱状峰**
 - Profile 数据显示为**连续曲线**
 - 当前选中 m/z 用**竖线高亮**
+- 鼠标悬停显示最近数据点的 m/z 和强度，均为 8 位小数
 - 底部显示统计：Peaks、Intensity、Selected/Tolerance 或 Pixel
 
 ## 区域比较

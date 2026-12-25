@@ -34,7 +34,7 @@ export function hasDisallowedChars(text: string): boolean {
 export function englishOnlyError(text: string): string {
   const chars = [...new Set(text.match(DISALLOWED_RE))]
   if (!chars.length) return ''
-  const listed = chars.slice(0, MAX_LISTED_CHARS).join(t('common.input.charSeparator'))
+  const listed = chars.slice(0, MAX_LISTED_CHARS).join(t('common.format.listSeparator'))
   return t('common.input.englishOnly', {
     chars: chars.length > MAX_LISTED_CHARS ? `${listed}…` : listed,
   })

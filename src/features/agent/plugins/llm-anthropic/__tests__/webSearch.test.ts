@@ -7,23 +7,8 @@ import type {
   StreamChunk,
   ToolSchema,
 } from '../../llm'
-import type { ResolvedConnection } from '../../connection'
 import { AnthropicAdapter, toModelMessages } from '../index'
-
-const CONNECTION: ResolvedConnection = {
-  endpoint: 'anthropic',
-  baseUrl: 'https://llm.test/v1',
-  apiKey: 'sk-test',
-  model: 'some-model',
-  source: 'user',
-}
-
-type SseEvent = Record<string, unknown>
-
-function sseResponse(events: SseEvent[]): Response {
-  const body = events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('')
-  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
-}
+import { CONNECTION, messageEnd, messageStart, sseResponse, type SseEvent } from './anthropicStream'
 
 function stubFetch(...responses: Response[]) {
   const bodies: Record<string, unknown>[] = []
@@ -56,31 +41,7 @@ function assemble(chunks: StreamChunk[]): BlockAssembler {
   return assembler
 }
 
-const messageStart: SseEvent = {
-  type: 'message_start',
-  message: {
-    id: 'msg_1',
-    type: 'message',
-    role: 'assistant',
-    model: 'some-model',
-    content: [],
-    stop_reason: null,
-    stop_sequence: null,
-    usage: { input_tokens: 10, output_tokens: 0 },
-  },
-}
-
-const end = (stopReason: string, searches?: number): SseEvent[] => [
-  {
-    type: 'message_delta',
-    delta: { stop_reason: stopReason, stop_sequence: null },
-    usage: {
-      output_tokens: 5,
-      ...(searches ? { server_tool_use: { web_search_requests: searches } } : {}),
-    },
-  },
-  { type: 'message_stop' },
-]
+const searches = (count: number) => ({ server_tool_use: { web_search_requests: count } })
 
 /** 真实 DeepSeek 结果条目的字段，密文缩短 */
 const RESULT_A = {
@@ -144,7 +105,7 @@ const searchBesideClientCall: SseEvent[] = [
   { type: 'content_block_stop', index: 2 },
   { type: 'content_block_start', index: 3, content_block: SEARCH_RESULT },
   { type: 'content_block_stop', index: 3 },
-  ...end('tool_use', 1),
+  ...messageEnd('tool_use', searches(1)),
 ]
 
 const SEARCH_TOOL: ToolSchema = {
@@ -170,7 +131,7 @@ describe('web_search server tool on the wire', () => {
         messageStart,
         { type: 'content_block_start', index: 0, content_block: { type: 'text', text: 'ok' } },
         { type: 'content_block_stop', index: 0 },
-        ...end('end_turn'),
+        ...messageEnd('end_turn'),
       ]),
     )
     await run({ tools: [PAGE_TOOL, SEARCH_TOOL] })
@@ -242,7 +203,7 @@ describe('web_search server tool on the wire', () => {
           },
           { type: 'content_block_stop', index },
         ]),
-        ...end('end_turn', 3),
+        ...messageEnd('end_turn', searches(3)),
       ]),
     )
     const parts = assemble(await run()).blocks()
@@ -275,7 +236,7 @@ describe('web_search server tool on the wire', () => {
           content_block: { type: 'server_tool_use', id: 'srv_2', name: 'web_search', input: {} },
         },
         { type: 'content_block_stop', index: 1 },
-        ...end('pause_turn'),
+        ...messageEnd('pause_turn'),
       ]),
     )
     const assembler = assemble(await run())
@@ -300,7 +261,7 @@ describe('web_search server tool on the wire', () => {
           delta: { type: 'input_json_delta', partial_json: '{"query":"maldi"}' },
         },
         { type: 'content_block_stop', index: 0 },
-        ...end('pause_turn'),
+        ...messageEnd('pause_turn'),
       ]),
     )
     expect(assemble(await run()).finish).toEqual({ kind: 'pause' })
@@ -329,7 +290,7 @@ describe('web_search server tool on the wire', () => {
           delta: { type: 'text_delta', text: 'SMASH images both polarities.' },
         },
         { type: 'content_block_stop', index: 0 },
-        ...end('end_turn'),
+        ...messageEnd('end_turn'),
       ]),
     )
     const assembler = assemble(await run())

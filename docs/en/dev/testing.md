@@ -37,13 +37,13 @@ Linux WebKit has no `navigator.storage`, so the application uses memory storage 
 
 | File | Behavior covered |
 | --- | --- |
-| `agent.offline.spec.ts` | Vision probing and exclusion of unsupported models; connection save/restore and confirmed clearing; drafts across settings; Shift+Enter and single submission; tool calls and result replay; permanent errors and regeneration; cancellation and late-response isolation; OPFS restore and cross-tab read-only access; image transport and artifact restore; temporary storage fallback |
-| `datasets.offline.spec.ts` | Downloads on the public and personal dataset lists: one link request that opens the imzML + ibd CDN links, cooldown notice, local messages for server refusals (403 quota used up, 503 CDN not configured) with retry, blocking on an incomplete profile, and the signed-out redirect to login |
+| `agent.offline.spec.ts` | Vision probing and exclusion of unsupported models; connection save/restore and confirmed clearing; drafts across settings; Shift+Enter and single submission; tool calls and result replay; permanent errors and regeneration; cancellation and late-response isolation; OPFS restore and cross-tab read-only access; image transport and artifact restore; temporary storage fallback; no agent entry on phones and tablets, while narrow desktop windows keep it |
+| `datasets.offline.spec.ts` | Downloads on the public and personal dataset lists: one link request that opens the imzML + ibd CDN links, cooldown notice, local messages for server refusals (403 quota used up, 503 CDN not configured) with retry, blocking on an incomplete profile, and the signed-out redirect to login; dataset card layout at phone, tablet and desktop widths, and collection member layout and removal on phones |
 | `workspace.offline.spec.ts` | Search submission, clearing, pagination reset and page size; cancel/confirm deletion, last-page fallback, summary refresh; failed-delete feedback and another attempt; task errors and running-task action restrictions; 401 state clearing and return destination; creating a Peak Alignment task from a dataset and following it to completion |
 
 By default each scenario runs once in Chromium and once in Firefox, plus once in WebKit when enabled (two of them skip on Linux WebKit); `npx playwright test --list` shows the current count. The fixture also fails on unconfigured API requests and uncaught page errors. Match API paths precisely: a Vite source module such as `/src/shared/api/httpClient.ts` must not be intercepted as an API endpoint.
 
-`tools.offline.spec.ts` is a one-shot tool-output capture script that depends on the dev server's `/src` dynamic imports, so it is excluded from regression by default. Set `CAPTURE_OUT` to run it; see the file header for the command.
+`tools.offline.spec.ts` is a one-shot tool-output capture script. The fake model asks for one tool after another, the real agent loop runs them, and the text and images the model sees are written to disk. Its page data comes from `src/features/agent/__tests__/samplePage.ts` through the dev server's `/src` dynamic imports, so it is excluded from regression by default. Set `CAPTURE_OUT` to run it; see the file header for the command.
 
 Offline regression does not validate live backend contracts, OSS data reads, algorithm quality, or actual model reasoning. It verifies browser integration reproducibly.
 
@@ -64,7 +64,7 @@ E2E_WEBKIT=1 npm run test:e2e
 
 `auth.setup.ts` signs in through the application and saves state to Git-ignored `.auth/user.json`. Vite environment files under `env/` do not automatically populate Playwright's Node process. Provide credentials explicitly through the shell or CI. Missing credentials only affect projects depending on setup.
 
-Live integration covers authentication, datasets, upload, collections, shared overviews, databases, analysis and visualization, workspace, responsive layouts, and Chinese route messages. Real downloads, the large-file upload round trip, and the Peak Alignment journey carry the `@chromium-only` tag and run only in Chromium; the firefox/webkit projects exclude them through `grepInvert` instead of producing skips, limiting run time and account quota while the offline group covers cross-browser download behavior. Algorithm journeys use the real MSI dataset names in `e2e/utils.ts`; synthetic imzML files without spectra cannot prove successful processing. Clean up created resources. Skips for missing optional environment data need explicit reasons and must not hide failed product assertions.
+Live integration covers authentication, datasets, upload, collections, shared overviews, databases, analysis and visualization, workspace, responsive layouts, and Chinese route messages. Real downloads, the large-file upload round trip, and the Peak Alignment journey carry the `@chromium-only` tag and run only in Chromium; the firefox/webkit projects exclude them through `grepInvert` instead of producing skips, limiting run time and account quota while the offline group covers cross-browser download behavior. Algorithm journeys use the real MSI dataset names in `e2e/utils.ts`; synthetic imzML files without spectra cannot prove successful processing. For signing in, public datasets, and temporary collections, use `signIn`, `publicFiles`, and `withTemporaryCollection` from `e2e/utils.ts`. Clean up created resources. Skips for missing optional environment data need explicit reasons and must not hide failed product assertions.
 
 Locally, Playwright starts or reuses the SPA dev server on 5173. With `CI=true`, it starts preview on 4173 and requires `npm run build` first. Live integration needs working `/api` access: development uses Vite's proxy, while a production-preview environment must provide its own backend access. Fixed-response tests do not depend on that proxy.
 
@@ -78,11 +78,13 @@ Assistant unit tests live in the `__tests__/` folders under `src/features/agent`
 npx vitest run src/features/agent
 ```
 
+Tool tests use `src/features/agent/__tests__/toolContext.ts`: `toolContext()` loads the tool runtime and the plugin under test, and `runTool()` runs one call with a page snapshot. `llm-anthropic/__tests__/anthropicStream.ts` builds the SSE events of a model response.
+
 See [Agent Architecture](./agent-architecture) for the implementation boundaries.
 
 ## New tests and CI
 
-Assert user-visible outcomes and important request contents. Prefer roles, labels, and placeholders. Scope repeated titles or conversation names to a message log, table row, or dialog. Synchronize with locator assertions, `expect.poll()`, or explicit request events; avoid fixed sleeps and do not use `networkidle` to decide that a streaming agent turn has completed.
+Assert user-visible outcomes and important request contents. Prefer roles, labels, and placeholders. Scope repeated titles or conversation names to a message log, table row, or dialog. Do not locate by DOM nesting (`locator('..')`, `li > input`) or style class names; extracting a component breaks them. Synchronize with locator assertions, `expect.poll()`, or explicit request events; avoid fixed sleeps and do not use `networkidle` to decide that a streaming agent turn has completed.
 
 Fixtures should match the current API's method, path, body, and pagination shape. Exercise real browser storage, locks, and artifacts for persistence tests; disable capabilities only in dedicated fallback tests. Every test gets an independent context and must not depend on a previous test's account, process, or conversation.
 

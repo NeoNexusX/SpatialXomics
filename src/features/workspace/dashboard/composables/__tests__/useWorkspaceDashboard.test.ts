@@ -35,7 +35,7 @@ describe('useWorkspaceDashboard.applySearch', () => {
       data: [],
       meta: { current_page: 1, total_pages: 1, total_records: 0 },
     })
-    statsMock.mockReset().mockResolvedValue({ processing: 0, completed: 0, failed: 0 } as any)
+    statsMock.mockReset().mockResolvedValue({ processing: 0, completed: 0, failed: 0 })
   })
 
   it('sends only the filename filter and resets to page 1', async () => {

@@ -212,7 +212,7 @@ function check(node: JsonSchemaNode, value: unknown, path: string, out: JsonSche
 export function validateJsonSchemaIssues(
   schema: JsonSchemaNode,
   value: unknown,
-  path = 'value',
+  path: string,
 ): JsonSchemaIssue[] {
   const out: JsonSchemaIssue[] = []
   check(schema, value, path, out)

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { listPublicFiles, listUserFiles } from '@/features/datasets/api/datasetApi'
-import DatasetThumb from '@/features/datasets/components/DatasetThumb.vue'
+import DatasetRow from '@/features/datasets/components/DatasetRow.vue'
 import { useDatasetList } from '@/features/datasets/composables/useDatasetList'
 import type { File } from '@/features/datasets/types/dataset'
 import PaginationBar from '@/shared/components/PaginationBar.vue'
@@ -28,9 +28,9 @@ watch(
   { immediate: true },
 )
 
-/** 第二行信息：提交者 · 提交时间，都没有时占位 */
+/** 第二行信息：提交者 · 提交时间 */
 const detailOf = (dataset: File) =>
-  [dataset.submitter, formatDate(dataset.submitTime)].filter(Boolean).join(' · ') || '–'
+  [dataset.submitter, formatDate(dataset.submitTime)].filter(Boolean).join(' · ')
 </script>
 
 <template>
@@ -44,7 +44,7 @@ const detailOf = (dataset: File) =>
         ] as const"
         :key="tab.id"
         role="tab"
-        class="tab"
+        class="tab kawaru-text-95"
         :class="{ 'tab-active': activeTab === tab.id }"
         @click="activeTab = tab.id"
       >
@@ -52,14 +52,15 @@ const detailOf = (dataset: File) =>
       </button>
     </div>
 
-    <div class="flex flex-col sm:flex-row sm:items-center gap-3 mb-2">
+    <!-- 一行放不下时先收窄搜索框，还不够才把翻页换到下一行 -->
+    <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 mb-2">
       <SearchInput
         v-model="query"
         :placeholder="$t('common.input.searchDatasets')"
-        class="w-full sm:w-48"
+        class="w-full sm:w-auto sm:flex-1 sm:min-w-[10em] sm:max-w-[12em]"
       />
       <div
-        class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 w-full sm:w-auto sm:ml-auto"
+        class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-end gap-2 sm:gap-3 w-full sm:w-auto sm:ml-auto"
       >
         <span class="kawaru-text-100 text-base-content/60 whitespace-nowrap tabular-nums">{{
           $t('common.pagination.summary', {
@@ -77,7 +78,7 @@ const detailOf = (dataset: File) =>
       </div>
     </div>
 
-    <div class="max-h-64 overflow-auto border border-base-200 bg-base-100 rounded-md p-2">
+    <div class="max-h-72 overflow-auto border border-base-200 bg-base-100 rounded-md p-2">
       <div v-if="loading" class="flex items-center justify-center p-4">
         <span class="loading loading-spinner loading-md"></span>
       </div>
@@ -89,30 +90,27 @@ const detailOf = (dataset: File) =>
         <li
           v-for="dataset in datasets"
           :key="dataset.publicId"
-          class="px-4 py-2 cursor-pointer flex items-center justify-between"
+          class="px-2 sm:px-4 py-2 cursor-pointer"
           :class="{ 'bg-base-200': selected?.publicId === dataset.publicId }"
           @click="selected = dataset"
         >
-          <div class="w-14 h-14 shrink-0 mr-3">
-            <DatasetThumb :image-path="dataset.imagePath" :alt="dataset.filename || dataset.name" />
-          </div>
-          <div class="flex-1 mr-4 min-w-0">
-            <div class="flex items-center justify-between gap-4">
-              <div class="font-medium truncate">{{ dataset.filename || dataset.name }}</div>
-              <div class="kawaru-text-112 text-base-content/60 ml-2">
-                {{ formatBytes(dataset.sizeBytes) }}
-              </div>
-            </div>
-            <div class="kawaru-text-100 text-base-content/60 truncate">
-              {{ detailOf(dataset) }}
-            </div>
-          </div>
-          <input
-            type="radio"
-            name="selectedDataset"
-            :aria-label="dataset.filename || dataset.name"
-            :checked="selected?.publicId === dataset.publicId"
-          />
+          <DatasetRow
+            :name="dataset.filename || dataset.name"
+            :detail="detailOf(dataset)"
+            :image-path="dataset.imagePath"
+            large
+          >
+            <span class="kawaru-text-95 text-base-content/60 whitespace-nowrap tabular-nums">
+              {{ formatBytes(dataset.sizeBytes) }}
+            </span>
+            <input
+              type="radio"
+              class="radio radio-sm radio-primary"
+              name="selectedDataset"
+              :aria-label="dataset.filename || dataset.name"
+              :checked="selected?.publicId === dataset.publicId"
+            />
+          </DatasetRow>
         </li>
       </ul>
     </div>

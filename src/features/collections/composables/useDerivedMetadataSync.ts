@@ -7,7 +7,7 @@ import {
 } from '../utils/deriveCollectionMetadata'
 
 /** 两个取值列表是否等价：忽略顺序与大小写（TagInput 本身也按忽略大小写去重） */
-function sameValues(a: readonly string[] = [], b: readonly string[] = []): boolean {
+function sameValues(a: readonly string[] = [], b: readonly string[]): boolean {
   const normalize = (list: readonly string[]) =>
     [...new Set(list.map((v) => String(v).trim().toLowerCase()))].sort()
   return JSON.stringify(normalize(a)) === JSON.stringify(normalize(b))

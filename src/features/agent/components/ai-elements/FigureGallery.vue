@@ -162,19 +162,13 @@ watch(
           /></IconButton>
         </template>
         <div class="flex-1"></div>
-        <IconButton
-          :label="t('common.agent.ionView.zoomOut')"
-          :disabled="zoom === 1"
-          @click="zoom -= 0.5"
+        <IconButton :label="t('common.action.zoomOut')" :disabled="zoom === 1" @click="zoom -= 0.5"
           ><MinusIcon
         /></IconButton>
         <IconButton :label="t('common.agent.ionView.fit')" @click="zoom = 1"
           ><ExpandIcon
         /></IconButton>
-        <IconButton
-          :label="t('common.agent.ionView.zoomIn')"
-          :disabled="zoom >= 6"
-          @click="zoom += 0.5"
+        <IconButton :label="t('common.action.zoomIn')" :disabled="zoom >= 6" @click="zoom += 0.5"
           ><PlusIcon
         /></IconButton>
         <IconButton

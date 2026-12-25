@@ -21,10 +21,7 @@ import {
 } from '@/services/zarr/zarrSharedState'
 import { useAnnotationDb } from '@/features/vizworkbench/composables/useAnnotationDb'
 import { useAnnotationSpatial } from '@/features/vizworkbench/composables/useAnnotationSpatial'
-import {
-  buildAcquisitionContext,
-  normalizePolarity,
-} from '@/features/vizworkbench/utils/annotation/acquisitionContext'
+import { buildAcquisitionContext } from '@/features/vizworkbench/utils/annotation/acquisitionContext'
 import { resolveAdducts } from '@/features/vizworkbench/utils/annotation/adductRules'
 import { createEngineClient } from '@/features/vizworkbench/utils/annotation/engineClient'
 import {
@@ -67,6 +64,7 @@ import type {
   SpatialPatch,
 } from '@/features/vizworkbench/types/annotation'
 import type { AdductId } from '@/shared/chem/adducts'
+import { normalizePolarity, type Polarity } from '@/shared/chem/polarity'
 import {
   registerContextProviders,
   unregisterContextProviders,
@@ -94,7 +92,7 @@ interface StoredSettings {
   tolValue: number | null
   tolUnit: 'ppm' | 'Da'
   overrides: Partial<Record<AdductId, AdductOverride>>
-  polarity: 'positive' | 'negative' | null
+  polarity: Polarity | null
   /** 强度最低的百分之几不参与匹配 */
   cutPct?: number
   /** 空间计算覆盖的匹配行百分比；缺省 = 100% */
@@ -280,6 +278,15 @@ export function useAnnotation(opts: {
   /** 每行的搜索文本：出结果时建一次（patch 不改其中的字段，不必随之重建） */
   const searchText = shallowRef<Map<number, string>>(new Map())
 
+  // 下面四个编号只对当前结果有意义，随结果一起清空
+  /** 「只看这个分子」：设了它其他筛选都不生效 */
+  const moleculeFilter = ref<number | null>(null)
+  const selectedIonId = ref<number | null>(null)
+  /** 跳转目标被当前筛选隐藏 */
+  const hiddenJumpId = ref<number | null>(null)
+  /** 悬停行所在的分子：表格里同分子的其他行一起浅色高亮 */
+  const hoverMoleculeId = ref<number | null>(null)
+
   const ionById = computed(() => new Map(ions.value.map((i) => [i.id, i])))
 
   const spatial = useAnnotationSpatial({
@@ -302,6 +309,10 @@ export function useAnnotation(opts: {
     summary.value = null
     pendingResort.value = 0
     searchText.value = new Map()
+    moleculeFilter.value = null
+    selectedIonId.value = null
+    hiddenJumpId.value = null
+    hoverMoleculeId.value = null
     patchQueue = []
   }
 
@@ -310,6 +321,8 @@ export function useAnnotation(opts: {
     ions.value = result.ions
     molecules.value = new Map(result.molecules.map((m) => [m.id, m]))
     searchText.value = buildSearchText(molecules.value, ionById.value)
+    // 新结果里没有的加合物在筛选列表里看不到，也就取消不了
+    adductFilter.value = adductFilter.value.filter((id) => adductOptions.value.includes(id))
     summary.value = result.summary
     runState.value = 'done'
     spatial.start(result.jobs)
@@ -411,8 +424,6 @@ export function useAnnotation(opts: {
   /** 空列表表示全部；多选时保留任一选中加合物的行。 */
   const adductFilter = ref<AdductId[]>([])
   const siblingsOnly = ref(false)
-  /** 「只看这个分子」：设了它其他筛选都不生效 */
-  const moleculeFilter = ref<number | null>(null)
   const search = ref('')
   const searchQuery = ref('')
   const sortKey = ref<AnnotationSortKey>('total')
@@ -471,13 +482,8 @@ export function useAnnotation(opts: {
   })
 
   // ---- 选择与跳转 ----------------------------------------------------------
-  const selectedIonId = ref<number | null>(null)
-  /** 悬停行所在的分子：表格里同分子的其他行一起浅色高亮 */
-  const hoverMoleculeId = ref<number | null>(null)
   /** 表格据此滚动到某一行（nonce 让同一行重复跳转也会触发） */
   const scrollRequest = ref<{ id: number; nonce: number } | null>(null)
-  /** 跳转目标被当前筛选隐藏 */
-  const hiddenJumpId = ref<number | null>(null)
 
   function requestScroll(id: number): void {
     scrollRequest.value = { id, nonce: (scrollRequest.value?.nonce ?? 0) + 1 }

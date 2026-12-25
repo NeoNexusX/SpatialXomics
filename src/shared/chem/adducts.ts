@@ -8,8 +8,7 @@
  */
 
 import { ELECTRON_MASS, MONOISOTOPIC_MASS } from './elements'
-
-export type AdductPolarity = 'positive' | 'negative'
+import type { Polarity } from './polarity'
 
 export type AdductId =
   | 'M+H'
@@ -33,7 +32,7 @@ export interface AdductDef {
   label: string
   /** 界面显示写法（上下标）：'[M+H]⁺' */
   display: string
-  polarity: AdductPolarity
+  polarity: Polarity
   /** |z| */
   charge: number
   /** 聚合度（[2M+H]+ 为 2） */
@@ -48,7 +47,7 @@ const el = (symbol: string): number => MONOISOTOPIC_MASS[symbol]!
 const H2O = 2 * el('H') + el('O')
 
 /** 离子的质量位移：加上 / 去掉的原子质量之和，正离子再减去 charge 个电子，负离子加上 */
-export function ionShift(delta: number, polarity: AdductPolarity, charge: number): number {
+export function ionShift(delta: number, polarity: Polarity, charge: number): number {
   return polarity === 'positive' ? delta - charge * ELECTRON_MASS : delta + charge * ELECTRON_MASS
 }
 
@@ -56,7 +55,7 @@ function adduct(
   id: AdductId,
   label: string,
   display: string,
-  polarity: AdductPolarity,
+  polarity: Polarity,
   /** 加上 / 去掉的原子质量之和（不含电子） */
   delta: number,
   elements: string[],

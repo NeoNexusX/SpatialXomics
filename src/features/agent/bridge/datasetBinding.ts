@@ -12,7 +12,7 @@ export function datasetBinding(): DatasetBinding {
   return { ...current }
 }
 
-export function setAgentDataset(id: string, ready = false): number {
+export function setAgentDataset(id: string, ready: boolean): number {
   current = { id, ready, generation: current.generation + 1 }
   for (const listener of listeners) listener(datasetBinding())
   return current.generation
