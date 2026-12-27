@@ -20,6 +20,7 @@ const summary = (over: Partial<CollectionSummary>): CollectionSummary =>
     description: null,
     memberCount: 0,
     totalSize: 0,
+    isOwner: true,
     ownerUsername: 'u',
     organism: [],
     createdAt: null,

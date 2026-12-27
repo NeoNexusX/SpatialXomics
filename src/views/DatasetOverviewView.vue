@@ -20,7 +20,6 @@ const {
   loading,
   requiresAuth,
   goAuth,
-  invalidShare,
   packing,
   downloadCurrent,
   isShareCopied,
@@ -156,13 +155,6 @@ const sections = computed(() => {
       </StateCard>
 
       <StateCard
-        v-else-if="invalidShare"
-        icon="duplicate"
-        :title="$t('datasets.overview.invalidShare')"
-        :description="$t('datasets.overview.invalidShareDesc')"
-      />
-
-      <StateCard
         v-else-if="!dataset"
         icon="duplicate"
         :title="$t('common.state.empty')"
@@ -229,6 +221,9 @@ const sections = computed(() => {
                 </div>
               </div>
             </div>
+            <p v-if="!dataset.isPublic" class="kawaru-text-87 text-base-content/75">
+              {{ $t('common.feedback.privateDatasetAccess') }}
+            </p>
           </div>
         </div>
 

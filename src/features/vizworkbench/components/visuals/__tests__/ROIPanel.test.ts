@@ -14,7 +14,7 @@ enableAutoUnmount(afterEach)
 
 /** ROI state on a `width` × 1 grid. */
 function roiState(matrix: Readonly<Ref<Float32Array | null>>, width: number) {
-  return useROI(matrix, ref<RegionGrid>({ runId: '', shape: [1, width] }))
+  return useROI(matrix, ref<RegionGrid>({ runPublicId: '', shape: [1, width] }))
 }
 
 function collectFrom(
@@ -86,7 +86,7 @@ it('keeps the selected cluster mask when a new result replaces the label map', a
     labels: Int32Array.of(0, -1, 1, 0),
     label: 'Cluster 0',
     color: '#abc',
-    grid: { runId: '', shape: [1, 4] },
+    grid: { runPublicId: '', shape: [1, 4] },
   }
   await panel.setProps({ regions: [cluster] })
   const select = panel.get<HTMLSelectElement>('select[aria-label="Use an existing region"]')

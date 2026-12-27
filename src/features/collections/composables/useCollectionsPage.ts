@@ -31,7 +31,7 @@ export function useCollectionsPage() {
   )
 
   // 严格归属（不含 admin），卡片据此显示 My Collection 徽标
-  const isMine = (c: CollectionSummary) => !!auth.user && c.ownerUsername === auth.user.username
+  const isMine = (c: CollectionSummary) => c.isOwner
 
   // 所有者或管理员才能删除/编辑（列表含他人集合，与后端写权限一致）
   const canEdit = (c: CollectionSummary) => isMine(c) || auth.isAdmin

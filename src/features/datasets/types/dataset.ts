@@ -22,6 +22,7 @@ export interface File {
   sampleGrowthConditions?: string
   sampleStabilization?: string
   tissueModification?: string
+  ethicsApprovalNumber?: string
 
   // MALDI related
   maldiMatrix?: string
@@ -53,7 +54,7 @@ export interface File {
   isPublic: boolean
 
   // Visualization / Zarr
-  defaultRunId?: string | number | null // 关联的可视化任务 run_id
+  defaultRunPublicId?: string | null // 关联的可视化任务 public_id
 }
 
 // ── API response types (separated from api/datasetApi.ts) ──
@@ -83,7 +84,7 @@ export interface FilePublicResponse {
   status?: Text
   is_public?: boolean
   image_path?: Text
-  default_run_id?: number | null
+  default_run_public_id?: string | null
   uploaded_at?: Text
   first_uploaded_by?: Text
   experiment_type?: Text
@@ -93,6 +94,7 @@ export interface FilePublicResponse {
   sample_growth_conditions?: Text
   sample_stabilization?: Text
   tissue_modification?: Text
+  ethics_approval_number?: Text
   maldi_matrix?: Text
   maldi_matrix_application?: Text
   solvent?: Text
@@ -110,7 +112,7 @@ export interface FilePublicResponse {
 
 // POST /processes/mine 列表里的一条处理记录
 export interface ProcessItem {
-  id: number
+  public_id: string
   status: string
   params_json: string
   /** 源文件对外标识（16 位字符串 public_id），后端字段 source_file_public_id */

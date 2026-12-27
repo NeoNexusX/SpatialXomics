@@ -25,7 +25,7 @@ export function useCollectionDetail() {
 
   // 写操作仅限 owner 或 admin（与后端权限一致）
   const canEdit = computed(
-    () => !!detail.value && (detail.value.ownerUsername === auth.user?.username || auth.isAdmin),
+    () => !!detail.value && (detail.value.isOwner || auth.isAdmin),
   )
 
   const requests = useLatestRequest()
@@ -38,7 +38,7 @@ export function useCollectionDetail() {
     error.value = ''
     notFound.value = false
     try {
-      const next = await getPublicCollection(publicId.value)
+      const next = await getPublicCollection(publicId.value, { withAuth: auth.isAuthenticated })
       if (isCurrent()) detail.value = next
     } catch (err) {
       if (!isCurrent()) return

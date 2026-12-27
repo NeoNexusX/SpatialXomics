@@ -13,7 +13,7 @@ import { ALGO_DATASET_NAMES, processRow } from './utils.js'
  * 链路在同一文件内按声明顺序执行（查看用例包在 test.describe.serial 里，
  * 组内某用例失败时后续查看用例自动 skip）。
  *
- * 状态传递：submit 从 POST /processes 的响应拿到任务 id，记入模块变量
+ * 状态传递：submit 从 POST /processes 的响应拿到任务 public_id，记入模块变量
  * createdProcessId；后续用例与 Cleanup 只按它定位本轮创建的任务。submit 被
  * skip（数据集缺失 / 不支持 align / 非 chromium）或创建前失败时变量保持 null，
  * 依赖用例随之 skip、Cleanup 不删任何行——不会误删 Workspace 里的历史任务。
@@ -44,7 +44,7 @@ async function clickSpectrum(page: Page, xRatio = 0.6) {
  * 模块变量只在同一 worker 进程内有效——每个浏览器项目各自重新加载本文件，
  * chromium 之外的项目的值不会被读到（链路用例先被 browserName skip 拦下）。
  */
-let createdProcessId: number | null = null
+let createdProcessId: string | null = null
 
 /**
  * Peak Alignment 后端任务的最长等待时间。
@@ -230,7 +230,7 @@ test.describe.serial('Peak Alignment journey', { tag: '@chromium-only' }, () => 
       page.getByRole('button', { name: 'Start Analysis' }).click(),
     ])
     expect(created.ok(), `POST /processes → HTTP ${created.status()}: ${await created.text()}`).toBe(true)
-    createdProcessId = ((await created.json()) as { id: number }).id
+    createdProcessId = ((await created.json()) as { public_id: string }).public_id
 
     await expect(page).toHaveURL(/\/workspace(?:[?#]|$)/, { timeout: 30_000 })
     await expect(page.locator('h1:has-text("Workspace")')).toBeVisible()

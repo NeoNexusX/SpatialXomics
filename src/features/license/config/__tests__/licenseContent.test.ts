@@ -5,8 +5,8 @@ const zh = getLicense('zh-CN')
 const en = getLicense('en')
 
 describe('license content', () => {
-  it('numbers the clauses 0-9 in both languages', () => {
-    const numbers = Array.from({ length: 10 }, (_, i) => String(i))
+  it('numbers the clauses 0-10 in both languages', () => {
+    const numbers = Array.from({ length: 11 }, (_, i) => String(i))
     expect(zh.clauses.map((clause) => clause.no)).toEqual(numbers)
     expect(en.clauses.map((clause) => clause.no)).toEqual(numbers)
   })
@@ -20,7 +20,7 @@ describe('license content', () => {
     expect(shape(en)).toEqual(shape(zh))
   })
 
-  it('keeps clause 5, which clauses 7 and 9 refer to, as the AI clause', () => {
+  it('keeps clause 5, which clauses 7 and 10 refer to, as the AI clause', () => {
     expect(zh.clauses[5]!.title).toBe('拒绝 AI 公司')
     expect(en.clauses[5]!.title).toBe('No AI companies')
   })

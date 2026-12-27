@@ -5,7 +5,6 @@ import { getFileMetadata, setFilePublic } from '@/features/datasets/api/datasetA
 import { useDownloadProgress } from '@/features/datasets/composables/useDownloadProgress'
 import { mapItemToDataset } from '@/features/datasets/mappers/datasetMapper'
 import type { File } from '@/features/datasets/types/dataset'
-import { isValidPublicId } from '@/features/datasets/utils/publicId'
 import { datasetShareUrl } from '@/features/datasets/utils/shareUrl'
 import { t } from '@/i18n'
 import { extractBackendError } from '@/shared/api/httpClient'
@@ -23,12 +22,9 @@ export function useDatasetDetail() {
   const { showToast } = useToast()
 
   const isShareView = computed(() => route.name === 'SharedDatasetOverview')
-  /** 分享链接里不是 16 位 public_id 时为空，按无效链接处理，不发请求 */
-  const filePublicId = computed(() => {
-    if (!isShareView.value) return (route.params.publicId as string) ?? ''
-    const token = route.params.shareToken
-    return isValidPublicId(token) ? token : ''
-  })
+  const filePublicId = computed(
+    () => ((isShareView.value ? route.params.shareToken : route.params.publicId) as string) ?? '',
+  )
   // 概览在新标签页打开，读不到来源页的 history.state，来源放在 query 里
   const source = computed<'my' | 'public'>(() =>
     isShareView.value || route.query.source === 'public' ? 'public' : 'my',
@@ -105,8 +101,6 @@ export function useDatasetDetail() {
     loading,
     requiresAuth,
     goAuth,
-    /** 分享链接本身无效，区别于数据集不存在 */
-    invalidShare: computed(() => isShareView.value && !filePublicId.value),
     packing,
     downloadCurrent,
     isShareCopied,

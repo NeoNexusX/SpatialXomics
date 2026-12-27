@@ -137,7 +137,9 @@
       "confirm": "Generate",
       "body": "This dataset hasn't been prepared for visualization yet. We'll generate an optimized view so you can explore it interactively. This may take a while.",
       "learnMore": "Learn more about viewing data",
-      "inProgress": "Task is in progress, please wait."
+      "inProgress": "Preparing the visualization. Refresh the page later to check if it’s ready.",
+      "ready": "The result is ready. Click Visualize to open it.",
+      "failed": "Could not prepare the visualization. Please try again later."
     },
     "metadata": {
       "title": "Edit Metadata",
@@ -146,6 +148,7 @@
       "tooLong": "Must be at most {max} characters.",
       "invalidNumber": "Must be a number greater than or equal to 0.",
       "invalidFields": "Some fields are invalid. Please check the highlighted fields.",
+      "ethicsRequired": "Required for human samples.",
       "notSpecified": "Not specified",
       "numberHint": "Use 0 or leave blank for an unspecified value. Decimals are allowed.",
       "changedCount": "Fields changed: {count}",
@@ -162,9 +165,7 @@
       "title": "Dataset Overview",
       "backToPublic": "Back to Public Datasets",
       "backToMy": "Back to My Datasets",
-      "invalidShare": "Invalid share link",
-      "invalidShareDesc": "This public overview link is invalid.",
-      "noDataDesc": "The dataset information could not be found, is private, or has been deleted.",
+      "noDataDesc": "This dataset could not be found or has been deleted.",
       "makePublic": "Make Public",
       "linkCopied": "Link Copied",
       "sampleInfo": "Biological & Sample Info",

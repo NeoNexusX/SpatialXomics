@@ -1,6 +1,5 @@
 import { readInstrument } from '../constants/instruments'
 import type { File, FilePublicResponse } from '@/features/datasets/types/dataset'
-import { toFilePublicId } from '../utils/publicId'
 
 const DISPLAY_EXTENSIONS = ['.zip', '.imzml', '.ibd', '.mzml', '.csv']
 
@@ -15,7 +14,7 @@ function stripKnownExtension(filename: string): string {
 /** Convert a backend file record into the frontend `File` shape. */
 export function mapItemToDataset(item: FilePublicResponse): File {
   return {
-    publicId: toFilePublicId(item.public_id),
+    publicId: item.public_id,
     // 预览图目录：后端确认 OSS 目录非空才写入；空值 = 未生成，前端直接占位图
     imagePath: item.image_path || null,
     // Display name without extension
@@ -34,6 +33,7 @@ export function mapItemToDataset(item: FilePublicResponse): File {
     sampleGrowthConditions: item.sample_growth_conditions || '',
     sampleStabilization: item.sample_stabilization || '',
     tissueModification: item.tissue_modification || '',
+    ethicsApprovalNumber: item.ethics_approval_number || '',
 
     // MALDI
     maldiMatrix: item.maldi_matrix || '',
@@ -64,7 +64,7 @@ export function mapItemToDataset(item: FilePublicResponse): File {
     isPublic: !!item.is_public,
 
     // Visualization / Zarr
-    defaultRunId: item.default_run_id ?? null,
+    defaultRunPublicId: item.default_run_public_id ?? null,
 
     spectrumMode: item.spectrum_mode || '',
     storageMode: item.storage_mode || '',

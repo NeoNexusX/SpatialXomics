@@ -186,7 +186,7 @@ const actionItems = computed<ActionItem[]>(() => {
       id: 'explore',
       icon: 'search',
       label:
-        props.dataset.defaultRunId != null
+        props.dataset.defaultRunPublicId != null
           ? t('datasets.card.visualize')
           : t('datasets.card.explore'),
       colorClass: 'text-primary',

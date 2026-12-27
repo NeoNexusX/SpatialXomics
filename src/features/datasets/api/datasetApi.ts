@@ -24,7 +24,7 @@ export async function getFileMetadata(
 }
 
 // GET /files/{public_id}/download_raw — 需登录：后端校验权限与配额后即时返回 imzML + ibd 的
-// CDN 直链（免签，可直接下载）。只能走 auth_api：匿名客户端不带 token，必然 401，
+// CDN 直链（已包含限时 sxauth 凭证）。只能走 auth_api：匿名客户端不带 token，必然 401，
 // 而全局 401 拦截会把它当成会话失效、清掉登录态。
 export async function getDownloadRaw(publicId: FilePublicId): Promise<DownloadRawResponse> {
   return unwrap(auth_api.get(`/files/${publicId}/download_raw`))
@@ -83,8 +83,8 @@ export const listUserFiles = (...query: FileListQuery) =>
 
 /** 新建（或复用已有）处理任务的返回 */
 export interface CreatedProcess {
-  id: number
-  user_id: number
+  public_id: string
+  status: 'processing' | 'completed' | 'failed'
 }
 
 // POST /processes - Create Process（源文件以 public_id 标识，禁止任何数字转换）
@@ -92,12 +92,14 @@ export async function createProcess(payload: {
   file_public_id: FilePublicId
   algorithms: Record<string, unknown>
 }): Promise<CreatedProcess> {
-  return unwrap(auth_api.post('/processes', payload))
+  return unwrap(auth_api.post<CreatedProcess>('/processes', payload))
 }
 
 // POST /processes/raw-convert - 一键 Zarr 可视化（无需配置预处理参数）
 export async function rawConvertProcess(publicId: FilePublicId): Promise<CreatedProcess> {
-  return unwrap(auth_api.post('/processes/raw-convert', { file_public_id: publicId }))
+  return unwrap(
+    auth_api.post<CreatedProcess>('/processes/raw-convert', { file_public_id: publicId }),
+  )
 }
 
 // POST /processes/mine?page=&size= - List my processes (paginated, fuzzy filter)
@@ -117,7 +119,9 @@ export async function listMyProcesses(
   signal?: AbortSignal,
 ): Promise<Page<ProcessItem>> {
   const params = { page, size }
-  return toPage(await unwrap(auth_api.post('/processes/mine', filter, { params, signal })))
+  return toPage<ProcessItem>(
+    await unwrap(auth_api.post('/processes/mine', filter, { params, signal })),
+  )
 }
 
 // GET /stats/processing - Processing statistics for current user
@@ -158,7 +162,7 @@ export async function countNonDirectProcesses(limit = ANALYSIS_LIMIT): Promise<n
   return count
 }
 
-// DELETE /processes/{run_id} - Delete a process/result
-export async function deleteProcess(runId: string | number) {
-  return unwrap(auth_api.delete(`/processes/${runId}`))
+// DELETE /processes/{public_id} - Delete a process/result
+export async function deleteProcess(runPublicId: string) {
+  return unwrap(auth_api.delete(`/processes/${runPublicId}`))
 }

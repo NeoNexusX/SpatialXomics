@@ -5642,7 +5642,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>数据与渲染</h3>
         </div>
         <ul>
-          <li>runId 来自 history.state；Zarr 初始化成功后通过 datasetBinding 标记当前数据已 ready。</li>
+          <li>runPublicId 来自 history.state；Zarr 初始化成功后通过 datasetBinding 标记当前数据已 ready。</li>
           <li>continuous 使用离子图与共享 m/z 轴；processed 默认 TIC。离开页面清理通道、比较结果、provider 和 store。</li>
         </ul>
       </div>
@@ -5664,7 +5664,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>聚类的执行位置</h3>
         </div>
         <ul>
-          <li>UMAP 调用后端 /processes/{runId}/clustering；处理中复用 POST 轮询，完成或失败时停止。</li>
+          <li>UMAP 调用后端 /processes/{public_id}/clustering；处理中复用 POST 轮询，完成或失败时停止。</li>
           <li>KMeans 在本地 Worker 上计算，以 UMAP 的三维 embedding 为输入，通过 transferable buffers 返回标签和 RGB。</li>
         </ul>
       </div>

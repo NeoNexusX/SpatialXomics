@@ -1,7 +1,6 @@
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, type Ref } from 'vue'
 import { useTimeoutFn } from '@vueuse/core'
 import { getZarrUrl } from '@/services/zarr/api/zarrAccessApi'
-import { currentZarrUrl } from '@/services/zarr/zarrSharedState'
 import { createClustering } from '@/services/clustering/api/clusteringApi'
 import { loadUmap } from '@/services/clustering/umapData'
 import type { ClusteringTaskResponse, UmapData } from '@/services/clustering/types/clustering'
@@ -79,7 +78,7 @@ function listClusters(labels: Int32Array): KmeansCluster[] {
  * doubles as the status check: a processing task is polled until it completes
  * (load the zarr) or fails. The data is ready only once the zarr has loaded.
  */
-export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref<number>) {
+export function useOverlayData(runPublicId: string, ionRows: Ref<number>, ionCols: Ref<number>) {
   const { showToast } = useToast()
   const lifetime = new AbortController()
   const { signal } = lifetime
@@ -105,7 +104,7 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
     overlayLoading.value = true
     if (!silent) loadError.value = null
     try {
-      const url = currentZarrUrl(runId) ?? (await getZarrUrl(runId, signal))
+      const url = await getZarrUrl(runPublicId, signal)
       const data = await loadUmap(url, { signal, config: zarrSettings(getConfig().zarr) })
       if (signal.aborted) return false
       umap.value = data
@@ -143,7 +142,7 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
 
   async function pollStatus(): Promise<void> {
     try {
-      const task = await createClustering(runId, signal)
+      const task = await createClustering(runPublicId, signal)
       // A manual refresh may have settled the task meanwhile.
       if (clusteringComputing.value) await applyTaskStatus(task)
     } catch (e) {
@@ -177,7 +176,7 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
     if (busy.value) return
     busy.value = true
     try {
-      await applyTaskStatus(await createClustering(runId, signal))
+      await applyTaskStatus(await createClustering(runPublicId, signal))
       if (clusteringComputing.value) showToast(computingText, 'info')
     } catch (e) {
       if (!signal.aborted) showToast(extractBackendError(e, failedText), 'error')
@@ -250,7 +249,7 @@ export function useOverlayData(runId: string, ionRows: Ref<number>, ionCols: Ref
         run: ++runs,
         k,
         scope,
-        grid: { runId, shape: [height, width] },
+        grid: { runPublicId, shape: [height, width] },
         clusters: listClusters(result.labels),
       }
       selectedKmeansIds.value = null

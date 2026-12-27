@@ -1,4 +1,4 @@
-import { test, expect, fileRecord, processRecord } from './fixtures/offline.js'
+import { test, expect, fileRecord, processRecord, CDN_ORIGIN } from './fixtures/offline.js'
 import { processRow } from './utils.js'
 
 test('entry links navigate below the analysis quota and ignore direct conversions', async ({ page, backend }) => {
@@ -44,7 +44,7 @@ test('deletes only after confirmation and falls back when the last row of a page
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('row').filter({ hasText: 'Brain_1' })).toBeVisible()
   await expect(row).toHaveCount(0)
-  expect(backend.deleted).toEqual([3])
+  expect(backend.deleted).toEqual([processRecord(3).public_id])
   expect(backend.lists.at(-1)?.page).toBe(1)
   const completed = page.getByText('Successfully completed', { exact: true }).locator('..')
   await expect(completed.getByText('2', { exact: true })).toBeVisible()
@@ -104,7 +104,7 @@ test('drops the methods a dataset cannot run instead of submitting hidden select
 })
 
 test('creates a Peak Alignment task from a dataset and follows it to completion', async ({ page, backend }) => {
-  // 新建的是 #2，旁边保留 #20；文件名以数字开头，覆盖 ID 前缀和跨单元格文本拼接。
+  // 两条任务显示相同的 8 位前缀，定位和操作必须用完整 public_id。
   backend.processes = [processRecord(20)]
   backend.files = [fileRecord('E2eDataset000001', { filename: '69bdd1_Human_Kidney_DESI_50_Negative.imzML', spectrum_mode: 'centroid', storage_mode: 'processed' })]
   await page.goto('/workspace/new')
@@ -116,7 +116,8 @@ test('creates a Peak Alignment task from a dataset and follows it to completion'
 
   await expect(page).toHaveURL(/\/workspace$/)
   expect(backend.created).toEqual([{ file_public_id: 'E2eDataset000001', algorithms: { peak_align: expect.anything() } }])
-  const row = processRow(page, 2)
+  const row = processRow(page, processRecord(2).public_id)
+  await expect(row.getByRole('cell').first()).toHaveText('Process #RunTestX')
   await expect(row.getByText('Running', { exact: true })).toBeVisible()
   await expect(row).toContainText('Peak Alignment')
   await expect(row.getByRole('button', { name: 'View', exact: true })).toHaveCount(0)
@@ -127,3 +128,35 @@ test('creates a Peak Alignment task from a dataset and follows it to completion'
   await expect(row.getByText('Completed', { exact: true })).toBeVisible()
   await expect(row.getByRole('button', { name: 'View', exact: true })).toBeVisible()
 })
+
+for (const entry of ['workspace', 'dataset'] as const) {
+  test(`opens the correct Zarr by full public ID from the ${entry}`, async ({ page, backend }) => {
+    const publicId = '0AbC12345678XyZ9'
+    backend.processes = [
+      processRecord(1, { public_id: '0AbC12345678xyZ9' }),
+      processRecord(2, { public_id: publicId }),
+    ]
+    backend.files = [fileRecord('E2eDataset000001', { default_run_public_id: publicId })]
+    const root = `${CDN_ORIGIN}/processed/run_${publicId}.zarr/`
+    const now = Math.floor(Date.now() / 1000)
+    await page.route('**/api/processes/*/zarr', (route) => route.fulfill({ json: {
+      zarr_url: root, access_token: 'offline-grant', refresh_at: now + 3600, expires_at: now + 7200,
+    } }))
+    await page.route(root + '**', (route) => route.fulfill({
+      status: 404, headers: { 'access-control-allow-origin': '*' },
+    }))
+    await page.goto(entry === 'workspace' ? '/workspace' : '/mydatasets')
+    const request = page.waitForRequest('**/api/processes/*/zarr')
+    const object = page.waitForRequest(root + '**')
+    if (entry === 'workspace') {
+      await processRow(page, publicId).getByRole('button', { name: 'View', exact: true }).click()
+    } else {
+      await page.getByRole('button', { name: 'Visualize', exact: true }).click()
+    }
+    expect(new URL((await request).url()).pathname).toBe(`/api/processes/${publicId}/zarr`)
+    expect(new URL((await object).url()).searchParams.get('sxauth')).toBe('offline-grant')
+    await expect(page).toHaveURL(/\/vizworkbench$/)
+    expect(await page.evaluate(() => history.state.runPublicId)).toBe(publicId)
+    expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain('offline-grant')
+  })
+}

@@ -50,7 +50,7 @@ function setupAnnotation() {
   const app = createApp({
     setup() {
       ann = useAnnotation({
-        runId: 'db-test',
+        runPublicId: 'db-test',
         acquisition: ref(ACQUISITION),
         selectedMzIndex: ref(-1),
         selectMzIndex: vi.fn(),

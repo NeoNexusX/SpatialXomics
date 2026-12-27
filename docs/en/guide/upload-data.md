@@ -22,7 +22,9 @@ Click **Choose Files** and select both the `.imzML` and `.ibd` files. They must 
 
 ### 2. Visibility
 
-Choose whether the dataset is **public** (visible to all users) or **private** (visible only to you). Public is selected by default. The `.ibd` file of a public dataset must be at least **10 MB**.
+**Make dataset public** is selected by default. The `.ibd` file of a public dataset must be at least **10 MB**.
+
+Clear the checkbox to keep the dataset off the public list. Anyone with the share link can sign in to view the details and download the original files.
 
 ![Visibility toggle](https://cdn.neonexus.top/docs/20260908175221284.jpg_view)
 
@@ -30,7 +32,7 @@ Choose whether the dataset is **public** (visible to all users) or **private** (
 
 Fields marked with \* are required. The spectrum and storage modes are read from the imzML header and pre-filled — changing one asks for confirmation.
 
-If a value isn't listed, choose **Other** and type it in English (Greek letters, µ and ° are allowed). The case is kept as typed; full-width punctuation, curly quotes and dashes are converted automatically.
+If a value isn't listed, choose **Other** and type it in English (Greek letters, µ and ° are allowed). The case is kept as typed; full-width punctuation, curly quotes and dashes are converted automatically. Organism, organism part and ionisation source become part of the file name, so they cannot contain `% / \ < > : " | ? *`.
 
 ![Metadata form](https://cdn.neonexus.top/docs/20260908193210320.jpg_view)
 
@@ -74,6 +76,7 @@ Whether Solvent, MALDI Matrix, and Matrix Application are required depends on th
 | **Sample Stabilization** | Yes | Preservation method | Fresh, Fresh frozen, Snap frozen, FFPE, Fixed (formalin), Fixed (paraformaldehyde), Ethanol fixed, Dried |
 | **Growth Conditions** | No | How sample was grown | In vivo, Ex vivo, Surgical specimen, In vitro, Cell culture, 2D culture, 3D culture, Organoid, Agar culture, Growth chamber, Field-collected |
 | **Tissue Modification** | No | Tissue pre-processing | None, CMC embedding, Gelatin embedding, HPMC/PVP embedding, OCT embedding, Sucrose cryoprotection, Sectioned, Cryosectioned, Microdissected, Homogenized, Washed, Digested, Stained |
+| **Ethics Approval Number** | Depends | Approval number from the ethics committee | Required for human samples, optional for other species. Enter it as printed on the approval letter, e.g. KY-2026-001 (up to 128 characters, Chinese allowed). If no approval was needed, enter Exempt and the reason |
 
 ## What Happens During Upload
 

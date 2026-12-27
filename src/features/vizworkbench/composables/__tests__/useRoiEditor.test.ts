@@ -23,7 +23,7 @@ function addShape(editor: RoiEditor, shape: DraftROI) {
 
 // 12 columns × 10 rows
 function setup() {
-  const grid = ref<RegionGrid>({ runId: '', shape: [10, 12] })
+  const grid = ref<RegionGrid>({ runPublicId: '', shape: [10, 12] })
   const state = useROI(ref(new Float32Array(12 * 10).fill(2)), grid)
   const pixel = (x: number, y: number) => state.editor.previewMask?.[y * 12 + x]
   return { state, editor: state.editor, pixel }

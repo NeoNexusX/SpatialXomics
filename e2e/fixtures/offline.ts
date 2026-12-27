@@ -23,7 +23,7 @@ export interface ModelRequest {
 }
 
 export interface ProcessRecord {
-  id: number
+  public_id: string
   filename: string
   status: 'completed' | 'failed' | 'processing'
   created_at: string
@@ -36,10 +36,10 @@ export interface ProcessRecord {
 
 export function processRecord(id: number, overrides: Partial<ProcessRecord> = {}): ProcessRecord {
   return {
-    id, filename: `Brain_${id}.imzML`, status: 'completed',
+    public_id: `RunTestX${String(id).padStart(8, '0')}`, filename: `Brain_${id}.imzML`, status: 'completed',
     created_at: new Date().toISOString(), started_at: null,
     finished_at: new Date().toISOString(), error_message: null,
-    source_file_public_id: 'E2eDataset0000001', params_json: '{}', ...overrides,
+    source_file_public_id: 'E2eDataset000001', params_json: '{}', ...overrides,
   }
 }
 
@@ -53,12 +53,14 @@ export interface FileRecord {
   first_uploaded_by: string
   organism: string
   organism_part: string
+  condition?: string
+  ethics_approval_number?: string
   polarity: string
   instrument_model?: string
   analyzer?: string
   ionisation_source?: string
   image_path: string | null
-  default_run_id: number | null
+  default_run_public_id: string | null
   spectrum_mode?: string
   storage_mode?: string
 }
@@ -67,7 +69,7 @@ export function fileRecord(publicId: string, overrides: Partial<FileRecord> = {}
   return {
     public_id: publicId, filename: `${publicId}_Brain.imzML`, size: 1_048_576, status: 'completed',
     is_public: true, uploaded_at: new Date().toISOString(), first_uploaded_by: 'e2e-user',
-    organism: 'Human (Homo sapiens)', organism_part: 'Brain', polarity: 'Positive', image_path: null, default_run_id: null,
+    organism: 'Human (Homo sapiens)', organism_part: 'Brain', polarity: 'Positive', image_path: null, default_run_public_id: null,
     ...overrides,
   }
 }
@@ -131,7 +133,7 @@ export async function fulfillSse(route: Route, body: string): Promise<void> {
 export interface OfflineBackend {
   processes: ProcessRecord[]
   lists: { page: number; size: number; filter: Record<string, string> }[]
-  deleted: number[]
+  deleted: string[]
   deleteStatus: number
   userStatus: number
   /** 覆盖 GET /user 的身份字段，用来制造资料不完整的账号 */
@@ -232,7 +234,7 @@ export const test = base.extend<{
       if (path === '/user') {
         await route.fulfill({ status: backend.userStatus, json: backend.userStatus === 200
           ? {
-              id: 1, username: 'e2e-user', identity: 'user', email: 'e2e@example.invalid',
+              username: 'e2e-user', identity: 'user', email: 'e2e@example.invalid',
               institution: 'E2E Institute', position: 'Researcher', research_field: 'Imaging', region: 'CN',
               ...backend.profile,
             }
@@ -260,10 +262,10 @@ export const test = base.extend<{
         })
         backend.processes.unshift(process)
         await route.fulfill({ json: process })
-      } else if (/^\/processes\/\d+$/.test(path) && request.method() === 'DELETE') {
-        const id = Number(path.split('/').pop())
+      } else if (/^\/processes\/[a-zA-Z0-9]{16}$/.test(path) && request.method() === 'DELETE') {
+        const id = path.split('/').pop()!
         backend.deleted.push(id)
-        if (backend.deleteStatus === 200) backend.processes = backend.processes.filter((p) => p.id !== id)
+        if (backend.deleteStatus === 200) backend.processes = backend.processes.filter((p) => p.public_id !== id)
         await route.fulfill({ status: backend.deleteStatus, json: { detail: 'E2E delete result' } })
       } else if (path === '/files/list_files' || path === '/files/list_user_files') {
         const files = path === '/files/list_files' ? backend.files.filter((file) => file.is_public) : backend.files
@@ -278,7 +280,7 @@ export const test = base.extend<{
           status: 'completed', organism: 'Mouse (Mus musculus)', organism_part: 'Brain',
           condition: 'Control', polarity: 'Positive', analyzer: 'timsTOF fleX',
           ionisation_source: 'MALDI-2', uploaded_at: '2026-10-05T00:29:35', is_public: true,
-          default_run_id: 697,
+          default_run_public_id: processRecord(697).public_id,
         } })
       } else if (/^\/files\/\w+$/.test(path) && request.method() === 'PATCH') {
         const file = backend.files.find((f) => f.public_id === path.split('/')[2])
@@ -293,7 +295,7 @@ export const test = base.extend<{
         await route.fulfill(backend.rawDownloadStatus === 200
           ? { json: { files: ['imzML', 'ibd'].map((ext) => ({
               filename: `${publicId}.${ext}`,
-              url: `${CDN_ORIGIN}/origin/${publicId}.${ext}?response-content-disposition=attachment`, size: 1024,
+              url: `${CDN_ORIGIN}/origin/${publicId}/sample.${ext}?response-content-disposition=attachment&sxauth=offline-grant`, size: 1024,
             })) } }
           : { status: backend.rawDownloadStatus, json: { detail: 'E2E download refused' } })
       } else if (path === '/login') {

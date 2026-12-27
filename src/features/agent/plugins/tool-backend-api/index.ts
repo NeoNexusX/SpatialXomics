@@ -35,7 +35,7 @@ const fileLine = (f: FilePublicResponse) => [
 ]
 
 const processLine = (p: ProcessItem) => [
-  `#${p.id}`,
+  `#${p.public_id}`,
   p.filename,
   parseAlgorithms(p.params_json).join(' + '),
   p.status,

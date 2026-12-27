@@ -94,7 +94,7 @@ describe('FileMetadataDialog', () => {
 
   it('keeps scientific casing, Greek letters, spaces and symbols when custom text loses focus', async () => {
     const wrapper = await openDialog()
-    const value = 'α-Tissue / pH 7.4; MALDI-2 + timsTOF fleX (37 °C, 5 µm)'
+    const value = 'α-Tissue, pH 7.4; MALDI-2 + timsTOF fleX (37 °C, 5 µm)'
     const input = wrapper.get('[data-field="organism"] input')
     await input.setValue(value)
     await input.trigger('blur')
@@ -121,6 +121,14 @@ describe('FileMetadataDialog', () => {
     expect(findSaveButton(wrapper).attributes('disabled')).toBeDefined()
     await save(wrapper)
     expect(patchFileMetadata).not.toHaveBeenCalled()
+  })
+
+  it('names symbols the file name cannot take and blocks saving', async () => {
+    const wrapper = await openDialog()
+    await wrapper.get('[data-field="organism"] input').setValue('5% agar/gel')
+    const field = wrapper.get('[data-field="organism"]').text()
+    expect(field.match(/Symbols not allowed: % \//g)).toHaveLength(1)
+    expect(findSaveButton(wrapper).attributes('disabled')).toBeDefined()
   })
 
   it('replaces full-width punctuation, curly quotes and dashes', async () => {

@@ -13,7 +13,7 @@ import { formatDate, formatTime } from '@/shared/utils/format'
 import { t } from '@/i18n'
 
 export interface TaskRow {
-  id: string
+  publicId: string
   name: string
   dataset: string
   filePublicId: string
@@ -31,8 +31,8 @@ function toTaskRow(p: ProcessItem): TaskRow {
   const createdDate = parseUtcDate(p.created_at)
   const finishedDate = parseUtcDate(p.finished_at)
   return {
-    id: String(p.id),
-    name: t('workspace.table.processName', { id: p.id }),
+    publicId: p.public_id,
+    name: t('workspace.table.processName', { id: p.public_id.slice(0, 8) }),
     dataset: (p.filename || t('workspace.table.unknownFile')).replace(/\.[^.]+$/, ''),
     filePublicId: p.source_file_public_id,
     methods: parseAlgorithms(p.params_json),

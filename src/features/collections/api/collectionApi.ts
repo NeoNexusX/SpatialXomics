@@ -92,7 +92,8 @@ export function reorderMembers(publicId: string, filePublicIds: string[]) {
   )
 }
 
-/** 公开详情，不需要登录 */
-export function getPublicCollection(publicId: string) {
-  return toDetail(api.get(`/collections/public/${publicId}`))
+/** 详情页携带登录态以获取 is_owner，列表预览封面时保持匿名。 */
+export function getPublicCollection(publicId: string, { withAuth = false } = {}) {
+  const client = withAuth ? auth_api : api
+  return toDetail(client.get(`/collections/public/${publicId}`))
 }

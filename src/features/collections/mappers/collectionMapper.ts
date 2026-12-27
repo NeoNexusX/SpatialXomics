@@ -31,6 +31,7 @@ export function mapCollectionSummary(raw: any): CollectionSummary {
     description: raw.description ?? null,
     memberCount: raw.member_count ?? 0,
     totalSize: raw.total_size ?? 0,
+    isOwner: raw.is_owner === true,
     ownerUsername: raw.owner_username || '',
     createdAt: raw.created_at ?? null,
     updatedAt: raw.updated_at ?? null,

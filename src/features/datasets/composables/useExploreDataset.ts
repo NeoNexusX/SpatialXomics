@@ -4,7 +4,6 @@ import { rawConvertProcess } from '@/features/datasets/api/datasetApi'
 import type { File } from '@/features/datasets/types/dataset'
 import { t } from '@/i18n'
 import { extractBackendError } from '@/shared/api/httpClient'
-import { useAuthStore } from '@/shared/auth/authStore'
 import { useToast } from '@/shared/composables/useToast'
 import { httpStatus } from '@/shared/utils/httpStatus'
 import { parseAlgorithms } from '@/shared/utils/methodsNormalize'
@@ -13,7 +12,6 @@ import { RAW_CONVERT_MARKER, type VizWorkbenchState } from '@/shared/utils/proce
 export function useExploreDataset() {
   const router = useRouter()
   const { showToast } = useToast()
-  const auth = useAuthStore()
 
   /** 等用户确认直转的数据集，非空时确认框打开 */
   const pendingDataset = ref<File | null>(null)
@@ -21,15 +19,15 @@ export function useExploreDataset() {
 
   /** 已有可视化任务就打开结果，没有就先让用户确认创建 */
   function handleExplore(dataset: File) {
-    if (!dataset.defaultRunId) {
+    if (!dataset.defaultRunPublicId) {
       pendingDataset.value = dataset
       return
     }
     const state: VizWorkbenchState = {
-      runId: String(dataset.defaultRunId),
+      runPublicId: dataset.defaultRunPublicId,
       datasetName: dataset.filename || dataset.name,
       filePublicId: dataset.publicId,
-      // defaultRunId 恒为直转任务
+      // defaultRunPublicId 恒为直转任务
       methods: parseAlgorithms(RAW_CONVERT_MARKER),
     }
     router.push({ name: 'VizWorkbench', state })
@@ -45,11 +43,15 @@ export function useExploreDataset() {
     isConverting.value = true
     try {
       const run = await rawConvertProcess(dataset.publicId)
-      // 列表里的同一条记录，下次点击直接打开结果
-      dataset.defaultRunId = run.id
-      showToast(t('datasets.explore.inProgress'), 'success')
-      // 别人已经转换过的公开数据集会返回别人的任务，自己的工作区里看不到
-      if (auth.user && run.user_id === auth.user.id) router.push({ name: 'Workspace' })
+      // 确认期间其他人可能已经完成直转。只有完成的结果才能切换到“可视化”。
+      if (run.status === 'completed') {
+        dataset.defaultRunPublicId = run.public_id
+        showToast(t('datasets.explore.ready'), 'success')
+      } else if (run.status === 'processing') {
+        showToast(t('datasets.explore.inProgress'), 'info')
+      } else {
+        showToast(t('datasets.explore.failed'), 'error')
+      }
     } catch (error) {
       // 404 = 源文件已不存在或正在删除
       const message =

@@ -33,7 +33,7 @@ function openRow(row: TaskRow) {
     return
   }
   const state: VizWorkbenchState = {
-    runId: row.id,
+    runPublicId: row.publicId,
     datasetName: row.dataset,
     filePublicId: row.filePublicId,
     methods: row.methods,
@@ -82,10 +82,12 @@ function openRow(row: TaskRow) {
           <tbody>
             <tr
               v-for="r in rows"
-              :key="r.id"
+              :key="r.publicId"
               class="hover:bg-base-300 transition-colors kawaru-text-87 text-center"
             >
-              <td class="font-medium truncate py-3 px-2" :title="r.name">{{ r.name }}</td>
+              <td class="font-medium truncate py-3 px-2" :title="r.publicId">
+                {{ r.name }}
+              </td>
               <td class="py-3 px-2" :title="r.dataset">
                 <div class="line-clamp-2 wrap-anywhere text-balance">
                   <FileName :name="r.dataset" />
@@ -117,7 +119,7 @@ function openRow(row: TaskRow) {
                   v-if="canDelete(r)"
                   class="btn btn-ghost btn-sm btn-circle hover:bg-error/10 hover:text-error"
                   :aria-label="$t('common.action.delete')"
-                  @click="emit('delete', r.id)"
+                  @click="emit('delete', r.publicId)"
                 >
                   <SvgIcon type="trash" class="size-5 text-base-content/50" />
                 </button>
@@ -129,9 +131,9 @@ function openRow(row: TaskRow) {
       </div>
 
       <div class="lg:hidden flex flex-col divide-y divide-base-200">
-        <div v-for="r in rows" :key="r.id" class="p-4 flex flex-col gap-2">
+        <div v-for="r in rows" :key="r.publicId" class="p-4 flex flex-col gap-2">
           <div class="flex items-center justify-between gap-2">
-            <h3 class="font-semibold kawaru-text-100 truncate flex-1 min-w-0" :title="r.name">
+            <h3 class="font-semibold kawaru-text-100 truncate flex-1 min-w-0" :title="r.publicId">
               {{ r.name }}
             </h3>
             <StatusBadge :status="r.status" class="flex-shrink-0 kawaru-text-100" />
@@ -164,7 +166,7 @@ function openRow(row: TaskRow) {
             <button
               v-if="canDelete(r)"
               class="btn btn-ghost btn-sm text-error/70 hover:text-error hover:bg-error/10 kawaru-text-75"
-              @click="emit('delete', r.id)"
+              @click="emit('delete', r.publicId)"
             >
               <SvgIcon type="trash" class="size-4" />
               {{ $t('common.action.delete') }}

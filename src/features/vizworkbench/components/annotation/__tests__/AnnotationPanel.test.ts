@@ -94,9 +94,9 @@ const settle = async () => {
 /** 助手读到的注释行 */
 const assistantRows = () => captureTurnPage(undefined).annotations?.rows() ?? null
 
-function mountPanel(runId: string, selectMzIndex = vi.fn()) {
+function mountPanel(runPublicId: string, selectMzIndex = vi.fn()) {
   return mount(AnnotationPanel, {
-    props: { expanded: true, runId, acquisition, selectMzIndex, selectedMzIndex: -1 },
+    props: { expanded: true, runPublicId, acquisition, selectMzIndex, selectedMzIndex: -1 },
     global: { plugins: [i18n], stubs: { SvgIcon: true } },
     attachTo: document.body,
   })

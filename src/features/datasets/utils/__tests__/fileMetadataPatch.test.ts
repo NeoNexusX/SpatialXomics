@@ -8,6 +8,8 @@ import {
   toFileMetadataDraft,
   validateFileMetadataDraft,
 } from '../fileMetadataPatch'
+import { sampleInfo } from '@/features/datasets/constants/fileMetadataFields'
+import { mapItemToDataset } from '@/features/datasets/mappers/datasetMapper'
 import type { File } from '@/features/datasets/types/dataset'
 
 beforeAll(() => Promise.all([loadCoreMessages('en'), loadFeatureMessages('datasets')]))
@@ -211,6 +213,50 @@ describe('validateFileMetadataDraft', () => {
     expect(errorsWith({ condition: 'Control 对照', analyzer: 'timsTOF fleX α' }, legacy)).toEqual({
       condition: 'English characters only. Not supported: 对, 照',
     })
+  })
+
+  it('rejects symbols only in the fields that go into the file name', () => {
+    expect(
+      errorsWith({ organism: 'A/B', organism_part: '5% agar: 5%', ionisation_source: 'a|b' }),
+    ).toEqual({
+      organism: 'Symbols not allowed: /',
+      organism_part: 'Symbols not allowed: % :',
+      ionisation_source: 'Symbols not allowed: |',
+    })
+    expect(errorsWith({ solvent: '50% Water', analyzer: 'TOF/TOF' })).toEqual({})
+    expect(errorsWith({ organism_part: "CD4+ T cells (Crohn's), α-zone" })).toEqual({})
+    const legacy = { ...baseFile, organismPart: '5% agar' } as File
+    expect(errorsWith({ condition: 'Control' }, legacy)).toEqual({})
+  })
+})
+
+describe('ethics approval number', () => {
+  const HUMAN = 'Human (Homo sapiens)'
+  const REQUIRED = { ethics_approval_number: 'Required for human samples.' }
+  const edit = (from: Partial<File>, changes: Partial<ReturnType<typeof toFileMetadataDraft>>) => {
+    const file = { ...baseFile, ...from }
+    return validateFileMetadataDraft(file, { ...toFileMetadataDraft(file), ...changes })
+  }
+
+  it('may contain Chinese and stay blank on old human records', () => {
+    expect(edit({ organism: HUMAN }, { condition: 'Cancer' })).toEqual({})
+    expect(edit({ organism: HUMAN }, { ethics_approval_number: '伦审2023研第045号' })).toEqual({})
+  })
+
+  it('cannot be cleared from a human sample or skipped when changing to one', () => {
+    const approved = { organism: HUMAN, ethicsApprovalNumber: 'KY-1' }
+    expect(edit(approved, { ethics_approval_number: ' ' })).toEqual(REQUIRED)
+    expect(edit(approved, { organism: 'Mouse', ethics_approval_number: '' })).toEqual({})
+    expect(edit({}, { organism: HUMAN })).toEqual(REQUIRED)
+    expect(edit({}, { organism: HUMAN, ethics_approval_number: 'KY-1' })).toEqual({})
+  })
+
+  it('is listed in the sample info, empty when the record has none', () => {
+    const shown = (ethics_approval_number?: string) =>
+      sampleInfo(mapItemToDataset({ public_id: baseFile.publicId, ethics_approval_number }))
+    const label = 'Ethics Approval Number'
+    expect(shown('伦审2023研第045号')).toContainEqual({ label, value: '伦审2023研第045号' })
+    expect(shown()).toContainEqual({ label, value: '' })
   })
 })
 

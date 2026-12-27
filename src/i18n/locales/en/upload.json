@@ -53,13 +53,14 @@
       "finalizing": "Finalizing upload..."
     },
     "form": {
-      "makePublic": "Make dataset public (visible to others)",
+      "makePublic": "Make dataset public",
       "acquisitionInfo": "Acquisition Information",
       "readingMetadata": "Reading metadata from imzML...",
       "pixelSizeX": "Pixel Size X (μm)",
       "pixelSizeY": "Pixel Size Y (μm)",
       "detectorResolvingPower": "Detector resolving power",
       "sampleMetadata": "Sample Metadata",
+      "ethicsHint": "If no approval was needed, enter Exempt and the reason.",
       "matrixSolvent": "Matrix Solvent",
       "pixelSizeError": "Pixel size must be an integer between 1 and 200",
       "modeChangeTitle": "Change {field}?",

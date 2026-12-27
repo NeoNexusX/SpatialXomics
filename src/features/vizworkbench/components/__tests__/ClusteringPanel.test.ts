@@ -39,7 +39,7 @@ function clusteringState() {
 
 /** Saved one-pixel ROIs on a 1 × `count` grid: 'ROI 1', 'ROI 2', ... */
 function savedRois(count: number) {
-  const state = useROI(ref(null), ref({ runId: '', shape: [1, Math.max(count, 1)] as const }))
+  const state = useROI(ref(null), ref({ runPublicId: '', shape: [1, Math.max(count, 1)] as const }))
   for (let x = 0; x < count; x++) {
     state.editor.stageShape({ type: 'rectangle', rect: { x0: x, y0: 0, x1: x, y1: 0 }, path: [] })
     state.editor.confirmShape()

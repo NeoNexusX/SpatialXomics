@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import UploadField from './UploadField.vue'
 import { vocabLabel } from '@/features/datasets/constants/vocabLabels'
+import { customTextError } from '@/features/datasets/utils/fileMetadataPatch'
 import SelectWithOther from '@/shared/components/SelectWithOther.vue'
 
 defineProps<{
   field: {
+    key: string
     label: string
     options: readonly string[]
     groupOf?: (value: string) => string | undefined
@@ -25,6 +27,7 @@ const value = defineModel<string>({ required: true })
       :group-of="field.groupOf"
       :label-of="vocabLabel"
       :optional="!field.required"
+      :error="customTextError(field.key, value)"
       @change="$emit('change', $event)"
     />
   </UploadField>

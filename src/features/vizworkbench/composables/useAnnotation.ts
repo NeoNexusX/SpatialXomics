@@ -14,6 +14,7 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type InjectionKey, type Ref } from 'vue'
 import { useTimeoutFn } from '@vueuse/core'
 import {
+  currentZarrUrl,
   dataModeRef,
   meanSpectrumRef,
   mzAxisRef,
@@ -135,7 +136,7 @@ function buildSearchText(
 }
 
 export function useAnnotation(opts: {
-  runId: string
+  runPublicId: string
   acquisition: Ref<Acquisition>
   selectedMzIndex: Ref<number>
   selectMzIndex: (idx: number) => void | Promise<void>
@@ -165,7 +166,7 @@ export function useAnnotation(opts: {
   const { db, importingDb } = database
 
   // ---- 条件（初值取这个结果页上次用的） ----------------------------------------
-  const settingsKey = STORAGE_KEYS.annotationSettings + opts.runId
+  const settingsKey = STORAGE_KEYS.annotationSettings + opts.runPublicId
   const saved = readJson<StoredSettings>(settingsKey)
   const polarityOverride = ref(saved?.polarity ?? null)
   const tolValue = ref(saved?.tolValue ?? null)
@@ -404,6 +405,10 @@ export function useAnnotation(opts: {
     if (!p || !canStart.value) return
     invalidateRun()
     runState.value = 'running'
+    // 旧结果的目录名里有原任务号，沿用它作种子才能复现旧结果
+    const legacyId = currentZarrUrl(opts.runPublicId)?.match(
+      /\/run_(?:[0-9a-f]{6}_)?(\d{1,10})\.zarr\/$/,
+    )?.[1]
     engine.run({
       runKey,
       peaks: p,
@@ -414,7 +419,7 @@ export function useAnnotation(opts: {
         weights: { ...scoreWeights.value },
         spatialPct: spatialPct.value,
         // 同一结果页每次跑出的 decoy 相同
-        seed: fnv1a(opts.runId),
+        seed: fnv1a(legacyId ?? opts.runPublicId),
       },
     })
   }
@@ -563,7 +568,7 @@ export function useAnnotation(opts: {
       return
     }
     const csv = buildAnnotationCsv(list, molecules.value, ionById.value, pairR.value)
-    downloadCsv(csv, `${opts.runId}_annotations.csv`)
+    downloadCsv(csv, `${opts.runPublicId}_annotations.csv`)
     showToast(t('vizworkbench.annotation.exported', { count: list.length }), 'success')
   }
 

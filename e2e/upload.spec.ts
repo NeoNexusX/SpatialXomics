@@ -122,7 +122,8 @@ async function runUploadRoundTrip(page: Page, params: RoundTripParams): Promise<
     await page.waitForTimeout(2000) // 等 imzML 元数据解析完
 
     // 默认勾了 public，取消
-    await page.getByLabel('Make dataset public (visible to others)').uncheck()
+    await page.getByLabel('Make dataset public').uncheck()
+    await expect(page.getByText(/Anyone with the share link/)).toBeVisible()
 
     const modalBox = page.locator('.modal-box')
 

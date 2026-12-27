@@ -273,7 +273,7 @@ export function useZarrIonImage() {
         signal.throwIfAborted()
         current = new ZarrStore(url, config)
         setZarrStore(current)
-        setZarrSource({ runId: run, url })
+        setZarrSource({ runPublicId: run, url })
       }
       await current.init(options)
       signal.throwIfAborted()
@@ -332,11 +332,11 @@ export function useZarrIonImage() {
   }
 
   /** Open the page's run as a new session. */
-  async function init(runId: string): Promise<void> {
-    if (!runId) return
+  async function init(runPublicId: string): Promise<void> {
+    if (!runPublicId) return
     disposeZarrState()
     session = tasks
-    run = runId
+    run = runPublicId
     await open()
   }
 

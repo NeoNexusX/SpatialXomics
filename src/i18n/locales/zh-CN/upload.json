@@ -53,13 +53,14 @@
       "finalizing": "正在完成上传..."
     },
     "form": {
-      "makePublic": "设为公开数据集（其他用户可见）",
+      "makePublic": "设为公开数据集",
       "acquisitionInfo": "采集信息",
       "readingMetadata": "正在读取 imzML 元信息...",
       "pixelSizeX": "像素尺寸 X（μm）",
       "pixelSizeY": "像素尺寸 Y（μm）",
       "detectorResolvingPower": "检测器分辨率",
       "sampleMetadata": "样本信息",
+      "ethicsHint": "无需审批的，填 Exempt 并写明原因。",
       "matrixSolvent": "基质溶剂",
       "pixelSizeError": "像素尺寸须为 1 到 200 之间的整数",
       "modeChangeTitle": "修改{field}？",

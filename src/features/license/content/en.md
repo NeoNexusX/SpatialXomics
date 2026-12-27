@@ -58,12 +58,22 @@ When you redistribute public data, include this license and the share link, and 
 
 ## 8. Uploader responsibilities
 
-Uploaders must have the right to upload the data they submit and to make it public. Data from human samples must have ethics approval and informed consent, with personally identifying information removed. Data reproduced from other sources remains subject to its original license.
+Uploaders must have the right to upload the data they submit and to make it public. Data from human samples must have ethics approval and informed consent (except where applicable rules do not require approval), with personally identifying information removed. Data reproduced from other sources remains subject to its original license.
 
-## 9. Other terms
+## 9. Disclaimer
+
+The platform only provides tools for storing, sharing and analyzing data, and everything on it is provided as is. **To the extent permitted by law, the platform is not liable for losses caused by any of the following:**
+
+- **Infringing or non-compliant data**: data comes from its uploader, and the platform does not verify every upload. If data infringes the rights of others, discloses private information or breaches ethics requirements, the uploader is responsible.
+- **Errors in content**: the platform does not guarantee that data, results or the built-in Agent's answers are accurate or fit for a particular purpose. Users must verify them and bear the consequences of using them, and may not use them as a basis for clinical diagnosis.
+- **Breach of this license by others**: whoever commits the breach is responsible.
+- **Failures and accidents**: network or equipment failures, maintenance, problems with third-party services, cyberattacks or force majeure that interrupt the service or cause data to be lost, damaged or leaked. Keep your own backup of the original data.
+
+If you believe data on the platform infringes your rights, contact [jydong@xmu.edu.cn](mailto:jydong@xmu.edu.cn) with supporting evidence, and the platform will handle the matter as required by law.
+
+## 10. Other terms
 
 - **Termination**: if you breach this license, your permission ends automatically, and you must stop using the data and delete your copies. For a first breach, permission is restored if you correct it within 30 days of being notified. It is not restored after a breach of Section 5, and any model trained as a result must be taken out of use.
-- **No warranty**: data and results are provided as is, with no guarantee of accuracy or fitness for a particular purpose. They may not be used as a basis for clinical diagnosis.
 - **Scope**: the platform's software, and reference databases such as HMDB and KEGG, are covered by their own licenses.
 - **Existing data**: this license also applies to data uploaded before it took effect. Uploaders who disagree may delete their data or contact [jydong@xmu.edu.cn](mailto:jydong@xmu.edu.cn).
 - **Updates**: new versions are published on this page. Data already obtained stays under the version in force at the time. If the Chinese and English versions differ, the Chinese version prevails.

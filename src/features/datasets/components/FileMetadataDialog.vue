@@ -275,6 +275,28 @@ function close() {
             :data-field="field.key"
             class="min-w-0"
           />
+          <label
+            class="flex flex-col gap-1 min-w-0 col-span-full"
+            data-field="ethics_approval_number"
+          >
+            <span class="kawaru-text-81 font-medium text-base-content/70">{{
+              $t('common.meta.ethicsApprovalNumber')
+            }}</span>
+            <input
+              v-model="draft.ethics_approval_number"
+              type="text"
+              class="input input-bordered w-full kawaru-text-100"
+              :class="{ 'input-error': fieldErrors.ethics_approval_number }"
+              :aria-invalid="!!fieldErrors.ethics_approval_number"
+              :placeholder="$t('datasets.metadata.notSpecified')"
+            />
+            <span
+              v-if="fieldErrors.ethics_approval_number"
+              class="kawaru-text-75 text-error mt-0.5"
+            >
+              {{ fieldErrors.ethics_approval_number }}
+            </span>
+          </label>
           <div class="flex flex-col gap-1 min-w-0 col-span-full" data-field="solvent">
             <span class="kawaru-text-81 font-medium text-base-content/70">{{
               $t('common.meta.solvent')

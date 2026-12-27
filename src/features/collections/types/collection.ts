@@ -19,6 +19,8 @@ export interface CollectionSummary {
   memberCount: number
   /** 字节，展示层格式化 */
   totalSize: number
+  /** 当前用户是否拥有该集合，与管理员权限分开判断 */
+  isOwner: boolean
   ownerUsername: string
   /** 卡片物种 chips；列表响应未确认携带，缺省为空数组 */
   organism: string[]

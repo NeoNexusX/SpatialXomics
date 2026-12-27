@@ -11,6 +11,7 @@ import {
 import { getUploadFields } from '../utils/metadataFields'
 import { fillInstrumentDefaults } from '@/features/datasets/constants/instruments'
 import { vocabLabel } from '@/features/datasets/constants/vocabLabels'
+import { textLengthError } from '@/features/datasets/utils/fileMetadataPatch'
 import ConfirmDialog from '@/shared/components/ConfirmDialog.vue'
 import IconSelect from '@/shared/components/IconSelect.vue'
 
@@ -20,10 +21,11 @@ const props = defineProps<{
 }>()
 
 const form = defineModel<UploadMetadataFormState>('form', { required: true })
-const fields = computed(() => getUploadFields(form.value.ionisation_source))
+const fields = computed(() => getUploadFields(form.value.ionisation_source, form.value.organism))
 type PixelKey = (typeof fields.value.pixels)[number]['key']
 type Mode = (typeof fields.value.modes)[number]
 const pixelErrors = ref<Partial<Record<PixelKey, boolean>>>({})
+const ethicsError = computed(() => textLengthError(form.value.ethics_approval_number))
 
 /** 手动选的模式和文件识别结果不一致，等用户确认 */
 const pendingMode = ref<{ field: Mode; value: string; detected: string } | null>(null)
@@ -48,6 +50,9 @@ function confirmModeChange() {
       <input v-model="form.is_public" type="checkbox" class="checkbox checkbox-sm" />
       {{ $t('upload.form.makePublic') }}
     </label>
+    <p v-if="!form.is_public" class="kawaru-text-87 text-base-content/75">
+      {{ $t('common.feedback.privateDatasetAccess') }}
+    </p>
 
     <div class="divider kawaru-text-112 text-base-content/50">
       {{ $t('upload.form.acquisitionInfo') }}
@@ -155,6 +160,24 @@ function confirmModeChange() {
       v-model="form[field.key]"
       :field="field"
     />
+
+    <UploadField
+      :label="fields.ethics.label"
+      :required="fields.ethics.required"
+      :error="ethicsError"
+    >
+      <input
+        v-model="form.ethics_approval_number"
+        type="text"
+        class="input input-bordered w-full kawaru-text-100"
+        :class="{ 'input-error': ethicsError }"
+        :aria-label="fields.ethics.label"
+        :placeholder="$t('common.input.example', { value: 'KY-2026-001' })"
+      />
+      <span v-if="fields.ethics.required" class="kawaru-text-81 text-base-content/60 mt-1">
+        {{ $t('upload.form.ethicsHint') }}
+      </span>
+    </UploadField>
 
     <ConfirmDialog
       v-if="pendingMode"

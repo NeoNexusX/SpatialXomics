@@ -1,4 +1,5 @@
 import type { File } from '../types/dataset'
+import { isHumanOrganism } from './ethicsRules'
 import { englishOnlyError } from '@/shared/utils/normalizeOtherInput'
 import { t } from '@/i18n'
 
@@ -15,6 +16,7 @@ const TEXT_KEYS = [
   'sample_growth_conditions',
   'sample_stabilization',
   'tissue_modification',
+  'ethics_approval_number',
   'maldi_matrix',
   'maldi_matrix_application',
   'solvent',
@@ -50,6 +52,7 @@ export const FILE_FIELD_NAMES = {
   sample_growth_conditions: 'sampleGrowthConditions',
   sample_stabilization: 'sampleStabilization',
   tissue_modification: 'tissueModification',
+  ethics_approval_number: 'ethicsApprovalNumber',
   maldi_matrix: 'maldiMatrix',
   maldi_matrix_application: 'maldiMatrixApplication',
   solvent: 'solvent',
@@ -117,6 +120,27 @@ export function findFileMetadataNumberAdjustments(patch: FileMetadataPatch, save
 const MAX_TEXT_LENGTH = 128
 const tooLong = () => t('datasets.metadata.tooLong', { max: MAX_TEXT_LENGTH })
 
+/** 超长时返回提示，合规返回 '' */
+export function textLengthError(value: string): string {
+  return [...value].length > MAX_TEXT_LENGTH ? tooLong() : ''
+}
+
+/** 物种、组织部位、离子源会拼进文件名：后端文件名不收这些符号，% 还会被 CDN 拦下 */
+const FILENAME_KEYS: readonly string[] = ['organism', 'organism_part', 'ionisation_source']
+const FILENAME_BANNED_RE = /[%/\\<>:"|?*]/g
+
+/** 自填文字的错误提示，合规返回 '' */
+export function customTextError(key: string, value: string): string {
+  const error = englishOnlyError(value)
+  if (error || !FILENAME_KEYS.includes(key)) return error
+  const chars = [...new Set(value.match(FILENAME_BANNED_RE))]
+  return chars.length ? t('common.input.symbolsNotAllowed', { chars: chars.join(' ') }) : ''
+}
+
+function lacksEthics(draft: FileMetadataDraft): boolean {
+  return isHumanOrganism(draft.organism) && !draft.ethics_approval_number.trim()
+}
+
 /** 只检查改过的字段：没改的不进载荷，不该拦住保存 */
 export function validateFileMetadataDraft(file: File, draft: FileMetadataDraft) {
   const errors: FileMetadataErrors = {}
@@ -126,9 +150,15 @@ export function validateFileMetadataDraft(file: File, draft: FileMetadataDraft) 
     if (isNumberKey(key)) {
       error = parseNumber(value) === null ? t('datasets.metadata.invalidNumber') : ''
     } else {
-      error = [...value].length > MAX_TEXT_LENGTH ? tooLong() : englishOnlyError(value)
+      error = textLengthError(value)
+      // 审批号照批件填写，可以含中文
+      if (key !== 'ethics_approval_number') error ||= customTextError(key, value)
     }
     if (error) errors[key] = error
+  }
+  // 本来就空着的旧数据可以不补；原本合规的，不能改成人源却没有审批号
+  if (lacksEthics(draft) && !lacksEthics(toFileMetadataDraft(file))) {
+    errors.ethics_approval_number = t('datasets.metadata.ethicsRequired')
   }
   return errors
 }

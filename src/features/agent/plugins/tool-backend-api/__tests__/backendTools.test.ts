@@ -42,16 +42,22 @@ it('tells which file a process belongs to and which steps it ran', async () => {
   const run1 = { status: 'completed', created_at: '2026-11-03T08:30:15', filename: 'brain.imzML' }
   vi.mocked(listMyProcesses).mockResolvedValue({
     data: [
-      { ...run1, id: 7, params_json: '{"normalization":{},"peak_pick":{},"peak_align":null}' },
-      { ...run1, id: 8, params_json: '__RAW_CONVERT__' },
+      {
+        ...run1,
+        public_id: 'TestPuBLicRun007',
+        params_json: '{"normalization":{},"peak_pick":{},"peak_align":null}',
+      },
+      { ...run1, public_id: 'TestPuBLicRun008', params_json: '__RAW_CONVERT__' },
     ] as ProcessItem[],
     meta: { current_page: 1, total_pages: 1, total_records: 2 },
   })
   const { content } = await run('list_my_processes')
   expect(content).toContain(
-    '- #7 | brain.imzML | Normalization + Peak Picking | completed | 2026-11-03T08:30',
+    '- #TestPuBLicRun007 | brain.imzML | Normalization + Peak Picking | completed | 2026-11-03T08:30',
   )
-  expect(content).toContain('- #8 | brain.imzML | Direct conversion (no preprocessing) | completed')
+  expect(content).toContain(
+    '- #TestPuBLicRun008 | brain.imzML | Direct conversion (no preprocessing) | completed',
+  )
 })
 
 it('passes execution signals to every backend request', async () => {

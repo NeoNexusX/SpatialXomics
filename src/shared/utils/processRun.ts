@@ -13,7 +13,7 @@ export function isDirectRun(paramsJson: string | null | undefined): boolean {
 
 /** 打开 /vizworkbench 时放进 history.state 的内容，结果页进入时读一次 */
 export type VizWorkbenchState = {
-  runId: string
+  runPublicId: string
   datasetName: string
   filePublicId: string
   methods: string[]

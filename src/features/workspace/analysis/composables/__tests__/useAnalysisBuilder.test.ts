@@ -55,7 +55,7 @@ async function setup(
 describe('useAnalysisBuilder parameter validation', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    createProcess.mockResolvedValue({ id: 1 })
+    createProcess.mockResolvedValue({ public_id: '0AbC12345678XyZ9', status: 'processing' })
   })
 
   it('submits when every selected method keeps valid parameters', async () => {

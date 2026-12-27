@@ -54,6 +54,21 @@ it('changes the solvent label and required marker with the ion source', async ()
   expect(labels()).toContain('MALDI Matrix')
 })
 
+it('requires an ethics approval number for human samples only and reports a long one', async () => {
+  const wrapper = mountModal()
+  const organism = wrapper.get('select[aria-label="Organism"]')
+  const number = wrapper.get('input[aria-label="Ethics Approval Number"]')
+  const fieldText = () => number.element.parentElement?.textContent?.trim()
+
+  await organism.setValue('Mouse (Mus musculus)')
+  expect(fieldText()).toBe('Ethics Approval Number')
+  await number.setValue('x'.repeat(129))
+  expect(fieldText()).toContain('Must be at most 128 characters.')
+  await number.setValue('IACUC-1')
+  await organism.setValue('Human (Homo sapiens)')
+  expect(fieldText()).toMatch(/^Ethics Approval Number \*.*enter Exempt and the reason\.$/)
+})
+
 it('clears an unfinished Other without resetting new input after a quick reopen', async () => {
   vi.useFakeTimers()
   const wrapper = mountModal()

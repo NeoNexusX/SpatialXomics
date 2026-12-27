@@ -30,7 +30,7 @@ import { useToast } from '@/shared/composables/useToast'
 import { t } from '@/i18n'
 
 const props = defineProps<{
-  runId: string
+  runPublicId: string
   acquisition: Acquisition
   /** 结果页的 m/z 选择入口（离子图 + 谱图联动） */
   selectMzIndex: (idx: number) => void | Promise<void>
@@ -41,7 +41,7 @@ const props = defineProps<{
 const expanded = defineModel<boolean>('expanded', { required: true })
 
 const ann = useAnnotation({
-  runId: props.runId,
+  runPublicId: props.runPublicId,
   acquisition: toRef(props, 'acquisition'),
   selectedMzIndex: toRef(props, 'selectedMzIndex'),
   selectMzIndex: (idx) => props.selectMzIndex(idx),

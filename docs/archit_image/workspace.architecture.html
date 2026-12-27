@@ -5318,8 +5318,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="context" x="915" y="99" class="t-muted" font-size="9" text-anchor="middle">创建 · 分页 · 统计 · 删除</text>
         </g>
 
-        <g id="node-viz" data-node-id="viz" data-node-label="VizWorkbench" tabindex="0" role="button" aria-label="聚焦VizWorkbench，history.state.runId, 架构组件" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="history.state.runId" data-node-context="架构组件">
-          <title>VizWorkbench · history.state.runId · 架构组件</title>
+        <g id="node-viz" data-node-id="viz" data-node-label="VizWorkbench" tabindex="0" role="button" aria-label="聚焦VizWorkbench，history.state.runPublicId, 架构组件" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="history.state.runPublicId" data-node-context="架构组件">
+          <title>VizWorkbench · history.state.runPublicId · 架构组件</title>
           <rect x="40" y="260" width="230" height="90" rx="8" class="c-mask"/>
           <rect x="40" y="260" width="230" height="90" rx="8" class="c-frontend" data-animate="node" style="--step:5" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(46 266) scale(0.6875)">
@@ -5329,7 +5329,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="155" y="303" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">VizWorkbench</text>
-        <text data-detail="context" x="155" y="319" class="t-muted" font-size="9" text-anchor="middle">history.state.runId</text>
+        <text data-detail="context" x="155" y="319" class="t-muted" font-size="9" text-anchor="middle">history.state.runPublicId</text>
         </g>
 
         <g id="node-table" data-node-id="table" data-node-label="任务与结果表" tabindex="0" role="button" aria-label="聚焦任务与结果表，失败行显示错误 · 其他行进入结果, 架构组件" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="失败行显示错误 · 其他行进入结果" data-node-context="架构组件">
@@ -5622,9 +5622,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>进入结果页</h3>
         </div>
         <ul>
-          <li>表格把 runId 和展示信息写入 history.state；failed 行只显示错误。</li>
-          <li>结果页缺少 history.state.runId 时判为状态过期；刷新是否仍可访问取决于浏览器是否保留该历史状态。</li>
-          <li>结果页通过 GET /processes/{runId}/zarr 取得结果目录的 CDN 地址，不直接访问后端计算内部状态。</li>
+          <li>表格把 runPublicId 和展示信息写入 history.state；failed 行只显示错误。</li>
+          <li>结果页缺少 history.state.runPublicId 时判为状态过期；刷新是否仍可访问取决于浏览器是否保留该历史状态。</li>
+          <li>结果页通过 GET /processes/{public_id}/zarr 取得结果目录的 CDN 地址，不直接访问后端计算内部状态。</li>
         </ul>
       </div>
     </div>

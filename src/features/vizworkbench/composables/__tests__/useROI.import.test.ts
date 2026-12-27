@@ -9,7 +9,7 @@ const H = 2
 
 function setup() {
   const matrix = ref<Float32Array | null>(new Float32Array(W * H).fill(2))
-  const state = useROI(matrix, ref({ runId: '', shape: [H, W] as const }))
+  const state = useROI(matrix, ref({ runPublicId: '', shape: [H, W] as const }))
   return { state, matrix }
 }
 

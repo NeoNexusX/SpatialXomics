@@ -35,7 +35,7 @@ function fileRecord(over: Record<string, unknown> = {}) {
 /** 工作区列表入口携带的完整 state */
 function workspaceState(over: Record<string, unknown> = {}) {
   return {
-    runId: '7',
+    runPublicId: 'TestPuBLicRun007',
     datasetName: 'mouse_brain',
     status: 'completed',
     methods: ['Peak Picking'],
@@ -44,7 +44,7 @@ function workspaceState(over: Record<string, unknown> = {}) {
   }
 }
 
-function mountMeta(id = '7') {
+function mountMeta(id = 'TestPuBLicRun007') {
   let meta!: ReturnType<typeof useResultMeta>
   const wrapper = mount(
     defineComponent({

@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { getUploadFields } from '@/features/upload/utils/metadataFields'
 import type { ImzMLMSSettings } from '@/features/upload/utils/imzmlParser'
-import { englishOnlyError } from '@/shared/utils/normalizeOtherInput'
+import { customTextError, textLengthError } from '@/features/datasets/utils/fileMetadataPatch'
 import { t } from '@/i18n'
 
 function createForm() {
@@ -23,6 +23,7 @@ function createForm() {
     maldi_matrix: '',
     maldi_matrix_application: '',
     solvent: '',
+    ethics_approval_number: '',
     spectrum_mode: '',
     storage_mode: '',
     mz: '',
@@ -88,7 +89,7 @@ export function useUploadMetadataForm() {
 
   const validateMetadata = () => {
     const data = form.value
-    const fields = getUploadFields(data.ionisation_source)
+    const fields = getUploadFields(data.ionisation_source, data.organism)
     const inputs = [
       fields.polarity,
       ...fields.instruments,
@@ -99,15 +100,20 @@ export function useUploadMetadataForm() {
       ...fields.matrices,
     ]
 
-    for (const { key, label, required } of inputs) {
+    // 审批号照批件填写，可以含中文，不进下面的英文检查
+    for (const { key, label, required } of [...inputs, fields.ethics]) {
       const value = data[key].trim()
       if (required && !value) return t('upload.validation.required', { field: label })
       if (value === 'Other') return t('upload.validation.specifyCustom', { field: label })
     }
 
     for (const { key, label } of inputs) {
-      const error = englishOnlyError(data[key])
+      const error = customTextError(key, data[key])
       if (error) return t('upload.validation.fieldError', { field: label, error })
+    }
+    const ethicsError = textLengthError(data.ethics_approval_number)
+    if (ethicsError) {
+      return t('upload.validation.fieldError', { field: fields.ethics.label, error: ethicsError })
     }
 
     for (const { key, label } of fields.pixels) {

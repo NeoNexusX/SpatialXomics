@@ -7,6 +7,7 @@ import { deriveCollectionMetadata } from '../../utils/deriveCollectionMetadata'
 // public_id 迁移下线，不再出现在响应中）
 const flatRaw = {
   public_id: 'aB3xK9mQ2rT7wY1z',
+  is_owner: true,
   owner_username: 'lyk',
   name: 'Mouse kidney MSI',
   description: 'A curated set',
@@ -68,6 +69,7 @@ describe('mapCollectionDetail', () => {
 
     expect(d.memberCount).toBe(3)
     expect(d.totalSize).toBe(1024)
+    expect(d.isOwner).toBe(true)
     expect(d.ownerUsername).toBe('lyk')
     expect(d.publicId).toBe('aB3xK9mQ2rT7wY1z')
     expect(d.updatedAt).toBe('2026-09-09T00:00:00')
@@ -172,12 +174,6 @@ describe('mapCollectionDetail', () => {
     })
   })
 
-  it('throws on a member row missing public_id (contract error, no silent "undefined")', () => {
-    expect(() => mapCollectionDetail({ ...flatRaw, members: [{ filename: 'a.imzML' }] })).toThrow(
-      /public_id/,
-    )
-  })
-
   it('tolerates empty payload', () => {
     const d = mapCollectionDetail({})
     expect(d.publicId).toBe('')
@@ -188,6 +184,12 @@ describe('mapCollectionDetail', () => {
 })
 
 describe('mapCollectionSummary', () => {
+  it('requires an explicit true for ownership', () => {
+    for (const is_owner of [false, undefined, 'false']) {
+      expect(mapCollectionSummary({ ...flatRaw, is_owner }).isOwner).toBe(false)
+    }
+  })
+
   it('maps flat list rows (real POST /collections/list shape)', () => {
     const s = mapCollectionSummary(flatRaw)
 
@@ -196,6 +198,7 @@ describe('mapCollectionSummary', () => {
       title: 'A title',
       memberCount: 3,
       totalSize: 1024,
+      isOwner: true,
       ownerUsername: 'lyk',
       organism: ['mouse'],
       publicId: 'aB3xK9mQ2rT7wY1z',

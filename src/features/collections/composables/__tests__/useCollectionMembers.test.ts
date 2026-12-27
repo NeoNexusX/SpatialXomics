@@ -52,6 +52,7 @@ function makeDetail(ids: number[], options: DetailOptions = {}): CollectionDetai
     description: null,
     memberCount: ids.length,
     totalSize: 0,
+    isOwner: true,
     ownerUsername: 'u',
     organism: [],
     createdAt: null,

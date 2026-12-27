@@ -14,7 +14,7 @@ import type { VizWorkbenchState } from '@/shared/utils/processRun'
  * 处理记录（history.state，缺失时回查「我的处理记录」）。展示字段全部由它们推导，
  * 不管哪个请求先返回，结果都一样；各字段以谁为准见 types/acquisition.ts。
  */
-export function useResultMeta(runId: string) {
+export function useResultMeta(runPublicId: string) {
   const stateName = ref('')
   const processName = ref('')
   const status = ref('')
@@ -68,7 +68,7 @@ export function useResultMeta(runId: string) {
 
     const result = await listMyProcesses(1, 100, {}, lifetime.signal)
     if (lifetime.signal.aborted) return
-    const process = result.data.find((p) => String(p.id) === runId)
+    const process = result.data.find((p) => p.public_id === runPublicId)
     if (!process) return
 
     processName.value = (process.filename || '').replace(/\.[^.]+$/, '')
@@ -79,7 +79,7 @@ export function useResultMeta(runId: string) {
   }
 
   /**
-   * 按源文件 ID 取完整文件记录。两个入口（工作区列表、数据集 Explore）都随 runId
+   * 按源文件 ID 取完整文件记录。两个入口（工作区列表、数据集 Explore）都随 runPublicId
    * 携带 filePublicId；该接口任意登录用户可读，别人的公开数据、较早的 run 都能查到。
    */
   async function fetchSourceFile(filePublicId: string | undefined) {
@@ -108,7 +108,7 @@ export function useResultMeta(runId: string) {
     }
   }
 
-  if (runId) void fetchMeta()
+  if (runPublicId) void fetchMeta()
 
   return reactive({
     datasetName,

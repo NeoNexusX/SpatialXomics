@@ -107,4 +107,4 @@ Click **PubChem** to open a lookup dialog that searches PubChem by compound name
 
 ## Exporting Annotations
 
-The **Download** button exports the current table (filters and sort applied) as `<runId>_annotations.csv`: one row per ion with the origin of the displayed name (Origin), the candidate compounds and IDs, all scores, the q-value, the other adduct ions of the same molecule (with r), and other annotations on the same peak.
+The **Download** button exports the current table (filters and sort applied) as `<runPublicId>_annotations.csv`: one row per ion with the origin of the displayed name (Origin), the candidate compounds and IDs, all scores, the q-value, the other adduct ions of the same molecule (with r), and other annotations on the same peak.

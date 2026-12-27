@@ -23,7 +23,7 @@ function setupAnnotation() {
   const app = createApp({
     setup() {
       ann = useAnnotation({
-        runId: 'filter-test',
+        runPublicId: 'filter-test',
         acquisition: ref(ACQUISITION),
         selectedMzIndex: ref(-1),
         selectMzIndex: vi.fn(),

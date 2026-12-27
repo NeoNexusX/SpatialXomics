@@ -67,7 +67,10 @@ export function loadUploadSession(): UploadSession | null {
   // `multipart` 是流式上传引入的字段；旧格式（OPFS 缓存 + checkpoint）缺少它，直接丢弃。
   // 注意这里不能要求 uploadId 非空 —— 用户取消后 resetSessionForReupload() 会把它清空，
   // 但会话本身仍然有效（保留 filePublicId 与 STS，下次续传重开一轮 multipart）。
-  if (!data.filePublicId || !data.ossPath || !data.fileHash) return null
+  if (!data.filePublicId || !data.fileHash) return null
+  // 旧分片和 STS 绑定旧对象键，无法续传到解包 FC 接受的 Public ID 路径。
+  if (typeof data.ossPath !== 'string' || !data.ossPath.endsWith(`/${data.filePublicId}.zip`))
+    return null
   if (!data.source || !Array.isArray(data.multipart?.doneParts)) return null
   // zip 字节的产出参数变了，已上传的分片必然对不上 —— 在这里丢掉，
   // 而不是让用户重压一遍才撞上 MD5 校验失败。

@@ -94,7 +94,7 @@ function spectrum(pixelIndex: number): PixelSpectrum {
 }
 
 /** 打开一个结果页：在组件 setup 里建 composable（它注册了 onBeforeUnmount），并完成 init */
-async function initSession(runId = 'run-1') {
+async function initSession(runPublicId = 'run-1') {
   let api!: ReturnType<typeof useZarrIonImage>
   mount(
     defineComponent({
@@ -104,7 +104,7 @@ async function initSession(runId = 'run-1') {
       },
     }),
   )
-  await api.init(runId)
+  await api.init(runPublicId)
   return api
 }
 

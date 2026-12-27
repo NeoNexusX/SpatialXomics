@@ -28,7 +28,9 @@
 
 #### 1.2 勾选数据集是否公开
 
-可选择上传数据集是否公开，默认勾选。公开数据集的 IBD 文件须不小于 **10 MB**。
+默认勾选「设为公开数据集」。公开数据集的 IBD 文件须不小于 **10 MB**。
+
+取消勾选后，数据集不会出现在公开列表中。任何拿到分享链接的人登录后都可以查看详情并下载原始文件。
 
 ![公开设置](https://cdn.neonexus.top/docs/20260908175221284.jpg_view)
 
@@ -38,7 +40,7 @@
 
 其中*为必填项。Spectrum Mode 与 Storage Mode 会从 imzML 文件头自动读取并预填，修改时需确认。
 
-列表里没有的值可以选 `Other` 自己填写，只能用英文（可含希腊字母、µ、°），大小写按输入保留；全角标点、弯引号和破折号会自动换成半角。
+列表里没有的值可以选 `Other` 自己填写，只能用英文（可含希腊字母、µ、°），大小写按输入保留；全角标点、弯引号和破折号会自动换成半角。物种、组织部位和离子源会写进文件名，不能包含 `% / \ < > : " | ? *`。
 
 ![元数据表单](https://cdn.neonexus.top/docs/20260908193210320.jpg_view)
 
@@ -84,6 +86,7 @@
 | **Sample Stabilization**     | 必填 | 样本稳定化处理    | `Fresh`, `Fresh frozen`, `Snap frozen`, `FFPE`, `Fixed (formalin)`, `Fixed (paraformaldehyde)`等 |
 | **Growth Conditions**        | 选填 | 样本培养条件      | `In vivo`, `Ex vivo`, `Surgical specimen`, `In vitro`, `Cell culture`, `2D culture`, `3D culture`等 |
 | **Tissue Modification**      | 选填 | 组织修饰/前处理   | `None`, `CMC embedding`, `Gelatin embedding`, `Sectioned`, `Cryosectioned`, `Microdissected`, `Washed`, `Digested`, `Stained`等 |
+| **Ethics Approval Number**   | 根据物种 | 伦理审批号 | 人源样本必填，其他物种选填。照批件填写，可以含中文，最多 128 个字符，如 `KY-2026-001`；无需审批的，填 `Exempt` 并写明原因 |
 
 
 

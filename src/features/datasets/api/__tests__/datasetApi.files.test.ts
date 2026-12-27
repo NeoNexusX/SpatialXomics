@@ -87,7 +87,7 @@ describe('datasetApi file paths (public_id)', () => {
   })
 
   it('creates processes with file_public_id and no numeric conversion', async () => {
-    authPost.mockResolvedValue({ data: {} })
+    authPost.mockResolvedValue({ data: { public_id: '0AbC12345678XyZ9', status: 'processing' } })
 
     await createProcess({ file_public_id: PID, algorithms: { noise_reduction: {} } })
     expect(authPost).toHaveBeenCalledWith('/processes', {

@@ -12,7 +12,9 @@ import {
   meanSpectrumRef,
   mzAxisRef,
   resetZarrSharedState,
+  setZarrSource,
 } from '@/services/zarr/zarrSharedState'
+import { fnv1a } from '@/shared/utils/fnv1a'
 import { STORAGE_KEYS } from '@/shared/config/storageKeys'
 
 const engineRun = vi.hoisted(() => vi.fn())
@@ -57,7 +59,7 @@ function setupAnnotation(id = RUN_ID) {
     defineComponent({
       setup() {
         ann = useAnnotation({
-          runId: id,
+          runPublicId: id,
           acquisition: ref(ACQUISITION),
           selectedMzIndex: ref(-1),
           selectMzIndex: vi.fn(),
@@ -199,6 +201,16 @@ describe('annotation score weights', () => {
       JSON.parse(localStorage.getItem(STORAGE_KEYS.annotationSettings + RUN_ID)!),
     ).toMatchObject({ weights: { mass: 4, adduct: 2, spatial: 4 } })
 
+  })
+
+  it('keeps the decoy seed of old results, taken from the saved Zarr path', async () => {
+    const runPublicId = '0AbC12345678XyZ9'
+    const { wrapper } = setupAnnotation(runPublicId)
+    await flushPromises()
+    // 面板先于 Zarr 出现，地址在开始注释时才取
+    setZarrSource({ runPublicId, url: 'https://cdn.example.com/processed/run_12ab34_45.zarr/' })
+    await wrapper.get(START).trigger('click')
+    expect(engineRun.mock.lastCall![0].config.seed).toBe(fnv1a('45'))
   })
 
   it('keeps the weights of other result pages apart', async () => {

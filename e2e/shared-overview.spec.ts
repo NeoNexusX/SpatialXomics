@@ -10,7 +10,7 @@ import { publicFiles, SESSION_FILE } from './utils.js'
  * 后端契约：分享内容也需要登录态——匿名访问 401，页面就地渲染
  * 「登录 / 注册」引导（useDatasetDetail.requiresAuth），不再直接出内容。
  * 因此分两组：
- *   - 未登录（默认清空登录态）：登录引导 / 无效链接 / Back 回公开列表
+ *   - 未登录（默认清空登录态）：登录引导
  *   - 已登录：分享链接打开内容；合法格式但后端无此文件 → No data
  */
 
@@ -34,7 +34,6 @@ test.describe('Shared Dataset Overview — signed out', () => {
     await expect(main.getByRole('button', { name: 'Sign in' })).toBeVisible()
     await expect(main.getByRole('button', { name: 'Register' })).toBeVisible()
     await expect(page.getByText(file!.filename)).toHaveCount(0)
-    await expect(page.getByText('Invalid share link')).toHaveCount(0)
   })
 
   // 「Back to Public Datasets」返回用例已删（2026-12-03）：与 datasets.spec
@@ -53,11 +52,10 @@ test.describe('Shared Dataset Overview — signed in', () => {
     await expect(page.locator('h1:has-text("Dataset Overview")')).toBeVisible()
     await expect(page.getByText(file!.filename).first()).toBeVisible()
     await expect(page.getByText('File Information')).toBeVisible()
-    await expect(page.getByText('Invalid share link')).toHaveCount(0)
   })
 
   test('reports a link that decodes but points nowhere', async ({ page }) => {
-    // 格式合法、后端无此公开文件 → 不是「链接无效」，而是「查不到数据」
+    // 后端无此公开文件 → 「查不到数据」
     await page.goto(`/s/${NONEXISTENT_PUBLIC_ID}`)
 
     await expect(page.locator('.skeleton')).toHaveCount(0, { timeout: 15_000 })

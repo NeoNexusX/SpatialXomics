@@ -111,8 +111,11 @@ export function withLabels<T extends { label: () => string }>(fields: readonly T
 
 /** 样本信息的标签和原始取值，详情页和结果页共用 */
 export function sampleInfo(file: File) {
-  return SAMPLE_FIELDS.map(({ key, label }) => ({
-    label: label(),
-    value: file[FILE_FIELD_NAMES[key]] ?? '',
-  }))
+  return [
+    ...SAMPLE_FIELDS.map(({ key, label }) => ({
+      label: label(),
+      value: file[FILE_FIELD_NAMES[key]] ?? '',
+    })),
+    { label: t('common.meta.ethicsApprovalNumber'), value: file.ethicsApprovalNumber ?? '' },
+  ]
 }

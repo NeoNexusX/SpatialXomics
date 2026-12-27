@@ -11,7 +11,7 @@ it('fills defaults for a record that only has an id', () => {
     imagePath: null,
     organism: '',
     isPublic: false,
-    defaultRunId: null,
+    defaultRunPublicId: null,
   })
 })
 

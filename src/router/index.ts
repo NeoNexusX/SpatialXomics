@@ -102,7 +102,7 @@ const routes = [
     component: view(() => import('../views/DatasetOverviewView.vue'), 'datasets'),
   },
   {
-    // 数据集分享页。token 是 16 位 public_id，其余按无效链接处理。路由本身
+    // 数据集分享页。token 就是 public_id，写错的由后端拒绝。路由本身
     // 不加登录守卫：分享内容需登录浏览，匿名落地后由页面就地引导登录
     // （见 useDatasetDetail.requiresAuth）。
     path: '/s/:shareToken',

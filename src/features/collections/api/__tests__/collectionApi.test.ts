@@ -171,7 +171,15 @@ describe('collectionApi', () => {
     })
   })
 
-  it('getPublicCollection uses the no-auth client', async () => {
+  it('gets viewer-specific ownership from the public endpoint when signed in', async () => {
+    authGet.mockResolvedValueOnce({ data: { ...detailBody, is_owner: true } })
+    const d = await getPublicCollection(CID, { withAuth: true })
+    expect(authGet).toHaveBeenCalledWith(`/collections/public/${CID}`)
+    expect(publicGet).not.toHaveBeenCalled()
+    expect(d.isOwner).toBe(true)
+  })
+
+  it('getPublicCollection uses the no-auth client by default', async () => {
     // 公开页与认证详情同结构：对外只有 public_id（16 位 base62），无数字 id
     publicGet.mockResolvedValueOnce({ data: detailBody })
     const d = await getPublicCollection(CID)

@@ -44,7 +44,7 @@ const HIDDEN_FILE_FIELDS: ReadonlySet<string> = new Set<keyof File>([
   'isPublic',
   'submitTime',
   'submitter',
-  'defaultRunId',
+  'defaultRunPublicId',
   'status',
 ])
 

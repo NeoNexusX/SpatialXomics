@@ -26,6 +26,7 @@ function makeDetail(): CollectionDetail {
     description: 'desc',
     memberCount: 0,
     totalSize: 0,
+    isOwner: true,
     ownerUsername: 'u',
     organism: [],
     createdAt: null,

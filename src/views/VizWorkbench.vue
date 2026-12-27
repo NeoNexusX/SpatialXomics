@@ -36,7 +36,7 @@ import { t } from '@/i18n'
 // One page instance shows one run: both entries (the workspace list and Explore
 // on the datasets page) navigate here from another page with the run in
 // history.state, which is read once. Nothing below handles a run change.
-const runId = (history.state as Partial<VizWorkbenchState> | null)?.runId ?? ''
+const runPublicId = (history.state as Partial<VizWorkbenchState> | null)?.runPublicId ?? ''
 
 const { showToast } = useToast()
 
@@ -45,19 +45,19 @@ const annotationExpanded = ref(false)
 
 // ---- 数据集与元数据 ----
 
-const meta = useResultMeta(runId)
+const meta = useResultMeta(runPublicId)
 const zarr = useZarrIonImage()
 
 // The assistant waits for the first ion image. A direct visit has no run to
 // load, so ordinary chat is available at once.
-const agentGeneration = setAgentDataset(runId, !runId)
+const agentGeneration = setAgentDataset(runPublicId, !runPublicId)
 watch(
   () => zarr.ready,
   (ready) => {
     if (ready) markAgentDatasetReady(agentGeneration)
   },
 )
-void zarr.init(runId)
+void zarr.init(runPublicId)
 
 // ---- 离子图显示 ----
 
@@ -67,7 +67,10 @@ const displayMatrix = toRef(display, 'matrix')
 // ---- 工具箱：ROI、多离子叠加、UMAP/KMeans ----
 
 /** The ion-image grid every region (ROI, KMeans cluster) is defined on. */
-const regionGrid = computed<RegionGrid>(() => ({ runId, shape: [zarr.ionRows, zarr.ionCols] }))
+const regionGrid = computed<RegionGrid>(() => ({
+  runPublicId,
+  shape: [zarr.ionRows, zarr.ionCols],
+}))
 
 const roi = useROI(displayMatrix, regionGrid)
 
@@ -94,7 +97,7 @@ const roiCollect = useRoiCollect(roi.editor, {
   loading: toRef(zarr, 'loading'),
 })
 
-const clustering = useOverlayData(runId, toRef(zarr, 'ionRows'), toRef(zarr, 'ionCols'))
+const clustering = useOverlayData(runPublicId, toRef(zarr, 'ionRows'), toRef(zarr, 'ionCols'))
 
 /** Saved ROIs and KMeans clusters: what the editor, the export and the comparison work on. */
 const regions = computed<Region[]>(() => [...clustering.kmeansRegions, ...roi.confirmedROIs])
@@ -219,7 +222,7 @@ async function onSelectPixel(col: number, row: number) {
     <template #left-panel>
       <AnnotationPanel
         v-model:expanded="annotationExpanded"
-        :run-id="runId"
+        :run-public-id="runPublicId"
         :acquisition="meta.acquisition"
         :select-mz-index="handleSelectMzIndex"
         :selected-mz-index="zarr.selectedMzIndex"
@@ -229,7 +232,7 @@ async function onSelectPixel(col: number, row: number) {
     <template #viz>
       <ResultHeader class="shrink-0" :dataset-name="meta.datasetName" :status="meta.status" />
       <IonImageSection
-        :is-stale="!runId"
+        :is-stale="!runPublicId"
         :zarr="zarr"
         :display="display"
         :roi="roi"
@@ -241,7 +244,7 @@ async function onSelectPixel(col: number, row: number) {
       />
 
       <SpectrumSection
-        :is-stale="!runId"
+        :is-stale="!runPublicId"
         :selected-mz="zarr.selectedMz"
         :selected-mz-index="zarr.selectedMzIndex"
         :mz-tolerance="zarr.mzTolerance"

@@ -4,7 +4,7 @@ import { mzAxisRef, resetZarrSharedState, setZarrStore } from '@/services/zarr/z
 import type { Region, RegionGrid } from '@/features/vizworkbench/utils/region'
 import { useRegionComparison } from '../useRegionComparison'
 
-const GRID: RegionGrid = { runId: 'test-run', shape: [2, 2] }
+const GRID: RegionGrid = { runPublicId: 'test-run', shape: [2, 2] }
 
 function makeRoi(id: string, name: string, mask = Uint8Array.of(1, 0, 0, 0)): Region {
   return { id, kind: 'roi', label: name, color: 'rgb(86,180,233)', grid: GRID, mask }

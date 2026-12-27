@@ -148,7 +148,7 @@ describe('vizContextProviders', () => {
 
     const kmeans = {
       k: 2,
-      grid: { runId: 'run-a', shape: [1, 2] },
+      grid: { runPublicId: 'run-a', shape: [1, 2] },
       labels: Int32Array.of(0, 1),
       rgb: Uint8Array.of(1, 1, 1, 2, 2, 2),
       clusters: [

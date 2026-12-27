@@ -2,7 +2,13 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { loadCoreMessages, loadFeatureMessages } from '@/i18n'
 import { useUploadMetadataForm } from '../useUploadMetadataForm'
 
-beforeAll(() => Promise.all([loadCoreMessages('en'), loadFeatureMessages('upload')]))
+beforeAll(() =>
+  Promise.all([
+    loadCoreMessages('en'),
+    loadFeatureMessages('datasets'),
+    loadFeatureMessages('upload'),
+  ]),
+)
 
 function filledForm() {
   const metadata = useUploadMetadataForm()
@@ -62,6 +68,32 @@ it('requires both matrix fields for MALDI but leaves the solvent empty by defaul
   expect(metadata.validateMetadata()).toContain('Please specify custom value')
 })
 
+it.each([
+  ['Human (Homo sapiens)', true],
+  ['Humans', true],
+  ['H. sapiens', true],
+  ['Homo sapien', true],
+  ['Mouse (Mus musculus)', false],
+  ['Humanized mouse', false],
+  ['Non-human primate', false],
+  ['Banana (Musa sapientum)', false],
+])('%s requires an ethics approval number: %s', (organism, required) => {
+  const metadata = filledForm()
+  const form = metadata.form.value
+  form.organism = organism
+  form.ethics_approval_number = ' '
+  expect(metadata.validateMetadata()).toBe(required ? 'Ethics Approval Number is required.' : '')
+  form.ethics_approval_number = '伦审2023研第045号'
+  expect(metadata.validateMetadata()).toBe('')
+  expect(metadata.buildMetadataPayload()).toMatchObject({
+    ethics_approval_number: '伦审2023研第045号',
+  })
+  form.ethics_approval_number = '伦'.repeat(129)
+  expect(metadata.validateMetadata()).toBe(
+    'Ethics Approval Number: Must be at most 128 characters.',
+  )
+})
+
 it('converts numeric fields and omits empty or non-finite optional values', () => {
   const metadata = filledForm()
   const form = metadata.form.value
@@ -103,6 +135,14 @@ describe('validateMetadata English-only check', () => {
     metadata.form.value.tissue_modification = ''
     metadata.form.value.solvent = '50% 甲醇'
     expect(metadata.validateMetadata()).toContain('Not supported: 甲, 醇')
+  })
+
+  it('blocks symbols that cannot go into the file name', () => {
+    const metadata = filledForm()
+    metadata.form.value.solvent = '50% Water'
+    expect(metadata.validateMetadata()).toBe('')
+    metadata.form.value.organism_part = '5% agar'
+    expect(metadata.validateMetadata()).toBe('Organism Part: Symbols not allowed: %')
   })
 })
 

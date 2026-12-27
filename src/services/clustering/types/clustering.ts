@@ -2,11 +2,11 @@
  * Backend UMAP task and locally consumed clustering data types.
  *
  * Backend endpoint:
- *   POST /processes/{run_id}/clustering
+ *   POST /processes/{public_id}/clustering
  */
 export interface ClusteringTaskResponse {
-  /** Clustering task id. */
-  id: number
+  /** Public ID of the parent run. */
+  public_id: string
   /** Preprocessing parameters used to derive the feature matrix (JSON string). */
   params_json: string
   /** Backend task status. */
@@ -18,10 +18,8 @@ export interface ClusteringTaskResponse {
   created_at: string
   /** ISO 8601 timestamp, null/absent until finished. */
   finished_at: string | null
-  experiment_id: number
   /** 源文件对外标识（16 位字符串 public_id）。 */
   source_file_public_id: string
-  user_id: number
   filename: string
 }
 

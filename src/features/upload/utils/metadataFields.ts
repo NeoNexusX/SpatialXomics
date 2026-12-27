@@ -8,11 +8,12 @@ import {
   SAMPLE_FIELDS,
   withLabels,
 } from '@/features/datasets/constants/fileMetadataFields'
+import { isHumanOrganism } from '@/features/datasets/utils/ethicsRules'
 import { sourceFamilyOf } from '@/features/datasets/utils/ionSourceRules'
 import { t } from '@/i18n'
 
 /** 表单和提交校验共用字段名、显示文字和必填条件。 */
-export function getUploadFields(ionSource: string) {
+export function getUploadFields(ionSource: string, organism: string) {
   const family = sourceFamilyOf(ionSource)
   const isMaldi = family === 'maldi'
   return {
@@ -41,5 +42,10 @@ export function getUploadFields(ionSource: string) {
     matrices: withLabels(MATRIX_FIELDS).map((field) => ({ ...field, required: isMaldi })),
     resolution: withLabels(RESOLUTION_FIELDS),
     samples: withLabels(SAMPLE_FIELDS),
+    ethics: {
+      key: 'ethics_approval_number',
+      label: t('common.meta.ethicsApprovalNumber'),
+      required: isHumanOrganism(organism),
+    },
   } as const
 }
