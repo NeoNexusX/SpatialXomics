@@ -6,11 +6,17 @@ import type {
   Molecule,
   ScoreWeights,
 } from '@/features/vizworkbench/types/annotation'
+import { toCsv } from './csv'
 import { moleculeOrigin, originRank } from './origin'
 import { pairKey } from './pearson'
 
+/** 固定小数位数；缺失时显示 missing */
+export function fmtFixed(v: number | null | undefined, digits: number, missing = '–'): string {
+  return v != null && Number.isFinite(v) ? v.toFixed(digits) : missing
+}
+
 export function fmtScore(v: number | null | undefined): string {
-  return v != null && Number.isFinite(v) ? v.toFixed(2) : '–'
+  return fmtFixed(v, 2)
 }
 
 /** q 值显示为百分数 */
@@ -28,8 +34,17 @@ export function qLevelClass(v: number | null | undefined): string {
   return v <= 0.1 ? 'text-success' : 'text-warning'
 }
 
+/** 共定位 r 的强弱（着色用）；none = 没有结果 */
+export type CorrelationLevel = 'none' | 'weak' | 'medium' | 'strong'
+
+export function correlationLevel(r: number | null | undefined): CorrelationLevel {
+  if (r == null) return 'none'
+  if (r >= 0.7) return 'strong'
+  return r < 0.4 ? 'weak' : 'medium'
+}
+
 export function fmtMz(v: number | null | undefined): string {
-  return v != null && Number.isFinite(v) ? v.toFixed(6) : '–'
+  return fmtFixed(v, 6)
 }
 
 /** 带符号的 ppm（负号用 −） */
@@ -103,34 +118,20 @@ export function samePeakIons(
     .sort((a, b) => originOf(a) - originOf(b) || a.rank - b.rank)
 }
 
-/** 常见数据库编号的条目页面；认不出的编号返回 null */
-export function compoundUrl(id: string): string | null {
-  if (/^HMDB\d{5,}$/.test(id)) return `https://hmdb.ca/metabolites/${id}`
-  if (/^LM[A-Z]{2}\d{8}$/.test(id)) return `https://www.lipidmaps.org/databases/lmsd/${id}`
-  if (/^C\d{5}$/.test(id)) return `https://www.kegg.jp/entry/${id}`
-  if (/^CHEBI:\d+$/.test(id)) return `https://www.ebi.ac.uk/chebi/searchId.do?chebiId=${id}`
-  return null
-}
-
-export function csvCell(value: string): string {
-  return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
-}
-
+/** 导出用的数值单元格；缺失时留空 */
 export function csvNumber(v: number | null | undefined, digits: number): string {
-  return v != null && Number.isFinite(v) ? v.toFixed(digits) : ''
+  return fmtFixed(v, digits, '')
 }
 
 /** 候选名和候选 id 两列 */
 export function candidateCells(m: Molecule | undefined): [string, string] {
   const candidates = m?.candidates ?? []
   return [
-    csvCell(candidates.map((c) => c.name).join('; ')),
-    csvCell(
-      candidates
-        .map((c) => c.id)
-        .filter(Boolean)
-        .join('; '),
-    ),
+    candidates.map((c) => c.name).join('; '),
+    candidates
+      .map((c) => c.id)
+      .filter(Boolean)
+      .join('; '),
   ]
 }
 
@@ -165,8 +166,7 @@ export function buildAnnotationCsv(
   ionById: Map<number, IonAnnotation>,
   pairR: Map<string, number | null>,
 ): string {
-  const lines = [CSV_HEADER.join(',')]
-  for (const ion of ions) {
+  const rows = ions.map((ion) => {
     const m = molecules.get(ion.moleculeId)
     const siblings = siblingIons(ion, molecules, ionById).map((s) => {
       const r = pairR.get(pairKey(ion.axisIndex, s.axisIndex))
@@ -175,14 +175,14 @@ export function buildAnnotationCsv(
     const samePeak = samePeakIons(ion, ionById, molecules).map(
       (s) => `${moleculeName(molecules.get(s.moleculeId))} ${adductLabel(s.adduct)}`,
     )
-    const cells = [
+    return [
       String(ion.rank),
-      csvCell(moleculeName(m)),
+      moleculeName(m),
       moleculeOrigin(m) ?? '',
       ...candidateCells(m),
-      csvCell(m?.formula ?? ''),
+      m?.formula ?? '',
       csvNumber(m?.neutralMass, 6),
-      csvCell(adductLabel(ion.adduct)),
+      adductLabel(ion.adduct),
       csvNumber(ion.theoMz, 6),
       csvNumber(ion.obsMz, 6),
       csvNumber(ion.errPpm, 3),
@@ -194,10 +194,9 @@ export function buildAnnotationCsv(
       csvNumber(ion.scores.spatial ?? 0, 4),
       csvNumber(ion.scores.total, 4),
       csvNumber(ion.q, 4),
-      csvCell(siblings.join('; ')),
-      csvCell(samePeak.join('; ')),
+      siblings.join('; '),
+      samePeak.join('; '),
     ]
-    lines.push(cells.join(','))
-  }
-  return lines.join('\r\n')
+  })
+  return toCsv([CSV_HEADER, ...rows])
 }

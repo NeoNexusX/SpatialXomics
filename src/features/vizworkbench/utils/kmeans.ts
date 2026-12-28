@@ -17,22 +17,13 @@
  * user sees is what they export).
  */
 
+import type { UmapEmbedding } from '@/services/clustering/types/clustering'
+
 export interface KmeansResult {
   /** (H×W) cluster id per pixel; -1 = background (not clustered). */
   labels: Int32Array
   /** (H×W×3) rendered RGB; background pixels are (0,0,0). */
   rgb: Uint8Array
-  /** Number of foreground points that were clustered. */
-  pointCount: number
-  /** Lloyd iterations actually run (early-stopped on convergence). */
-  iterations: number
-}
-
-/** Raw UMAP embedding input; mirrors UmapEmbedding in clustering types. */
-export interface KmeansEmbeddingInput {
-  coordinates: Uint32Array
-  scaledEmbedding: Float32Array
-  count: number
 }
 
 /**
@@ -40,10 +31,10 @@ export interface KmeansEmbeddingInput {
  * columns), so a run clusters only that region and leaves the rest unlabelled.
  */
 export function embeddingWithin(
-  embedding: KmeansEmbeddingInput,
+  embedding: UmapEmbedding,
   mask: Uint8Array,
   width: number,
-): KmeansEmbeddingInput {
+): UmapEmbedding {
   const { coordinates, scaledEmbedding, count } = embedding
   const kept = new Uint32Array(count)
   let n = 0
@@ -87,8 +78,6 @@ function getWorker(): Worker {
       id: number
       labels?: Int32Array
       rgb?: Uint8Array
-      pointCount?: number
-      iterations?: number
       error?: string
     }
     if (!pending || pending.id !== msg.id) return // stale / orphaned
@@ -97,12 +86,7 @@ function getWorker(): Worker {
     if (msg.error) {
       reject(new Error(msg.error))
     } else {
-      resolve({
-        labels: msg.labels!,
-        rgb: msg.rgb!,
-        pointCount: msg.pointCount!,
-        iterations: msg.iterations!,
-      })
+      resolve({ labels: msg.labels!, rgb: msg.rgb! })
     }
   }
   worker.onerror = (e: ErrorEvent) => {
@@ -125,18 +109,16 @@ export function disposeKmeans() {
  * Cluster the tissue pixels into `k` clusters, off the main thread. The
  * worker clusters the raw float32 UMAP vectors and maps labels back via the
  * grid coordinates (0-based, as the analysis group writes them). `k` is
- * clamped to [2, pointCount]; throws when there are fewer than 2 points.
+ * clamped to [2, number of points]; throws when there are fewer than 2 points.
  * Inputs are copied to the worker (the main thread keeps its cached copy for
  * the UMAP overlay / scatter view); results come back via transferable
  * buffers.
  */
 export async function computeKmeansFromUmap(
-  embedding: KmeansEmbeddingInput,
+  embedding: UmapEmbedding,
   height: number,
   width: number,
   k: number,
-  seed = 42,
-  maxIterations = 30,
 ): Promise<KmeansResult> {
   const id = nextRequestId++
   const w = getWorker()
@@ -150,6 +132,6 @@ export async function computeKmeansFromUmap(
     // Send a copy (no transfer): the main thread still needs the cached
     // embedding for the UMAP overlay and scatter view. Results return
     // zero-copy.
-    w.postMessage({ id, height, width, k, seed, maxIterations, embedding })
+    w.postMessage({ id, height, width, k, embedding })
   })
 }

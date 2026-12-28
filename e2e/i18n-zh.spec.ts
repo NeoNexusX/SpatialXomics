@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
+import { publicFiles, withTemporaryCollection } from './utils.js'
 
 /**
  * 中文界面冒烟 E2E（chromium-zh project，浏览器语言 zh-CN）
@@ -35,14 +36,6 @@ const NAMESPACES = Object.keys(ZH).join('|')
 /** 裸 key：命名空间开头、至少三段的点分标识符，如 common.action.save */
 const KEY_LEAK = new RegExp(`\\b(?:${NAMESPACES})\\.[a-zA-Z]+(?:\\.[a-zA-Z]+)+\\b`, 'g')
 
-/** 从公开列表取一个真实 public_id（动态路由用）；取不到返回 null（调用方 test.skip） */
-async function firstPublicId(request: APIRequestContext): Promise<string | null> {
-  const res = await request.post('/api/files/list_files?page=1&size=1', { data: {} })
-  if (!res.ok()) return null
-  const body = await res.json()
-  return body?.data?.[0]?.public_id ?? null
-}
-
 async function expectLocalizedPage(page: Page, path: string, expectText: string) {
   const intlifyWarnings: string[] = []
   page.on('console', (msg) => {
@@ -57,8 +50,9 @@ async function expectLocalizedPage(page: Page, path: string, expectText: string)
   await expect(page.getByText(expectText, { exact: true }).filter({ visible: true }).first()).toBeVisible({
     timeout: 15_000,
   })
-  // 等列表、统计之类的异步内容落定（daisyUI 的 .loading 转圈全部消失）再扫裸 key
-  await expect(page.locator('.loading')).toHaveCount(0, { timeout: 15_000 })
+  // 等列表、统计之类的异步内容落定（看得见的转圈全部消失）再扫裸 key；
+  // 没打开过的弹窗里可能一直有一个隐藏的转圈
+  await expect(page.locator('.loading').filter({ visible: true })).toHaveCount(0, { timeout: 15_000 })
 
   const leaks = (await page.locator('body').innerText()).match(KEY_LEAK) ?? []
   expect(leaks, `bare i18n keys on ${path}`).toEqual([])
@@ -83,9 +77,8 @@ test.describe('zh-CN · guest routes', () => {
 
   // /s/:shareToken 匿名访问：渲染登录引导（分享内容需登录，见 useDatasetDetail）
   test('/s/:shareToken shows the sign-in gate in Chinese without bare keys', async ({ page, request }) => {
-    const publicId = await firstPublicId(request)
-    test.skip(!publicId, 'No public dataset available on this backend')
-    await expectLocalizedPage(page, `/s/${publicId}`, zh('datasets.overview.loginRequired'))
+    const [file] = await publicFiles(request)
+    await expectLocalizedPage(page, `/s/${file!.public_id}`, zh('datasets.overview.loginRequired'))
   })
 
   // 公开页即可验证，放在未登录组：不依赖测试账号
@@ -126,45 +119,16 @@ test.describe('zh-CN · signed-in routes', () => {
 
   // /overview/:publicId（公开数据集）：public_id 从公开列表 API 取
   test('/overview/:publicId renders in Chinese without bare keys', async ({ page, request }) => {
-    const publicId = await firstPublicId(request)
-    test.skip(!publicId, 'No public dataset available on this backend')
-    await expectLocalizedPage(page, `/overview/${publicId}`, zh('datasets.overview.title'))
+    const [file] = await publicFiles(request)
+    await expectLocalizedPage(page, `/overview/${file!.public_id}`, zh('datasets.overview.title'))
   })
 
-  // /collections/overview/:publicId 需要"存在一个集合"。后端不保证有存量，
-  // 这里用 API 建临时集合（2 个公开成员，最小 payload 即可）→ 巡检 → 删除，
-  // 用例自足不依赖环境。注意 request fixture 不带登录态（与页面 storageState
-  // 无关，实测 POST /api/collections 会 401）：显式登录拿 token 再带 Authorization。
+  // /collections/overview/:publicId 需要"存在一个集合"，用 2 个公开成员建一个临时的
   test('/collections/overview/:publicId renders in Chinese without bare keys', async ({ page, request }) => {
-    const files = await request.post('/api/files/list_files?page=1&size=2', { data: {} })
-    const ids = ((await files.json())?.data ?? []).map(
-      (d: { public_id?: string }) => d.public_id,
-    )
-    test.skip(!ids[0] || !ids[1], '需要 ≥2 个公开数据集来建临时集合')
-
-    const username = process.env.E2E_USERNAME
-    const password = process.env.E2E_PASSWORD
-    if (!username || !password) {
-      // test.skip 抛异常结束用例；throw 只是让 TS 收窄类型（与 auth.spec 同款写法）
-      test.skip(true, '缺少 E2E_USERNAME / E2E_PASSWORD 环境变量')
-      throw new Error('skipped')
-    }
-    const login = await request.post('/api/login', { form: { username, password } })
-    test.skip(!login.ok(), '登录失败，无法建临时集合')
-    const auth = { Authorization: `Bearer ${(await login.json()).access_token}` }
-
-    const created = await request.post('/api/collections', {
-      headers: auth,
-      data: { name: `zh-smoke-${Date.now()}`, file_public_ids: ids },
-    })
-    const publicId = (await created.json())?.public_id
-    test.skip(!publicId, '临时集合创建失败')
-    try {
+    await withTemporaryCollection(request, `zh-smoke-${Date.now()}`, 2, async (publicId) => {
       // 锚点用元数据面板标题：Members 标题 h2 内嵌数量徽章（"成员 2/50 数据集"），
       // getByText exact 匹配不上复合文本
       await expectLocalizedPage(page, `/collections/overview/${publicId}`, zh('collections.panel.title'))
-    } finally {
-      await request.delete(`/api/collections/${publicId}`, { headers: auth })
-    }
+    })
   })
 })

@@ -24,6 +24,7 @@
         "organism": "生物体统计加载失败",
         "category": "数据集分类统计加载失败",
         "ionSource": "离子源统计加载失败",
+        "instrumentModel": "仪器型号统计加载失败",
         "analyzer": "分析器统计加载失败",
         "platform": "平台概览加载失败",
         "visits": "访问量统计加载失败"
@@ -69,6 +70,7 @@
       "wechat": "微信公众号",
       "github": "在 GitHub 上加入我们",
       "recruitment": "加入实验室",
+      "license": "数据许可协议",
       "computingFramework": "计算框架",
       "aliyun": "阿里云"
     },

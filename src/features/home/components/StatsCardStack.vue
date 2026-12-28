@@ -5,7 +5,7 @@ import { useCardStack } from '../motion/useCardStack'
 import { homeSectionKey } from '../motion/homeSectionContext'
 
 // The stack owns ordering and geometry; each distribution owns its request and retry.
-const categories = ['organism', 'tissue', 'ion-source', 'analyzer'] as const
+const categories = ['organism', 'tissue', 'ion-source', 'analyzer', 'instrument'] as const
 const { active, enhanced } = useCardStack(
   useTemplateRef<HTMLElement>('root'),
   () => categories,

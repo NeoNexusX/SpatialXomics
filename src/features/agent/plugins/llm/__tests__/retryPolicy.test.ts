@@ -1,10 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   backoffDelayMs,
   MAX_TIMER_DELAY_MS,
   nextRetryDelayMs,
   resolveRetryPolicy,
-  waitForRetry,
   type RetryPolicyConfig,
 } from '../retryPolicy'
 import type { LlmFailure } from '../types'
@@ -124,31 +123,5 @@ describe('nextRetryDelayMs', () => {
     expect(
       nextRetryDelayMs(noJitter, 1, failure('RATE_LIMIT', { providerRetryAfterMs: 60_000 })),
     ).toBeUndefined()
-  })
-})
-
-describe('waitForRetry', () => {
-  it('resolves true after the delay', async () => {
-    vi.useFakeTimers()
-    try {
-      const done = waitForRetry(1000, new AbortController().signal)
-      await vi.advanceTimersByTimeAsync(1000)
-      await expect(done).resolves.toBe(true)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('resolves false as soon as it is cancelled', async () => {
-    const controller = new AbortController()
-    const done = waitForRetry(60_000, controller.signal)
-    controller.abort()
-    await expect(done).resolves.toBe(false)
-  })
-
-  it('does not wait at all when already cancelled', async () => {
-    const controller = new AbortController()
-    controller.abort()
-    await expect(waitForRetry(60_000, controller.signal)).resolves.toBe(false)
   })
 })

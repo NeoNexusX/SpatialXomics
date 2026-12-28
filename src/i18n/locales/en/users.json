@@ -14,16 +14,12 @@
     "changePassword": {
       "title": "Change Password",
       "hint": "Enter your new password. You will be asked to log in again after the change.",
-      "newPlaceholder": "Enter new password",
-      "confirmPlaceholder": "Re-enter new password",
       "submit": "Change Password"
     },
     "changeEmail": {
       "title": "Change Email",
       "hint": "Enter new email and the verification code sent to it.",
-      "newEmail": "New Email",
-      "exhausted": "Maximum attempts reached for this session",
-      "resend": "Resend ({seconds}s)"
+      "newEmail": "New Email"
     },
     "drawer": {
       "title": "User Details",
@@ -35,7 +31,6 @@
       "maxProcessing": "Max Processing Count",
       "maxDownloads": "Max Downloads",
       "saveQuota": "Save Quota",
-      "mustBeNumber": "Must be a number ≥ 1",
       "mustBeInteger": "Must be an integer ≥ 1"
     },
     "table": {
@@ -62,7 +57,6 @@
     "profile": {
       "title": "Profile",
       "quotaUsage": "Quota Usage",
-      "storageUpload": "Storage Upload",
       "academicProfile": "Academic Profile",
       "institutionPlaceholder": "University Name",
       "positionPlaceholder": "Select Position",
@@ -71,9 +65,6 @@
       "saveAll": "Save All Changes"
     },
     "toast": {
-      "enterEmailAndCode": "Please enter new email and verification code",
-      "fillBothPasswords": "Please fill in both password fields",
-      "passwordRule": "Password must be 8-25 characters with at least one letter and one number",
       "passwordChanged": "Password changed. Please sign in again."
     }
   }

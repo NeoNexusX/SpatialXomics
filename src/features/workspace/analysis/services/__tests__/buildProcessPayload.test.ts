@@ -1,57 +1,55 @@
-import { describe, expect, it, vi } from 'vitest'
-
-vi.mock('@/features/workspace/analysis/composables/usePreprocessingMethods', () => ({
-  buildParamKey: (group: string, method: string, key: string) => `${group}.${method}.${key}`,
-}))
-
+import { describe, expect, it } from 'vitest'
+import {
+  allMethodGroups,
+  buildDefaultMethodParams,
+} from '@/features/workspace/analysis/composables/usePreprocessingMethods'
 import { buildProcessPayload } from '../buildProcessPayload'
 
 const PUBLIC_ID = 'qW3rT5yU7iO9pA1s'
 
+/** 默认参数上改几项，再勾选方法 */
+function algorithmsFor(
+  selectedMethods: Record<string, string>,
+  overrides: Record<string, string | number> = {},
+) {
+  return buildProcessPayload({
+    filePublicId: PUBLIC_ID,
+    selectedMethods,
+    methodParams: { ...buildDefaultMethodParams(), ...overrides },
+    methodGroups: allMethodGroups,
+  })
+}
+
 describe('buildProcessPayload', () => {
-  it('sends the source file as a 16-char file_public_id string, never a numeric file_id', () => {
-    const payload = buildProcessPayload({
-      selectedDataset: { publicId: PUBLIC_ID } as any,
-      selectedMethods: {},
-      methodParams: {},
-      methodGroups: [],
+  it('sends the 16-char public id and only the selected methods', () => {
+    expect(algorithmsFor({ noise: '', baseline: 'snip_numba' })).toEqual({
+      file_public_id: PUBLIC_ID,
+      algorithms: { baseline_correction: { method: 'snip_numba' } },
     })
-
-    expect(payload.file_public_id).toBe(PUBLIC_ID)
-    expect(typeof payload.file_public_id).toBe('string')
-    expect(payload).not.toHaveProperty('file_id')
-    expect(payload.algorithms).toEqual({})
   })
 
-  it('carries baseline method selection into algorithms', () => {
-    const payload = buildProcessPayload({
-      selectedDataset: { publicId: PUBLIC_ID } as any,
-      selectedMethods: { baseline: 'polynomial' },
-      methodParams: {},
-      methodGroups: [
-        { key: 'baseline', methods: [{ id: 'polynomial' }] },
-      ] as any,
+  it('adds the fixed parameters of peak picking and alignment', () => {
+    expect(algorithmsFor({ pick: 'diff', align: 'align_py' }).algorithms).toEqual({
+      peak_pick: { method: 'mad', snr: 2, return_type: 'height', width: 5, backend: 'python' },
+      // 后端的 peak_align 没有 method 字段
+      peak_align: { binfun: 'min', min_frequency: 0.01, units: 'ppm', binratio: 2 },
     })
-
-    expect(payload.file_public_id).toBe(PUBLIC_ID)
-    expect(payload.algorithms.baseline_correction).toEqual({ method: 'polynomial' })
   })
 
-  it('leaves a blank text parameter out of the payload and trims it when filled', () => {
-    const normalizationFor = (ref?: string) =>
-      buildProcessPayload({
-        selectedDataset: { publicId: PUBLIC_ID } as any,
-        selectedMethods: { norm: 'ref_numba' },
-        methodParams: ref === undefined ? {} : { 'norm.ref_numba.ref': ref },
-        methodGroups: [
-          { key: 'norm', methods: [{ id: 'ref_numba', params: [{ key: 'ref', type: 'text' }] }] },
-        ] as any,
-      }).algorithms.normalization
-
-    // Ref m/z 不填（包括只敲了空格）就不传，由后端决定默认行为
-    expect(normalizationFor(undefined)).toEqual({ method: 'ref_numba' })
-    expect(normalizationFor('')).toEqual({ method: 'ref_numba' })
-    expect(normalizationFor('   ')).toEqual({ method: 'ref_numba' })
-    expect(normalizationFor(' 768.5 ')).toEqual({ method: 'ref_numba', ref: '768.5' })
+  it.each([
+    ['', undefined],
+    ['   ', undefined],
+    [' 768.5 ', '768.5'],
+  ])('sends Ref m/z %j as %j, leaving blanks to the backend', (input, ref) => {
+    const { normalization } = algorithmsFor(
+      { norm: 'ref_numba' },
+      { 'norm.ref_numba.ref': input },
+    ).algorithms
+    expect(normalization).toEqual({
+      method: 'ref_numba',
+      scale: 1,
+      ref_tolerance: 0.1,
+      ...(ref && { ref }),
+    })
   })
 })

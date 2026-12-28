@@ -3,6 +3,7 @@ import { effectScope, nextTick, type EffectScope } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import {
   useAnalyzerStats,
+  useInstrumentStats,
   useDatasetCategoryStats,
   useDatasetIonSourceStats,
   useOrganismStats,
@@ -28,6 +29,7 @@ describe('home statistics', () => {
     ['organism', useOrganismStats],
     ['organism_part', useDatasetCategoryStats],
     ['ionisation_source', useDatasetIonSourceStats],
+    ['instrument_model', useInstrumentStats],
     ['analyzer', useAnalyzerStats],
   ] as const)(
     'loads and sorts the %s distribution through the public API',

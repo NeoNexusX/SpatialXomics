@@ -1,3 +1,4 @@
+import { sleep } from '@/shared/utils/sleep'
 import type { ResolvedConnection, ResolvedEndpoint } from '../connection'
 import { endpointKey } from '../connection'
 import {
@@ -9,7 +10,6 @@ import {
   parseModelListing,
   nextRetryDelayMs,
   resolveRetryPolicy,
-  waitForRetry,
   type ModelListingCacheOptions,
   type ReasoningEffort,
   type ResolvedRetryPolicy,
@@ -182,7 +182,8 @@ export class AnthropicAdapter implements LlmAdapter {
         const outcome = await this.probeOnce(connection, effort, timeout.signal)
         if (typeof outcome === 'string') return outcome
         const delay = nextRetryDelayMs(this.probeRetry, retry, outcome)
-        if (delay === undefined || !(await waitForRetry(delay, timeout.signal))) {
+        if (delay !== undefined) await sleep(delay, timeout.signal).catch(() => {})
+        if (delay === undefined || timeout.signal.aborted) {
           const result = classifyProbeFailure(outcome)
           if (result === 'unavailable' && outcome.code === LlmCode.INVALID_REQUEST)
             throw new LlmError(outcome.message, outcome.code, outcome)

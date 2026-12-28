@@ -22,7 +22,7 @@ const validSession = (): UploadSession => ({
   compressIbd: true,
   source: { imzmlName: 'a.imzML', imzmlSize: 1, ibdName: 'a.ibd', ibdSize: 1 },
   entryNames: { imzmlName: 'a.imzML', ibdName: 'a.ibd' },
-  ossPath: 'oss/path',
+  ossPath: 'data/qW3rT5yU7iO9pA1s.zip',
   ossBucket: 'b',
   ossRegion: 'r',
   stsExpiration: '2999-01-01T00:00:00Z',
@@ -37,6 +37,13 @@ beforeEach(() => {
 })
 
 describe('uploadResume public_id migration', () => {
+  it('rejects old numeric ZIP keys and case mismatches before resuming', () => {
+    for (const ossPath of ['data/hash/42.zip', 'data/QW3rT5yU7iO9pA1s.zip']) {
+      saveUploadSession({ ...validSession(), ossPath })
+      expect(loadUploadSession()).toBeNull()
+    }
+  })
+
   it('round-trips a v2 session keyed by filePublicId', () => {
     saveUploadSession(validSession())
     expect(loadUploadSession()).toEqual(validSession())

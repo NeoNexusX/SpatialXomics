@@ -48,6 +48,7 @@ src/
 │   ├── databases/               # 参考数据库浏览（HMDB 4.0 / SI_DB 数据源）
 │   ├── datasets/                # 数据集列表、详情、分享、下载
 │   ├── home/                    # 首页场景、统计和提交热力图
+│   ├── license/                 # 数据许可协议（Markdown 内容）
 │   ├── news/                    # 公告与版本更新（Markdown 内容）
 │   ├── upload/                  # imzML 解析、压缩、查重和续传
 │   ├── users/                   # 管理员用户管理
@@ -191,7 +192,8 @@ HMDB 与 SXO KEGG 经 `/sxo-refdb/` 访问 Kawaru RefDB；HMDB 返回 XML，KEGG
 - **`public/config.json`**：应用启动时先加载，再挂载 Vue。控制应用名称与版本、导航形态、分页、验证码、轮播、Zarr 读取参数和 OSS 预览域名；缺失或格式错误时应用显示启动失败页。
 - **`public/content.json`**：首页展示内容（Hero 文案、功能展示、时间线、团队、联系方式、提交热力图），只在进入首页时加载；取不到时首页降级为不显示这些区块。
 - **新闻内容**：`src/features/news/content/<locale>/*.md`，文件名以日期开头，版本更新以 `-v<版本号>` 结尾；构建期编译，新增或修改后需重新构建。
-- 两份 `public/*.json` 都可以在部署后直接修改、刷新即生效；表单下拉选项与离子源必填规则已编译进代码（`src/features/datasets/constants/datasetMetadata.ts`、`src/features/upload/utils/ionSourceRules.ts`），修改后需重新构建。
+- **数据许可协议**：`src/features/license/content/<locale>.md`，显示在 `/license`；条款写成 `## <编号>. <标题>`，中英文逐条对应。同样在构建期编译。
+- 两份 `public/*.json` 都可以在部署后直接修改、刷新即生效；表单下拉选项与离子源必填规则已编译进代码（`src/features/datasets/constants/datasetMetadata.ts`、`src/features/datasets/utils/ionSourceRules.ts`），修改后需重新构建。
 - 正式环境专属的配置差异只维护在 `env/config.prod.overrides.json`，构建前执行 `node scripts/apply-prod-config.mjs` 深合并进 `public/config.json`（递归合并对象，数组与标量整体替换）；本地跑过该脚本后请还原 `public/config.json`。
 
 ## 测试
@@ -203,7 +205,7 @@ HMDB 与 SXO KEGG 经 `/sxo-refdb/` 访问 Kawaru RefDB；HMDB 返回 XML，KEGG
 | `npm run test:e2e:offline` | `offline-chromium` + `offline-firefox`，使用离线夹具，无需账号、后端和模型密钥 |
 
 - 离线回归不需要登录初始化；使用独立端口可跑 `E2E_PORT=5193 npm run test:e2e:offline`。
-- 单元测试与行为重构测试覆盖会话事件、模型请求、界面状态和系统提示词快照（`src/features/agent/__tests__/behaviorLock.test.ts`）；`e2e/tools.offline.spec.ts` 会把每个助手工具在真实插件组合下返回的文本与图片原样落盘，用于评审工具描述与输出。
+- `e2e/tools.offline.spec.ts` 会把每个助手工具在真实插件组合下返回的文本与图片原样落盘，用于评审工具描述与输出。
 - CI（`.github/workflows/test.yml`）在 `test` 分支运行 `npm run check`、`docs:type-check`、`docs:build`，再构建 SPA 跑 Playwright；外部 fork 的 PR 拿不到密钥，只跑离线组。
 
 ## 部署
@@ -212,11 +214,12 @@ HMDB 与 SXO KEGG 经 `/sxo-refdb/` 访问 Kawaru RefDB；HMDB 返回 XML，KEGG
 - `docker/entrypoint.sh` 用 `envsubst` 把模板里的 `BACKEND_HOST` / `BACKEND_PORT`（默认 `host.docker.internal:8000`）和 `REFDB_URL`（必填，没有默认值）替换为运行时值，校验配置后启动 nginx；缺少 brotli 模块时自动降级为 `gzip_static`。
 - nginx 同时负责：静态资源长缓存与预压缩产物（`.gz` / `.br`）、`/api/` 反向代理（10 GB 请求体、300 s 超时）、`/kegg-rest/` 与 `/sxo-refdb/` 中继、Vue Router history fallback，以及 `/docs/` 文档站独立 fallback。
 - 正式构建前执行 `node scripts/apply-prod-config.mjs` 合并正式配置覆盖（`deploy-main.yml` 已接入）。
+- 正式服的文档站只发布用户指南：`deploy-main.yml` 构建镜像时传入 `DOCS_GUIDE_ONLY=1`，不生成开发文档。
 - 分支流程：`test` 分支跑检查与测试；推送到 `dev` 构建镜像（tag 为 commit SHA）并部署开发服务器；推送到 `main` 构建并部署正式环境（tag 为 `latest`）。
 
 ## 文档
 
-- 用户与开发文档位于 `docs/`，本地地址 `http://localhost:5174/docs/`；线上由 nginx 在 `/docs/` 提供。
+- 用户与开发文档位于 `docs/`，本地地址 `http://localhost:5174/docs/`；线上由 nginx 在 `/docs/` 提供，正式服不含开发文档。
 - 维护流程见 [文档维护](docs/zh/dev/doc-maintenance.md)（[English](docs/en/dev/doc-maintenance.md)）。
 - 开发参考：[前端架构](docs/zh/dev/frontend-architecture.md)、[Agent 架构](docs/zh/dev/agent-architecture.md)、[测试与 E2E](docs/zh/dev/testing.md)（[English](docs/en/dev/frontend-architecture.md)）。
 - 用户指南从 [快速开始](docs/zh/guide/getting-started.md) 进入，包含数据上传、可视化、注释、参考数据库与助手的使用说明。

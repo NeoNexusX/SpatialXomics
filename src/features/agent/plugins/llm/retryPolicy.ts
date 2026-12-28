@@ -136,7 +136,6 @@ export function nextRetryDelayMs(
   policy: ResolvedRetryPolicy,
   retry: number,
   failure: LlmFailure,
-  random: () => number = Math.random,
 ): number | undefined {
   if (failure.code === LlmCode.INVALID_REQUEST || failure.status === 400 || failure.status === 422)
     return undefined
@@ -146,21 +145,5 @@ export function nextRetryDelayMs(
   if (after !== undefined && Number.isFinite(after) && after > 0) {
     return after > policy.maxDelayMs ? undefined : after
   }
-  return backoffDelayMs(policy, retry, random)
-}
-
-/** 可取消的等待。返回 true 表示等够了，false 表示被取消 */
-export function waitForRetry(delayMs: number, signal: AbortSignal): Promise<boolean> {
-  if (signal.aborted) return Promise.resolve(false)
-  return new Promise((resolve) => {
-    const onAbort = () => {
-      clearTimeout(timer)
-      resolve(false)
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort)
-      resolve(true)
-    }, delayMs)
-    signal.addEventListener('abort', onAbort, { once: true })
-  })
+  return backoffDelayMs(policy, retry)
 }

@@ -15,7 +15,7 @@
 
 ![image-20260909211924082](https://cdn.neonexus.top/docs/20260909211924161.jpg_view)
 
-当数据集处在 “Explore” 时，此时数据集还在待处理阶段，还无法查看可视化结果，需点击 `Explore` 后再选择 `Generate` 创建数据预处理任务，创建成功后，将自动跳转至 Workspace 页面，页面具体信息见[工作台](./workspace)。
+点击“探索”（Explore），再选择“开始生成”（Generate），平台会创建直转任务。如果同一数据集已有任务正在处理，平台会复用该任务。提交后会留在当前页面。稍后刷新页面，等按钮变为“可视化”（Visualize）即可查看结果。
 
 ![image-20260909212549202](https://cdn.neonexus.top/docs/20260909212549240.jpg_view)
 
@@ -76,6 +76,7 @@
 - Centroid 数据显示为**柱状峰**
 - Profile 数据显示为**连续曲线**
 - 当前选中 m/z 用**竖线高亮**
+- 鼠标悬停显示最近数据点的 m/z 和强度，均为 8 位小数
 - 底部显示统计：Peaks、Intensity、Selected/Tolerance 或 Pixel
 
 ## 区域比较

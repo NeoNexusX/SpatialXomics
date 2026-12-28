@@ -12,6 +12,7 @@ import { newId } from '../session-persistence'
 import { estimateMessage, estimateRequest, measureContext } from '../token-meter'
 import { headroomTokens } from './policy'
 import { checkpointMessage, COMPACTION_INSTRUCTION, streamSummary, summaryOf } from './summarizer'
+import { errorText } from '@/shared/utils/errorText'
 
 const sumTokens = (messages: ChatMessage[]) =>
   messages.reduce((total, message) => total + estimateMessage(message), 0)
@@ -46,13 +47,7 @@ export function selectRegion(request: RegionRequest): number {
   // Always retain at least the last message, including on manual compaction.
   if (count > 0) count--
   while (count > 0 && total - prefix[count]! < retainTokens) count--
-  if (protectedTurn !== undefined) {
-    const protectedIndex = nodes.findIndex((seq) => {
-      const event = session.events[seq]!
-      return 'turnId' in event && event.turnId === protectedTurn
-    })
-    if (protectedIndex >= 0) count = Math.min(count, protectedIndex)
-  }
+  count = Math.min(count, session.turnStart(protectedTurn))
   if (count === 0) return 0
   const { inputTokens, inputBudget } = measureContext(
     system,
@@ -168,7 +163,7 @@ export async function compactRegion(options: CompactRegionOptions): Promise<void
           type: 'compaction/end',
           compactionId,
           usage,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorText(error),
         },
       ])
     throw error

@@ -1,5 +1,5 @@
 export interface RegionGrid {
-  runId: string
+  runPublicId: string
   shape: readonly [height: number, width: number]
 }
 
@@ -34,7 +34,7 @@ export function buildRegionMask(regions: readonly Region[], grid: RegionGrid) {
   const selectedLabels = new Map<Int32Array, Set<number>>()
   for (const region of regions) {
     if (
-      region.grid.runId !== grid.runId ||
+      region.grid.runPublicId !== grid.runPublicId ||
       region.grid.shape[0] !== height ||
       region.grid.shape[1] !== width
     )

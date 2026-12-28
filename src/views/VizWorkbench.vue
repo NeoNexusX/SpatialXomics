@@ -14,13 +14,8 @@ import CollapsibleSection from '@/shared/components/CollapsibleSection.vue'
 import AnnotationPanel from '@/features/vizworkbench/components/annotation/AnnotationPanel.vue'
 import RegionComparisonSection from '@/features/vizworkbench/components/RegionComparisonSection.vue'
 import {
-  useZarrIonImage,
-  pixelSpectrum,
   loadPixelSpectrum,
-  mzAxisRef,
-  getSharedZarrContext,
-  loadIonMatrixByIndex,
-  findClosestMzIndex,
+  useZarrIonImage,
 } from '@/features/vizworkbench/composables/useZarrIonImage'
 import { useIonImageDisplay } from '@/features/vizworkbench/composables/useIonImageDisplay'
 import { useOverlayData } from '@/features/vizworkbench/composables/useOverlayData'
@@ -32,25 +27,16 @@ import { useVizAgentContext } from '@/features/vizworkbench/composables/useVizAg
 import { exportMask, type ExportFormat } from '@/features/vizworkbench/utils/maskExport'
 import { buildRegionMask, type Region, type RegionGrid } from '@/features/vizworkbench/utils/region'
 import { setAgentDataset, markAgentDatasetReady } from '@/features/agent/bridge/datasetBinding'
+import { findClosestMzIndex, loadIonMatrixByIndex } from '@/services/zarr/ionRead'
+import { mzAxisRef, pixelSpectrum, store } from '@/services/zarr/zarrSharedState'
 import { useToast } from '@/shared/composables/useToast'
+import type { VizWorkbenchState } from '@/shared/utils/processRun'
 import { t } from '@/i18n'
-
-interface VizWorkbenchState {
-  runId?: string
-  processName?: string
-  datasetName?: string
-  filename?: string
-  filePublicId?: string
-  methods?: string[]
-  status?: string
-}
 
 // One page instance shows one run: both entries (the workspace list and Explore
 // on the datasets page) navigate here from another page with the run in
 // history.state, which is read once. Nothing below handles a run change.
-const state = history.state as VizWorkbenchState | null
-const runId = state?.runId != null ? String(state.runId) : ''
-const isStale = state?.runId == null
+const runPublicId = (history.state as Partial<VizWorkbenchState> | null)?.runPublicId ?? ''
 
 const { showToast } = useToast()
 
@@ -59,22 +45,19 @@ const annotationExpanded = ref(false)
 
 // ---- 数据集与元数据 ----
 
-const meta = useResultMeta(runId)
+const meta = useResultMeta(runPublicId)
 const zarr = useZarrIonImage()
 
-// init/dispose 的并发守卫（代次检查）在 useZarrIonImage 内部完成：离开页面时
-// disposeZarrState() 会让进行中的 init 自行 dispose 孤儿 store 并放弃写入模块状态。
-// The bridge contains only dataset identity and never imports the agent runtime.
-// A direct visit has no run to load. Keep ordinary chat available while
-// still gating a real dataset on its first successful image.
-const agentGeneration = setAgentDataset(runId, !runId)
+// The assistant waits for the first ion image. A direct visit has no run to
+// load, so ordinary chat is available at once.
+const agentGeneration = setAgentDataset(runPublicId, !runPublicId)
 watch(
   () => zarr.ready,
   (ready) => {
     if (ready) markAgentDatasetReady(agentGeneration)
   },
 )
-void zarr.init(runId)
+void zarr.init(runPublicId)
 
 // ---- 离子图显示 ----
 
@@ -84,7 +67,10 @@ const displayMatrix = toRef(display, 'matrix')
 // ---- 工具箱：ROI、多离子叠加、UMAP/KMeans ----
 
 /** The ion-image grid every region (ROI, KMeans cluster) is defined on. */
-const regionGrid = computed<RegionGrid>(() => ({ runId, shape: [zarr.ionRows, zarr.ionCols] }))
+const regionGrid = computed<RegionGrid>(() => ({
+  runPublicId,
+  shape: [zarr.ionRows, zarr.ionCols],
+}))
 
 const roi = useROI(displayMatrix, regionGrid)
 
@@ -106,12 +92,12 @@ const multiIon = useIonChannels({
 const roiCollect = useRoiCollect(roi.editor, {
   matrix: displayMatrix,
   acquired: toRef(zarr, 'acquiredMask'),
-  image: computed(() => (zarr.isProcessed ? 'TIC' : zarr.ionMatrixMz)),
+  image: computed(() => (zarr.isProcessed ? 'TIC' : (zarr.loadedIonImage?.mz ?? null))),
   available: computed(() => !multiIon.overlayActive),
   loading: toRef(zarr, 'loading'),
 })
 
-const clustering = useOverlayData(runId, toRef(zarr, 'ionRows'), toRef(zarr, 'ionCols'))
+const clustering = useOverlayData(runPublicId, toRef(zarr, 'ionRows'), toRef(zarr, 'ionCols'))
 
 // ---- TIC 图层与 UMAP/KMeans 共用一个叠加槽位，互斥 ----
 
@@ -120,16 +106,15 @@ const activeOverlay = computed(() => display.ticOverlayData ?? clustering.overla
 
 // 聚类覆盖层打开时收起 TIC 图层（反向互斥在 toggleTicOverlay 里处理）。
 watch(
-  [() => clustering.umapVisible, () => clustering.kmeansVisible],
-  ([umap, kmeans]) => {
-    if ((umap || kmeans) && zarr.ticOverlayVisible) zarr.ticOverlayVisible = false
+  () => clustering.shownOverlay,
+  (kind) => {
+    if (kind && zarr.ticOverlayVisible) zarr.ticOverlayVisible = false
   },
 )
 
 function toggleTicOverlay() {
-  if (!zarr.ticOverlayVisible) {
-    if (clustering.umapVisible) clustering.toggleOverlay('umap')
-    if (clustering.kmeansVisible) clustering.toggleOverlay('kmeans')
+  if (!zarr.ticOverlayVisible && clustering.shownOverlay) {
+    clustering.toggleOverlay(clustering.shownOverlay)
   }
   void zarr.toggleTicOverlay()
 }
@@ -141,12 +126,7 @@ const regions = computed<Region[]>(() => [...clustering.kmeansRegions, ...roi.co
 
 useVizAgentContext({ zarr, display, meta, multiIon, roi, clustering })
 
-// 离开页面时释放模块级状态，避免大数组（mzAxis、meanChartData、ticMatrix 等）
-// 和 ZarrStore 缓存在 SPA 导航后仍驻留内存
-onBeforeUnmount(() => {
-  setAgentDataset('', true)
-  multiIon.reset()
-})
+onBeforeUnmount(() => setAgentDataset('', true))
 
 // ---- 掩膜导出 / 导入 ----
 
@@ -243,12 +223,12 @@ async function onSearchMz(raw: string) {
 // ---- 图像点击 → 加载像素谱（continuous 读 spectra 组，processed 读主数据组） ----
 
 async function onSelectPixel(col: number, row: number) {
-  const ctx = getSharedZarrContext()
-  if (!ctx.store) return
+  const current = store
+  if (!current) return
 
   // 在像素坐标中查找最近的像素；点在未采集数据的背景上时提示，谱图保持不变
-  const pixelIdx = await ctx.store.findPixelByPosition(col, row)
-  if (ctx.store !== getSharedZarrContext().store) return
+  const pixelIdx = await current.findPixelByPosition(col, row)
+  if (store !== current) return
   if (pixelIdx < 0) {
     showToast(t('vizworkbench.page.noPixelAtPosition'), 'warning')
     return
@@ -262,7 +242,7 @@ async function onSelectPixel(col: number, row: number) {
     <template #left-panel>
       <AnnotationPanel
         v-model:expanded="annotationExpanded"
-        :run-id="runId"
+        :run-public-id="runPublicId"
         :acquisition="meta.acquisition"
         :select-mz-index="handleSelectMzIndex"
         :selected-mz-index="zarr.selectedMzIndex"
@@ -272,7 +252,7 @@ async function onSelectPixel(col: number, row: number) {
     <template #viz>
       <ResultHeader class="shrink-0" :dataset-name="meta.datasetName" :status="meta.status" />
       <IonImageSection
-        :is-stale="isStale"
+        :is-stale="!runPublicId"
         :zarr="zarr"
         :display="display"
         :roi="roi"
@@ -285,7 +265,7 @@ async function onSelectPixel(col: number, row: number) {
       />
 
       <SpectrumSection
-        :is-stale="isStale"
+        :is-stale="!runPublicId"
         :selected-mz="zarr.selectedMz"
         :selected-mz-index="zarr.selectedMzIndex"
         :mz-tolerance="zarr.mzTolerance"
@@ -332,7 +312,7 @@ async function onSelectPixel(col: number, row: number) {
             <MaskExportPanel
               :regions="regions"
               :selected-roi-ids="roi.selectedRoiIds"
-              :kmeans-visible="clustering.kmeansVisible"
+              :kmeans-visible="clustering.shownOverlay === 'kmeans'"
               :selected-kmeans-ids="clustering.selectedKmeansIds"
               @export-masks="handleExportMasks"
               @import-masks="handleImportMasks"

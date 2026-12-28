@@ -23,6 +23,8 @@ COPY . .
 RUN npm run build
 
 # 构建 VitePress 文档站 → /app/dist-docs（纯静态，无运行时依赖）
+# 正式服传 DOCS_GUIDE_ONLY=1，不生成开发文档（见 deploy-main.yml）
+ARG DOCS_GUIDE_ONLY
 RUN npm run docs:build
 
 # ---- Stage 2: Serve ----

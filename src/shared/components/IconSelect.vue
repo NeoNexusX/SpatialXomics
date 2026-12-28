@@ -1,6 +1,6 @@
 <template>
-  <!-- 字号全部绝对，与 IconInput 同构：标签 95 档、控件文字 87 档、
-       图标 kawaru-field-icon。内层 .select 需显式挂档位压过 daisyUI 死值。 -->
+  <!-- 字号全部绝对，与 IconInput 同构：标签 95 档、控件文字 87 档。
+       内层 .select 需显式挂档位压过 daisyUI 死值。 -->
   <div class="form-control">
     <template v-if="!hideLabel && label">
       <label class="label">
@@ -12,21 +12,12 @@
 
     <label
       class="select w-full flex items-center gap-2 kawaru-text-87"
-      :class="[
-        { validator: validator, 'select-error': !!error },
-        size === 'xs'
-          ? 'select-xs'
-          : size === 'sm'
-            ? 'select-sm'
-            : size === 'lg'
-              ? 'select-lg'
-              : '',
-      ]"
+      :class="{ validator: validator, 'select-error': !!error }"
     >
       <SvgIcon
         v-if="iconType"
         :type="iconType"
-        class="mr-2 ml-2 flex-shrink-0 kawaru-field-icon"
+        class="mr-2 ml-2 flex-shrink-0"
         aria-hidden="true"
       />
       <!-- 可见文本层：Chromium 对 <select> 强制 overflow:visible，text-overflow
@@ -56,7 +47,10 @@
         >
           {{ placeholderText }}
         </option>
-        <option v-for="(value, label) in normalizedOptions" :key="label" :value="value">
+        <optgroup v-for="(entries, group) in groupedOptions.groups" :key="group" :label="group">
+          <option v-for="(value, label) in entries" :key="label" :value="value">{{ label }}</option>
+        </optgroup>
+        <option v-for="(value, label) in groupedOptions.ungrouped" :key="label" :value="value">
           {{ label }}
         </option>
       </select>
@@ -72,59 +66,29 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { PropType } from 'vue'
+import type { IconType } from './svgIcons'
 import { t } from '@/i18n'
 
-const props = defineProps({
-  modelValue: {
-    type: [String, Number],
-    default: '',
-  },
-  options: {
-    type: [String, Array, Object] as PropType<string | readonly string[] | Record<string, string>>,
-    required: true,
-  },
-  label: {
-    type: String,
-    default: '',
-  },
-  hideLabel: {
-    type: Boolean,
-    default: false,
-  },
-  // 缺省（undefined）时显示当前语言的「请选择」；显式传 '' 表示不要占位项
-  placeholder: {
-    type: String,
-    default: undefined,
-  },
-  // 占位项（提示文案）默认不是可选项：它只负责在未选时显示提示，
-  // 不该出现在展开列表里被点成“空值”。需要“选回空值”语义的下拉
-  // （如筛选器的 Any）显式打开此开关。
-  placeholderSelectable: {
-    type: Boolean,
-    default: false,
-  },
-  iconType: {
-    type: String,
-    default: '',
-  },
-  error: {
-    type: String,
-    default: '',
-  },
-  validator: {
-    type: Boolean,
-    default: false,
-  },
-  size: {
-    type: String as PropType<'xs' | 'sm' | 'md' | 'lg'>,
-    default: 'md',
-  },
-  required: {
-    type: Boolean,
-    default: false,
-  },
-})
+const props = withDefaults(
+  defineProps<{
+    modelValue?: string | number
+    options: readonly string[] | Record<string, string>
+    /** 数组选项的显示文字（如译文），缺省显示原值；v-model 收发的始终是原值 */
+    labelOf?: (value: string) => string
+    groupOf?: (value: string) => string | undefined
+    label?: string
+    hideLabel?: boolean
+    /** 缺省时显示当前语言的「请选择」；显式传 '' 表示不要占位项 */
+    placeholder?: string
+    /** 占位项默认只在未选时显示，不能选；筛选器的 Any 这类要能选回空值的才打开 */
+    placeholderSelectable?: boolean
+    iconType?: IconType
+    error?: string
+    validator?: boolean
+    required?: boolean
+  }>(),
+  { modelValue: '' },
+)
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: string): void
@@ -135,20 +99,25 @@ const emit = defineEmits<{
 
 const placeholderText = computed(() => props.placeholder ?? t('common.input.selectPlaceholder'))
 
-const normalizedOptions = computed(() => {
-  if (typeof props.options === 'string') {
-    return { [props.options]: props.options }
-  }
+/** 显示文字 → 值 */
+const normalizedOptions = computed<Record<string, string>>(() => {
+  const { options, labelOf } = props
+  if (!Array.isArray(options)) return options as Record<string, string>
+  return Object.fromEntries(
+    (options as readonly string[]).map((value) => [labelOf?.(value) ?? value, value]),
+  )
+})
 
-  if (Array.isArray(props.options)) {
-    // Deduplicate using Set, then reduce to { label: value } object
-    const unique = [...new Set(props.options)]
-    return unique.reduce<Record<string, string>>((options, option) => {
-      options[option] = option
-      return options
-    }, {})
+const groupedOptions = computed(() => {
+  const groups: Record<string, Record<string, string>> = Object.create(null)
+  if (!props.groupOf) return { groups, ungrouped: normalizedOptions.value }
+  const ungrouped: Record<string, string> = {}
+  for (const [label, value] of Object.entries(normalizedOptions.value)) {
+    const group = props.groupOf(value)
+    const options = group ? (groups[group] ??= {}) : ungrouped
+    options[label] = value
   }
-  return props.options
+  return { groups, ungrouped }
 })
 
 // 闭合态显示的文本，对齐原生 select 的语义：空值显示 placeholder；
@@ -156,7 +125,7 @@ const normalizedOptions = computed(() => {
 const displayLabel = computed(() => {
   const value = props.modelValue
   if (value === '' || value == null) return placeholderText.value
-  const options = normalizedOptions.value as Record<string, string>
+  const options = normalizedOptions.value
   return Object.keys(options).find((label) => options[label] === String(value)) ?? ''
 })
 

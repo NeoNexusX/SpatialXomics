@@ -1,6 +1,7 @@
 import {
   cameraTransform,
   computeFitTransform,
+  initialCamera,
   MAX_VIEW_ZOOM,
   zoomCamera,
   type ViewCamera,
@@ -28,8 +29,6 @@ export interface Geometry {
   // Cropping replaces the viewport, never the matrix or its coordinate system.
   window?: IonBounds & { originalWidth: number; originalHeight: number; target?: string }
 }
-
-export const initialCamera = { zoom: 1, panX: 0, panY: 0 }
 
 function baseTransform(view: Geometry) {
   if (view.window)
@@ -66,7 +65,7 @@ export function gridExtent(view: Geometry) {
 }
 
 function checkedPoint(point: number[], field = 'point') {
-  if (point.length !== 2 || point.some((n) => !Number.isFinite(n) || n < 0 || n > 1000))
+  if (point.length !== 2 || point.some((n) => n < 0 || n > 1000))
     throw new IonViewArgumentError(`Use ${field} [x,y] in 0–1000 on this frame.`)
   return { x: point[0]!, y: point[1]! }
 }
@@ -90,7 +89,7 @@ function matrixPoint(view: Geometry, point: number[], clip = false): Point {
 }
 
 function boxPoints(view: Geometry, box: number[]) {
-  if (box.length !== 4 || box.some((n) => !Number.isFinite(n) || n < 0 || n > 1000))
+  if (box.length !== 4 || box.some((n) => n < 0 || n > 1000))
     throw new IonViewArgumentError('Use box [left,top,right,bottom] in 0–1000.')
   if (box[0] === box[2] || box[1] === box[3])
     throw new IonViewArgumentError(
@@ -185,7 +184,7 @@ export function isNamedRegion(mark: Mark) {
 }
 
 function checkPadding(padding: number) {
-  if (!Number.isFinite(padding) || padding < 0 || padding > 1)
+  if (padding < 0 || padding > 1)
     throw new IonViewArgumentError('Omit padding or use 0–1 (0.08 for 8%).')
 }
 
@@ -207,19 +206,24 @@ function regionPoints(view: Geometry, { target, box }: Region) {
   throw new IonViewArgumentError(`${reason} Use box [left,top,right,bottom]${choices}.`)
 }
 
+function extent(points: Point[]) {
+  const xs = points.map((p) => p.x)
+  const ys = points.map((p) => p.y)
+  return {
+    left: Math.min(...xs),
+    top: Math.min(...ys),
+    right: Math.max(...xs),
+    bottom: Math.max(...ys),
+  }
+}
+
 function fitRegion(view: Geometry, action: Extract<Action, { type: 'fit_region' }>): ViewCamera {
   const points = regionPoints(view, action)
   const { padding = 0.15 } = action
   checkPadding(padding)
   const { width, height } = view
   const fit = baseTransform(view)
-  const projected = points.map((p) => framePoint(view, p, fit))
-  const xs = projected.map((p) => p.x)
-  const ys = projected.map((p) => p.y)
-  const left = Math.min(...xs),
-    right = Math.max(...xs),
-    top = Math.min(...ys),
-    bottom = Math.max(...ys)
+  const { left, top, right, bottom } = extent(points.map((p) => framePoint(view, p, fit)))
   const zoom = Math.max(
     1,
     Math.min(
@@ -267,14 +271,10 @@ export function frameBounds<T extends Geometry>(
 }
 
 export function cropView<T extends Geometry>(view: T, region: Region): T {
-  const points = regionPoints(view, region)
-  const xs = points.map((p) => p.x),
-    ys = points.map((p) => p.y)
-  const left = Math.min(...xs),
-    top = Math.min(...ys)
+  const { left, top, right, bottom } = extent(regionPoints(view, region))
   return frameBounds(
     view,
-    { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top },
+    { left, top, width: right - left, height: bottom - top },
     region.padding ?? 0.08,
     region.target?.trim(),
   )

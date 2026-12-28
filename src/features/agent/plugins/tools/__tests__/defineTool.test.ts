@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { defineTool, toToolSchema, ToolArgsError, type ToolRunContext } from '../defineTool'
+import { turnPage } from '../../../__tests__/toolContext'
 
 const exec: ToolRunContext = {
+  turnPage: turnPage(),
   signal: new AbortController().signal,
   callId: 'c1',
   name: 'echo',

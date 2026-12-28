@@ -52,9 +52,12 @@ export function getColormapStops(name: string): [number, number, number][] {
   return (COLORMAP_TABLE[name] ?? COLORMAP_TABLE.viridis)!
 }
 
-/** A CSS gradient through the same stops the ion image uses. */
-export function colormapGradient(name: string, direction = 'to right'): string {
-  const stops = getColormapStops(name).map((color) => `rgb(${color.join(' ')})`)
+/** A CSS gradient through the colors of the ion image, spread between two percentages of its length. */
+export function colormapGradient(name: string, direction = 'to right', from = 0, to = 100): string {
+  const colors = getColormapStops(name)
+  const stops = colors.map(
+    (color, i) => `rgb(${color.join(' ')}) ${from + ((to - from) * i) / (colors.length - 1)}%`,
+  )
   return `linear-gradient(${direction}, ${stops.join(', ')})`
 }
 

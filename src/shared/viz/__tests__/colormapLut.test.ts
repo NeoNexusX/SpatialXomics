@@ -46,9 +46,11 @@ describe('getColormapStops', () => {
 
 describe('colormapGradient', () => {
   it('draws a CSS gradient through the same stops the ion image uses', () => {
-    expect(colormapGradient('gray')).toBe('linear-gradient(to right, rgb(0 0 0), rgb(255 255 255))')
-    expect(colormapGradient('gray', 'to top')).toBe(
-      'linear-gradient(to top, rgb(0 0 0), rgb(255 255 255))',
+    expect(colormapGradient('gray')).toBe(
+      'linear-gradient(to right, rgb(0 0 0) 0%, rgb(255 255 255) 100%)',
+    )
+    expect(colormapGradient('gray', 'to top', 20, 60)).toBe(
+      'linear-gradient(to top, rgb(0 0 0) 20%, rgb(255 255 255) 60%)',
     )
   })
 })

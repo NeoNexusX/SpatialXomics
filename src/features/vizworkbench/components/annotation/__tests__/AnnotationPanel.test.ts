@@ -5,8 +5,14 @@ import positiveCsv from '@/features/vizworkbench/utils/annotation/__fixtures__/p
 import dbCsv from '@/features/vizworkbench/utils/annotation/__fixtures__/annotation-db.csv?raw'
 import { parseTestSpectrum } from '@/features/vizworkbench/utils/annotation/__fixtures__/testPeaks'
 import { loadStoredDb, saveStoredDb } from '@/features/vizworkbench/utils/annotation/dbStore'
-import { captureTurnPage, getAnnotationRows } from '@/features/agent/bridge/analysisContext'
-import { dataModeRef, meanSpectrumRef, mzAxisRef } from '@/services/zarr/zarrSharedState'
+import { captureTurnPage } from '@/features/agent/bridge/analysisContext'
+import {
+  dataModeRef,
+  ionDims,
+  meanSpectrumRef,
+  mzAxisRef,
+  resetZarrSharedState,
+} from '@/services/zarr/zarrSharedState'
 import type { Acquisition } from '@/features/vizworkbench/types/acquisition'
 import { i18n, loadCoreMessages, loadFeatureMessages } from '@/i18n'
 
@@ -14,26 +20,17 @@ vi.mock('@/features/vizworkbench/utils/annotation/dbStore', () => ({
   loadStoredDb: vi.fn(async () => null),
   saveStoredDb: vi.fn(async () => {}),
   clearStoredDb: vi.fn(async () => {}),
-  loadPlatformFile: vi.fn(async () => null),
-  savePlatformFile: vi.fn(async () => {}),
+  loadPlatformHandle: vi.fn(async () => null),
+  savePlatformHandle: vi.fn(async () => {}),
 }))
 
-// 真实的 useZarrIonImage 会拉起整套 zarr store；这里只要共享 ref 和取图入口
-vi.mock('@/features/vizworkbench/composables/useZarrIonImage', async () => {
-  const shared = await import('@/services/zarr/zarrSharedState')
-  return {
-    mzAxisRef: shared.mzAxisRef,
-    dataModeRef: shared.dataModeRef,
-    meanSpectrumRef: shared.meanSpectrumRef,
-    spectrumError: shared.spectrumError,
-    getSharedZarrContext: () => ({ ionShape: { width: 40, height: 40 } }),
-    loadIonMatrixByIndex: async () => {
-      const img = new Float32Array(40 * 40)
-      for (let i = 0; i < img.length; i++) img[i] = (i % 40) * Math.floor(i / 40)
-      return img
-    },
-  }
-})
+vi.mock('@/services/zarr/ionRead', () => ({
+  loadIonMatrixByIndex: async () => {
+    const img = new Float32Array(40 * 40)
+    for (let i = 0; i < img.length; i++) img[i] = (i % 40) * Math.floor(i / 40)
+    return img
+  },
+}))
 
 vi.stubGlobal(
   'ResizeObserver',
@@ -42,19 +39,6 @@ vi.stubGlobal(
     disconnect() {}
   },
 )
-
-// jsdom 的 File 没有 arrayBuffer()
-if (!('arrayBuffer' in File.prototype)) {
-  Object.defineProperty(File.prototype, 'arrayBuffer', {
-    value(this: File) {
-      return new Promise<ArrayBuffer>((resolve) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(reader.result as ArrayBuffer)
-        reader.readAsArrayBuffer(this)
-      })
-    },
-  })
-}
 
 const acquisition: Acquisition = {
   polarity: 'Positive',
@@ -78,7 +62,6 @@ beforeAll(async () => {
     loadFeatureMessages('vizworkbench'),
     loadFeatureMessages('databases'),
   ])
-  dataModeRef.value = 'continuous'
 })
 
 beforeEach(() => {
@@ -88,6 +71,8 @@ beforeEach(() => {
   vi.mocked(loadStoredDb).mockResolvedValue(null)
   vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected database download'))
   localStorage.clear()
+  dataModeRef.value = 'continuous'
+  ionDims.value = { width: 40, height: 40 }
   mzAxisRef.value = spectrum.axis
   meanSpectrumRef.value = spectrum.mean
 })
@@ -97,11 +82,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-afterAll(() => {
-  mzAxisRef.value = null
-  meanSpectrumRef.value = null
-  dataModeRef.value = null
-})
+afterAll(resetZarrSharedState)
 
 const settle = async () => {
   for (let i = 0; i < 2; i++) {
@@ -110,10 +91,13 @@ const settle = async () => {
   }
 }
 
-function mountPanel(runId: string, selectMzIndex = vi.fn()) {
+/** 助手读到的注释行 */
+const assistantRows = () => captureTurnPage(undefined).annotations?.rows() ?? null
+
+function mountPanel(runPublicId: string, selectMzIndex = vi.fn()) {
   return mount(AnnotationPanel, {
-    props: { expanded: true, runId, acquisition, selectMzIndex, selectedMzIndex: -1 },
-    global: { plugins: [i18n] },
+    props: { expanded: true, runPublicId, acquisition, selectMzIndex, selectedMzIndex: -1 },
+    global: { plugins: [i18n], stubs: { SvgIcon: true } },
     attachTo: document.body,
   })
 }
@@ -130,11 +114,19 @@ async function startAnnotation(wrapper: ReturnType<typeof mountPanel>) {
   await settle()
 }
 
-async function selectDb(wrapper: ReturnType<typeof mountPanel>, csv = dbCsv, name = 'test-db.csv') {
-  const input = wrapper.find('input[type="file"]')
-  const file = new File([csv], name, { type: 'text/csv' })
-  Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
-  await input.trigger('change')
+/** 点「Choose CSV」并选中文件。选择框的 input 不在页面里，从打开动作里拿到它 */
+async function chooseDb(wrapper: ReturnType<typeof mountPanel>) {
+  const open = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+  await wrapper
+    .findAll('button')
+    .find((b) => b.text() === 'Choose CSV')!
+    .trigger('click')
+  expect(open).toHaveBeenCalledOnce()
+  const input = open.mock.contexts[0] as HTMLInputElement
+  open.mockRestore()
+  const file = new File([dbCsv], 'test-db.csv', { type: 'text/csv' })
+  Object.defineProperty(input, 'files', { value: [file] })
+  input.dispatchEvent(new Event('change'))
   await settle()
 }
 
@@ -147,18 +139,12 @@ describe('AnnotationPanel', () => {
     expect(
       wrapper.get('button[aria-label="Start annotation"]').attributes('disabled'),
     ).toBeDefined()
-    expect(getAnnotationRows()).toBeNull()
+    expect(assistantRows()).toBeNull()
     expect(globalThis.fetch).not.toHaveBeenCalled()
 
-    // 通过按钮打开本地文件选择器；选择库后仍需点击开始。
-    const click = vi.spyOn(wrapper.find('input[type="file"]').element as HTMLInputElement, 'click')
-    await wrapper
-      .findAll('button')
-      .find((b) => b.text() === 'Choose CSV')!
-      .trigger('click')
-    expect(click).toHaveBeenCalledOnce()
-    await selectDb(wrapper)
-    expect(getAnnotationRows()).toBeNull()
+    // 选择库后仍需点击开始
+    await chooseDb(wrapper)
+    expect(assistantRows()).toBeNull()
 
     await startAnnotation(wrapper)
     const text = wrapper.text()
@@ -199,18 +185,34 @@ describe('AnnotationPanel', () => {
   // - 换库/坏库/清库/恢复 → useAnnotation.db.test 是这层的正主
   // 仅保留面板级独有行为：Start 门控主流程、重开结果不自动跑。
 
+  it('says what is still missing while Start is disabled', async () => {
+    vi.mocked(loadStoredDb).mockResolvedValue({ fileName: 'saved-db.csv', text: dbCsv })
+    const wrapper = mountPanel('hints')
+    await wrapper.setProps({ acquisition: { ...acquisition, polarity: '' } })
+    expect(wrapper.text()).toContain('Choose the annotation CSV file to match the peaks')
+    await settle()
+    expect(wrapper.text()).toContain('Choose the polarity in the conditions first')
+
+    await wrapper.setProps({ acquisition })
+    await wrapper.get('input[aria-label="Mass weight"]').setValue('5')
+    expect(wrapper.text()).toContain('The three score weights must add up to 10 (now 11)')
+    await wrapper.get('input[aria-label="Spatial weight"]').setValue('3')
+    expect(wrapper.text()).toContain('Press Start to annotate the peaks')
+    wrapper.unmount()
+  })
+
   it('projects original annotation rows even if the live panel resets before the first read', async () => {
     vi.mocked(loadStoredDb).mockResolvedValue({ fileName: 'saved-db.csv', text: dbCsv })
     const wrapper = mountPanel('snapshot')
     await settle()
     await startAnnotation(wrapper)
-    const expected = getAnnotationRows()
+    const expected = assistantRows()
     expect(expected?.length).toBeGreaterThan(0)
     const page = captureTurnPage(undefined)
-    await wrapper.setProps({ runId: 'reset' })
+    await wrapper.setProps({ acquisition: { ...acquisition, polarity: 'Negative' } })
     await settle()
-    expect(getAnnotationRows()).toBeNull()
-    expect(getAnnotationRows(page)).toEqual(expected)
+    expect(assistantRows()).toBeNull()
+    expect(page.annotations?.rows()).toEqual(expected)
     wrapper.unmount()
   })
 
@@ -229,7 +231,7 @@ describe('AnnotationPanel', () => {
     )
     const wrapper = mountPanel('run-5')
     await settle()
-    expect(getAnnotationRows()).toBeNull()
+    expect(assistantRows()).toBeNull()
     expect(
       wrapper.get('button[aria-label="Start annotation"]').attributes('disabled'),
     ).toBeUndefined()
@@ -237,7 +239,7 @@ describe('AnnotationPanel', () => {
       (wrapper.get('input[aria-label="Spatial scoring"]').element as HTMLInputElement).value,
     ).toBe('20')
     await startAnnotation(wrapper)
-    expect(getAnnotationRows()!.length).toBeGreaterThan(0)
+    expect(assistantRows()!.length).toBeGreaterThan(0)
     wrapper.unmount()
   })
 })

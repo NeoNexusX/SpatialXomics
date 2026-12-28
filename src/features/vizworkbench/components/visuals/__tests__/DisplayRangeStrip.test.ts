@@ -14,8 +14,6 @@ function mountStrip() {
   const zarr = reactive({
     imageMatrix: Float32Array.of(10, 20, 30, 40),
     normalizationFactors: null,
-    isProcessed: false,
-    hasTic: false,
     ionCols: 4,
     ionRows: 1,
     loadNormalization: vi.fn(),
@@ -24,7 +22,7 @@ function mountStrip() {
   const display = useIonImageDisplay(zarr as unknown as ZarrSession)
   const wrapper = mount(DisplayRangeStrip, {
     props: { display },
-    global: { plugins: [i18n] },
+    global: { plugins: [i18n], stubs: { SvgIcon: true } },
   })
   const strip = wrapper.get('[data-testid="display-range-strip"]')
   // jsdom has no layout: the strip is 100px tall from the top of the page.
@@ -32,7 +30,9 @@ function mountStrip() {
   return { wrapper, strip, display }
 }
 
-const moveTo = (clientY: number) => document.dispatchEvent(new MouseEvent('mousemove', { clientY }))
+const pointer = (type: string, init?: PointerEventInit) =>
+  document.dispatchEvent(new PointerEvent(type, init))
+const moveTo = (clientY: number, pointerId = 0) => pointer('pointermove', { clientY, pointerId })
 
 describe('DisplayRangeStrip', () => {
   it('moves the nearer end of the range to a click on the strip', async () => {
@@ -44,19 +44,25 @@ describe('DisplayRangeStrip', () => {
     expect(display.displayMin).toBe(4)
   })
 
-  it('keeps a dragged handle on its side of the other one until release', async () => {
-    const { wrapper, display } = mountStrip()
-    display.setDisplayMax(30)
-    await wrapper.get('[data-testid="display-range-min"]').trigger('mousedown')
-    moveTo(50)
-    expect(display.displayMin).toBe(20)
-    moveTo(0)
-    expect(display.displayMin).toBe(30)
+  // pointercancel：触屏上系统手势打断了拖动
+  it.each(['pointerup', 'pointercancel'])(
+    'keeps a dragged handle on its side of the other one until %s',
+    async (end) => {
+      const { wrapper, display } = mountStrip()
+      display.setDisplayMax(30)
+      await wrapper.get('[data-testid="display-range-min"]').trigger('pointerdown')
+      moveTo(50)
+      expect(display.displayMin).toBe(20)
+      moveTo(80, 1) // 第二根手指不影响正在进行的拖动
+      expect(display.displayMin).toBe(20)
+      moveTo(0)
+      expect(display.displayMin).toBe(30)
 
-    document.dispatchEvent(new MouseEvent('mouseup'))
-    moveTo(100)
-    expect(display.displayMin).toBe(30)
-  })
+      pointer(end)
+      moveTo(100)
+      expect(display.displayMin).toBe(30)
+    },
+  )
 
   it('resets the range and shows both ends', async () => {
     const { wrapper, display } = mountStrip()

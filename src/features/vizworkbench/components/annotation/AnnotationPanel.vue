@@ -9,8 +9,8 @@
  *
  * 布局：桌面端是可收起的侧栏（细条 ↔ 展开）；小屏参与页面纵向流。
  */
-import { computed, provide, ref, toRef } from 'vue'
-import SvgIcon from '@/shared/components/SvgIcon.vue'
+import { computed, provide, ref, toRef, useTemplateRef } from 'vue'
+import { useDropZone, useFileDialog } from '@vueuse/core'
 import SearchInput from '@/shared/components/SearchInput.vue'
 import CollapsibleSidePanel from '@/features/vizworkbench/components/CollapsibleSidePanel.vue'
 import SectionHelp from '@/features/vizworkbench/components/SectionHelp.vue'
@@ -30,8 +30,7 @@ import { useToast } from '@/shared/composables/useToast'
 import { t } from '@/i18n'
 
 const props = defineProps<{
-  expanded: boolean
-  runId: string
+  runPublicId: string
   acquisition: Acquisition
   /** 结果页的 m/z 选择入口（离子图 + 谱图联动） */
   selectMzIndex: (idx: number) => void | Promise<void>
@@ -39,10 +38,10 @@ const props = defineProps<{
   selectedMzIndex: number
 }>()
 
-const emit = defineEmits<{ (e: 'update:expanded', value: boolean): void }>()
+const expanded = defineModel<boolean>('expanded', { required: true })
 
 const ann = useAnnotation({
-  runId: toRef(props, 'runId'),
+  runPublicId: props.runPublicId,
   acquisition: toRef(props, 'acquisition'),
   selectedMzIndex: toRef(props, 'selectedMzIndex'),
   selectMzIndex: (idx) => props.selectMzIndex(idx),
@@ -55,8 +54,6 @@ const {
   importDbFile,
   importingDb,
   dbState,
-  ensureDb,
-  started,
   blockedReason,
   scoreRatio,
   runState,
@@ -84,7 +81,7 @@ const qLevels = computed(() => {
     { value: 0.05 as QLevel, label: '≤5%', count: s?.qCounts.q05 },
     { value: 0.1 as QLevel, label: '≤10%', count: s?.qCounts.q10 },
     { value: 0.2 as QLevel, label: '≤20%', count: s?.qCounts.q20 },
-    { value: 'all' as QLevel, label: t('vizworkbench.annotation.qAll'), count: s?.ions },
+    { value: 'all' as QLevel, label: t('common.input.all'), count: s?.ions },
   ]
 })
 
@@ -94,22 +91,32 @@ const SORT_OPTIONS: { value: AnnotationSortKey; label: () => string }[] = [
   { value: 'spatial', label: () => t('vizworkbench.annotation.sort.spatial') },
   { value: 'error', label: () => t('vizworkbench.annotation.sort.error') },
   { value: 'mz', label: () => t('vizworkbench.annotation.sort.mz') },
-  { value: 'intensity', label: () => t('vizworkbench.annotation.sort.intensity') },
+  { value: 'intensity', label: () => t('vizworkbench.spectrum.intensity') },
   { value: 'origin', label: () => t('vizworkbench.annotation.sort.origin') },
 ]
 const selectedSortLabel = computed(
   () => SORT_OPTIONS.find((option) => option.value === sortKey.value)?.label() ?? '',
 )
 
-/** 条件不全、跑不起来时的提示 */
-const blockedText = computed(() => {
-  if (blockedReason.value === 'polarity') return t('vizworkbench.annotation.needPolarity')
-  if (blockedReason.value === 'adducts') return t('vizworkbench.annotation.needAdducts')
-  return t('vizworkbench.annotation.needScoreWeightsSum', {
-    total: SCORE_RATIO_TOTAL,
-    // 小数相加的浮点误差不显示
-    sum: Number(scoreRatioSum(scoreRatio.value).toFixed(6)),
-  })
+/** 还没开始时的提示：下一步做什么，或还缺什么 */
+const idleHint = computed(() => {
+  if (dbState.value !== 'ready') return t('vizworkbench.annotation.startHint')
+  if (meanState.value === 'loading') return t('vizworkbench.spectrum.loadingAverage')
+  if (meanState.value === 'missing') return t('vizworkbench.annotation.meanMissing')
+  switch (blockedReason.value) {
+    case 'polarity':
+      return t('vizworkbench.annotation.needPolarity')
+    case 'adducts':
+      return t('vizworkbench.annotation.needAdducts')
+    case 'weights':
+      return t('vizworkbench.annotation.needScoreWeightsSum', {
+        total: SCORE_RATIO_TOTAL,
+        // 小数相加的浮点误差不显示
+        sum: Number(scoreRatioSum(scoreRatio.value).toFixed(6)),
+      })
+    default:
+      return t('vizworkbench.annotation.readyHint')
+  }
 })
 
 const spatialProgress = computed(() => summary.value?.spatial ?? { total: 0, done: 0 })
@@ -134,74 +141,36 @@ const moleculeFilterLabel = computed(() =>
 )
 
 // ---- 导入数据库 CSV（条件卡里的按钮 + 拖进面板） ----
-const fileInput = ref<HTMLInputElement | null>(null)
+const csvDialog = useFileDialog({ accept: '.csv,text/csv', multiple: false, reset: true })
+csvDialog.onChange((files) => {
+  if (files?.[0]) void importDbFile(files[0])
+})
 const { showToast } = useToast()
 
-async function onFileChange(e: Event) {
-  const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (file) await importDbFile(file)
-  input.value = ''
-}
-
-// dragenter/dragleave 每进出一个子元素各触发一次，按深度计数，避免遮罩闪烁
-const dragActive = ref(false)
-let dragDepth = 0
-
-function hasFiles(e: DragEvent): boolean {
-  return Array.from(e.dataTransfer?.types ?? []).includes('Files')
-}
-
-function onDragEnter(e: DragEvent) {
-  if (!hasFiles(e)) return
-  e.preventDefault()
-  dragDepth++
-  dragActive.value = true
-}
-
-function onDragOver(e: DragEvent) {
-  if (!hasFiles(e)) return
-  e.preventDefault()
-  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
-}
-
-function onDragLeave(e: DragEvent) {
-  if (!hasFiles(e)) return
-  dragDepth = Math.max(0, dragDepth - 1)
-  if (dragDepth === 0) dragActive.value = false
-}
-
-async function onDrop(e: DragEvent) {
-  if (!hasFiles(e)) return
-  e.preventDefault()
-  dragDepth = 0
-  dragActive.value = false
-  const file = Array.from(e.dataTransfer?.files ?? []).find(
-    (f) => f.name.toLowerCase().endsWith('.csv') || f.type === 'text/csv',
-  )
-  if (file) await importDbFile(file)
-  else showToast(t('vizworkbench.annotation.dropCsvOnly'), 'error')
-}
-
-const dragHandlers = {
-  dragenter: onDragEnter,
-  dragover: onDragOver,
-  dragleave: onDragLeave,
-  drop: onDrop,
-}
+const panel = useTemplateRef('panel')
+const { isOverDropZone: dragActive } = useDropZone(
+  () => (expanded.value ? panel.value?.$el : null),
+  {
+    checkValidity: (items) => Array.from(items).some((item) => item.kind === 'file'),
+    onDrop: (files) => {
+      const csv = files?.find((f) => f.name.toLowerCase().endsWith('.csv') || f.type === 'text/csv')
+      if (csv) void importDbFile(csv)
+      else showToast(t('vizworkbench.annotation.dropCsvOnly'), 'error')
+    },
+  },
+)
 </script>
 
 <template>
   <CollapsibleSidePanel
-    :expanded="expanded"
+    ref="panel"
+    v-model:expanded="expanded"
     side="left"
     :title="$t('vizworkbench.annotation.title')"
     :expand-label="$t('vizworkbench.annotation.expand')"
-    :collapse-label="$t('vizworkbench.annotation.collapse')"
+    :collapse-label="$t('common.action.collapse')"
     class="lg:h-full lg:transition-[width] lg:duration-200 lg:ease-out"
     content-class="gap-3 px-4 pb-4 pt-1 kawaru-text-62"
-    @update:expanded="emit('update:expanded', $event)"
-    v-on="expanded ? dragHandlers : {}"
   >
     <template #header-actions>
       <button
@@ -211,86 +180,35 @@ const dragHandlers = {
         :title="$t('vizworkbench.annotation.exportHint')"
         @click="exportCsv"
       >
-        <SvgIcon type="download" />
+        <SvgIcon type="download" class="size-4" />
       </button>
     </template>
 
     <template #default>
-      <input
-        ref="fileInput"
-        type="file"
-        accept=".csv,text/csv"
-        class="hidden"
-        @change="onFileChange"
-      />
-
       <div v-if="!available" class="flex items-start gap-1.5 kawaru-text-56 text-warning">
         <SvgIcon type="warning" class="mt-0.5 shrink-0" />
         <span>{{ $t('vizworkbench.annotation.centroidOnly') }}</span>
       </div>
 
       <template v-else>
-        <AnnotationConditions class="shrink-0" @import="fileInput?.click()" />
+        <AnnotationConditions class="shrink-0" @import="csvDialog.open()" />
 
         <!-- 还没开始 -->
         <div
-          v-if="!started"
+          v-if="runState === 'idle'"
           class="flex min-h-40 flex-1 flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-base-content/20 px-4 text-center"
         >
           <p class="kawaru-text-62 text-base-content/70">
-            {{ $t('vizworkbench.annotation.startHint') }}
+            {{ idleHint }}
           </p>
           <button
             v-if="dbState !== 'ready'"
             class="btn btn-primary btn-sm kawaru-text-62"
             :disabled="importingDb"
-            @click="fileInput?.click()"
+            @click="csvDialog.open()"
           >
             {{ $t('vizworkbench.annotation.importDb') }}
           </button>
-        </div>
-
-        <!-- 平均谱、注释库没就绪，或条件不全 -->
-        <div
-          v-else-if="meanState !== 'ready' || dbState !== 'ready' || blockedReason"
-          class="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center kawaru-text-62 text-base-content/60"
-        >
-          <template v-if="meanState === 'loading'">
-            <span class="loading loading-spinner loading-md text-primary" aria-hidden="true"></span>
-            {{ $t('vizworkbench.annotation.meanLoading') }}
-          </template>
-          <template v-else-if="meanState === 'missing'">
-            <SvgIcon type="warning" class="h-6 w-6 text-warning" />
-            {{ $t('vizworkbench.annotation.meanMissing') }}
-          </template>
-          <template v-else-if="dbState === 'loading'">
-            <span class="loading loading-spinner loading-md text-primary" aria-hidden="true"></span>
-            {{ $t('vizworkbench.annotation.dbLoading') }}
-          </template>
-          <template v-else-if="dbState !== 'ready'">
-            <SvgIcon type="warning" class="h-6 w-6 text-warning" />
-            {{
-              dbState === 'error'
-                ? $t('vizworkbench.annotation.dbError')
-                : $t('vizworkbench.annotation.dbMissing')
-            }}
-            <div class="flex gap-2">
-              <button
-                v-if="dbState === 'error'"
-                class="btn btn-outline btn-xs kawaru-text-62"
-                @click="ensureDb"
-              >
-                {{ $t('vizworkbench.annotation.retry') }}
-              </button>
-              <button class="btn btn-primary btn-xs kawaru-text-62" @click="fileInput?.click()">
-                {{ $t('vizworkbench.annotation.importDb') }}
-              </button>
-            </div>
-          </template>
-          <template v-else>
-            <SvgIcon type="info" class="h-6 w-6 text-base-content/40" />
-            {{ blockedText }}
-          </template>
         </div>
 
         <!-- 结果 -->
@@ -349,9 +267,8 @@ const dragHandlers = {
             <div class="flex items-center gap-2">
               <SearchInput
                 v-model="search"
-                class="annotation-search min-w-0 flex-1"
-                size="sm"
-                :fluid="false"
+                class="min-w-0 flex-1"
+                compact
                 :placeholder="$t('vizworkbench.annotation.searchPlaceholder')"
               />
               <button
@@ -373,9 +290,8 @@ const dragHandlers = {
               <AdductMultiSelect
                 v-model="adductFilter"
                 :options="filterAdductOptions"
-                :label="$t('vizworkbench.annotation.adducts')"
                 :empty-label="$t('vizworkbench.annotation.allAdducts')"
-                :clear-label="$t('vizworkbench.annotation.allAdducts')"
+                clearable
               />
               <div class="flex min-w-0 flex-wrap items-center gap-3">
                 <label class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap">
@@ -408,7 +324,7 @@ const dragHandlers = {
                     :title="$t('vizworkbench.annotation.reverseSort')"
                     @click="sortReverse = !sortReverse"
                   >
-                    <SvgIcon :type="sortReverse ? 'chevron_up' : 'chevron_down'" />
+                    <SvgIcon :type="sortReverse ? 'chevron_up' : 'chevron_down'" class="size-4" />
                   </button>
                 </div>
               </div>
@@ -424,7 +340,7 @@ const dragHandlers = {
                 @click="moleculeFilter = null"
               >
                 {{ moleculeFilterLabel }}
-                <SvgIcon type="close" class="h-3 w-3" />
+                <SvgIcon type="close" />
               </button>
             </div>
 
@@ -434,7 +350,7 @@ const dragHandlers = {
               class="btn btn-xs btn-ghost w-full kawaru-text-56 text-primary"
               @click="resortNow"
             >
-              <SvgIcon type="refresh" class="h-3 w-3" />
+              <SvgIcon type="refresh" />
               {{ $t('vizworkbench.annotation.resortNow', { count: pendingResort }) }}
             </button>
           </div>
@@ -452,9 +368,9 @@ const dragHandlers = {
       <!-- 拖放遮罩 -->
       <div
         v-if="dragActive"
-        class="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary bg-primary/15"
+        class="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary bg-primary/15 backdrop-blur-sm"
       >
-        <SvgIcon type="upload" class="h-8 w-8 text-primary" />
+        <SvgIcon type="upload" class="size-[2.5em] text-primary" />
         <p class="kawaru-text-62 font-medium text-primary">
           {{ $t('vizworkbench.annotation.dropHint') }}
         </p>

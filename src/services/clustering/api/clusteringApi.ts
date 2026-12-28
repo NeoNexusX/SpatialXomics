@@ -2,7 +2,7 @@
  * UMAP / KMeans clustering backend API.
  *
  * Backend endpoint:
- *   POST /processes/{run_id}/clustering
+ *   POST /processes/{public_id}/clustering
  *
  * The frontend treats POST as create-or-fetch for the backend UMAP task and
  * reuses it as a status check while processing. KMeans itself runs locally in
@@ -19,15 +19,16 @@ import type { ClusteringTaskResponse } from '../types/clustering'
  * caller may invoke this again and inspect `clustering_status`.
  */
 export async function createClustering(
-  runId: string,
+  runPublicId: string,
   signal?: AbortSignal,
 ): Promise<ClusteringTaskResponse> {
-  if (!runId) throw new Error('[clusteringApi] runId is required')
   const data = await unwrap(
-    auth_api.post<ClusteringTaskResponse>(`/processes/${runId}/clustering`, undefined, { signal }),
+    auth_api.post<ClusteringTaskResponse>(`/processes/${runPublicId}/clustering`, undefined, {
+      signal,
+    }),
   )
-  if (!data || data.id == null) {
-    throw new Error('[clusteringApi] invalid clustering response: missing id')
+  if (data?.public_id !== runPublicId) {
+    throw new Error('[clusteringApi] invalid clustering response: mismatched public_id')
   }
   return data
 }

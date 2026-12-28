@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { HTMLAttributes } from "vue"
+import type { HTMLAttributes, Ref } from "vue"
 import type { AnswerControlRegistration, QuestionnaireItemStatus } from "./useQuestionnaire"
 import { cn } from "@/features/agent/utils/cn"
 import { computed, onBeforeUnmount, ref, shallowRef, useAttrs, watch } from "vue"
@@ -55,7 +55,6 @@ const validationAttempted = ref(false)
 const skipped = ref(props.defaultSkipped && !props.required)
 const resetVersion = ref(0)
 const controlSyncVersion = ref(0)
-const descriptionIds = ref<string[]>([])
 const errorIds = ref<string[]>([])
 const titleIds = ref<string[]>([])
 
@@ -114,7 +113,7 @@ const shortcutByAnswerId = computed(() => {
 const labelledBy = computed(() =>
   [...titleIds.value, attrs["aria-labelledby"]].filter(Boolean).join(" ") || undefined)
 const describedBy = computed(() =>
-  [...descriptionIds.value, ...(invalid.value ? errorIds.value : []), attrs["aria-describedby"]]
+  [...(invalid.value ? errorIds.value : []), attrs["aria-describedby"]]
     .filter(Boolean)
     .join(" ") || undefined)
 const keyShortcuts = computed(() =>
@@ -214,33 +213,14 @@ function registerAnswerControl(registration: AnswerControlRegistration) {
   }
 }
 
-function registerDescription(descriptionId: string) {
-  if (!descriptionIds.value.includes(descriptionId)) {
-    descriptionIds.value = [...descriptionIds.value, descriptionId]
+/** Adds an element id to one of the aria lists; the result removes it again. */
+function registerId(ids: Ref<string[]>, id: string) {
+  if (!ids.value.includes(id)) {
+    ids.value = [...ids.value, id]
   }
 
   return () => {
-    descriptionIds.value = descriptionIds.value.filter(current => current !== descriptionId)
-  }
-}
-
-function registerTitle(titleId: string) {
-  if (!titleIds.value.includes(titleId)) {
-    titleIds.value = [...titleIds.value, titleId]
-  }
-
-  return () => {
-    titleIds.value = titleIds.value.filter(current => current !== titleId)
-  }
-}
-
-function registerError(errorId: string) {
-  if (!errorIds.value.includes(errorId)) {
-    errorIds.value = [...errorIds.value, errorId]
-  }
-
-  return () => {
-    errorIds.value = errorIds.value.filter(current => current !== errorId)
+    ids.value = ids.value.filter(current => current !== id)
   }
 }
 
@@ -418,7 +398,6 @@ onBeforeUnmount(() => {
 })
 
 provideQuestionnaireItemContext({
-  active,
   controlSyncVersion,
   disabled: computed(() => props.disabled),
   hasInputAnswer,
@@ -427,9 +406,8 @@ provideQuestionnaireItemContext({
   name: computed(() => props.name),
   registerAnswerControl,
   registerAnswerSelection,
-  registerDescription,
-  registerError,
-  registerTitle,
+  registerError: id => registerId(errorIds, id),
+  registerTitle: id => registerId(titleIds, id),
   requestControlSync,
   required: computed(() => props.required),
   resetVersion,

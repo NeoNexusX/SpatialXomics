@@ -48,6 +48,7 @@ src/
 │   ├── databases/               # Reference database browser (HMDB 4.0 / SI_DB)
 │   ├── datasets/                # Lists, details, sharing, and downloads
 │   ├── home/                    # Home scenes, stats, and commit heatmap
+│   ├── license/                 # Data license (Markdown content)
 │   ├── news/                    # Announcements and version updates (Markdown content)
 │   ├── upload/                  # imzML parsing, compression, duplicate checks, resume
 │   ├── users/                   # Administrator user management
@@ -191,6 +192,7 @@ Skills are prompt-level workflows, not separate processes; the model reads a ski
 - **`public/config.json`**: loaded before Vue mounts. It controls the app name and version, navigation mode, pagination, verification, carousel, Zarr read tuning, and OSS preview hosts; a missing or invalid file produces a startup error page.
 - **`public/content.json`**: home page content (hero copy, feature showcase, timeline, team, contact details, commit heatmap), fetched only when the home route is entered; if it cannot be loaded the home page omits those sections.
 - **News content**: `src/features/news/content/<locale>/*.md`; file names start with the date and version updates end with `-v<version>`. These are compiled at build time, so new or edited items require a rebuild.
+- **Data license**: `src/features/license/content/<locale>.md`, shown at `/license`. Clauses are written as `## <number>. <title>` and must match across languages. Also compiled at build time.
 - Both `public/*.json` files can be edited on a deployed server and take effect on reload. Form dropdown vocabularies and ion-source requirement rules are compiled into the bundle (`src/features/datasets/constants/datasetMetadata.ts`, `src/features/upload/utils/ionSourceRules.ts`) and require a rebuild.
 - Production-only differences live solely in `env/config.prod.overrides.json`; run `node scripts/apply-prod-config.mjs` before a production build to deep-merge it into `public/config.json` (objects merge recursively, arrays and scalars replace). Restore `public/config.json` if you run it locally.
 
@@ -203,7 +205,7 @@ Skills are prompt-level workflows, not separate processes; the model reads a ski
 | `npm run test:e2e:offline` | `offline-chromium` + `offline-firefox` with offline fixtures; no account, backend, or model key required |
 
 - Offline regression skips authentication setup; use `E2E_PORT=5193 npm run test:e2e:offline` for a dedicated port.
-- Unit and behavior-lock tests cover session events, model requests, UI state, and system-prompt snapshots (`src/features/agent/__tests__/behaviorLock.test.ts`). `e2e/tools.offline.spec.ts` runs every assistant tool through the real plugin bundle and writes the exact text and images the model would see, for reviewing tool descriptions and output.
+- `e2e/tools.offline.spec.ts` runs every assistant tool through the real plugin bundle and writes the exact text and images the model would see, for reviewing tool descriptions and output.
 - CI (`.github/workflows/test.yml`) runs `npm run check`, `docs:type-check`, and `docs:build` on the `test` branch, then builds the SPA and runs Playwright. Pull requests from external forks cannot read secrets and therefore run only the offline group.
 
 ## Deployment
@@ -212,11 +214,12 @@ Skills are prompt-level workflows, not separate processes; the model reads a ski
 - `docker/entrypoint.sh` substitutes the runtime `BACKEND_HOST` / `BACKEND_PORT` (default `host.docker.internal:8000`) and `REFDB_URL` (required, no default) with `envsubst`, validates the configuration, and starts nginx; without the brotli module it falls back to `gzip_static`.
 - nginx handles static-asset caching and precompressed `.gz` / `.br` files, the `/api/` reverse proxy (10 GB request body, 300 s timeouts), the `/kegg-rest/` and `/sxo-refdb/` relays, the Vue Router history fallback, and a separate fallback for the `/docs/` site.
 - Production builds run `node scripts/apply-prod-config.mjs` first to merge production config overrides (`deploy-main.yml` already does this).
+- The production docs site publishes only the user guide: `deploy-main.yml` builds the image with `DOCS_GUIDE_ONLY=1`, which leaves out the contributor docs.
 - Branch flow: `test` runs checks and tests; pushes to `dev` build an image tagged with the commit SHA and deploy to the development server; pushes to `main` build and deploy production with the `latest` tag.
 
 ## Documentation
 
-- User and contributor docs live under `docs/` and are served locally at `http://localhost:5174/docs/`; nginx serves them at `/docs/` online.
+- User and contributor docs live under `docs/` and are served locally at `http://localhost:5174/docs/`; nginx serves them at `/docs/` online, without the contributor docs in production.
 - Maintenance workflow: [documentation maintenance](docs/en/dev/doc-maintenance.md) ([中文](docs/zh/dev/doc-maintenance.md)).
 - Contributor references: [Frontend Architecture](docs/en/dev/frontend-architecture.md), [Agent Architecture](docs/en/dev/agent-architecture.md), [Testing and E2E](docs/en/dev/testing.md) ([中文](docs/zh/dev/frontend-architecture.md)).
 - The user guide starts at [Getting Started](docs/en/guide/getting-started.md) and covers uploads, visualization, annotations, reference databases, and the assistant.

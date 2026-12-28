@@ -42,6 +42,11 @@ jobs:
       # 与部署阶段 docker build 内的 `RUN npm run docs:build` 行为一致，提前到 PR 阶段拦截
       - run: npm run docs:build
 
+      # 正式服版本不含开发文档：指南里误加的开发文档链接会成为死链，在这里拦住
+      - run: npm run docs:build
+        env:
+          DOCS_GUIDE_ONLY: '1'
+
       # nginx 配置模板校验：镜像只在 dev/main 部署时构建，模板语法此前从未被 CI
       # 检查过（曾因正则量词 {n,m} 未加引号导致 nginx -t 报 "unexpected {"，
       # 容器起不来、部署后站点下线）。复刻 Dockerfile 运行层环境

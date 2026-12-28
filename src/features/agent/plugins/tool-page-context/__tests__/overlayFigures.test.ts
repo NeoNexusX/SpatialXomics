@@ -28,19 +28,17 @@ it('keeps the selected KMeans colors, legend and exact citation separate from UM
   registerContextProviders({
     kmeans: () => ({
       k: 2,
-      clusterSizes: [1, 1],
+      clusters: [
+        { id: 0, count: 1, color: [31, 119, 180] },
+        { id: 1, count: 1, color: [174, 199, 232] },
+      ],
       selectedIds: [1],
-      view: {
-        clusters: [
-          { id: 0, count: 1, color: [31, 119, 180] },
-          { id: 1, count: 1, color: [174, 199, 232] },
-        ],
-        visible: false,
-        computing: false,
-        labelsAvailable: true,
-        labels: () => Int32Array.of(0, 1, -1),
-        rgb: () => Uint8Array.of(31, 119, 180, 174, 199, 232, 0, 0, 0),
-        dims: () => grid,
+      visible: false,
+      computing: false,
+      raster: {
+        ...grid,
+        labels: Int32Array.of(0, 1, -1),
+        rgb: Uint8Array.of(31, 119, 180, 174, 199, 232, 0, 0, 0),
       },
     }),
     umap: () => ({
@@ -49,8 +47,11 @@ it('keeps the selected KMeans colors, legend and exact citation separate from UM
       visible: true,
       error: null,
       grid,
-      rgb: () => Uint8Array.of(0, 0, 0, 80, 90, 100, 10, 20, 30),
-      occupancyMask: () => Uint8Array.of(1, 1, 0),
+      raster: {
+        ...grid,
+        rgb: Uint8Array.of(0, 0, 0, 80, 90, 100, 10, 20, 30),
+        occupancy: Uint8Array.of(1, 1, 0),
+      },
     }),
   })
   // Exercise the real renderer up to the canvas boundary in jsdom.

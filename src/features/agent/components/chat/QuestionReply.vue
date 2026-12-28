@@ -35,7 +35,7 @@ const rows = computed(() =>
             </dt>
             <dd class="mt-0.5 wrap-anywhere">
               <span v-if="row.selected.length">{{
-                row.selected.join($t('common.agent.question.separator'))
+                row.selected.join($t('common.format.listSeparator'))
               }}</span>
               <span v-if="row.custom" class="block whitespace-pre-wrap">{{ row.custom }}</span>
               <span v-if="!row.selected.length && !row.custom" class="text-(--sxo-label-3)">

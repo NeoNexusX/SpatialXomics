@@ -18,7 +18,7 @@ export interface NewsItem {
   file: ByLocale
 }
 
-// 由 vite.config.ts 的 newsMarkdown 插件转换：?meta 只有 title 和 summary，正文按需加载
+// 由 vite.config.ts 的 contentMarkdown 插件转换：?meta 只有 title 和 summary，正文按需加载
 const metas = import.meta.glob<{ title: string; summary: string }>('../content/*/*.md', {
   eager: true,
   query: '?meta',

@@ -18,7 +18,7 @@ Dataset cards show one of two actions:
 | **Explore** | No preprocessed result exists yet. Click **Explore**, then **Generate** to create a direct-conversion task. |
 | **Visualize** | A preprocessed result is ready. Click to open the visualization page. |
 
-When you click **Explore > Generate**, the platform creates a task and redirects you to the [Workspace](./workspace) to track progress.
+After you click **Explore > Generate**, you stay on the dataset page. If a conversion is already running for this dataset, the platform reuses it. Refresh the page later and click **Visualize** when the result is ready.
 
 ![Explore button](https://cdn.neonexus.top/docs/20260909211924161.jpg_view)
 
@@ -78,6 +78,7 @@ Content depends on the data mode:
 
 - Centroid data renders as **bar peaks**; profile data as **continuous curves**.
 - The currently selected m/z is highlighted with a **vertical marker**.
+- Hover to read the m/z and intensity of the nearest data point, both to 8 decimals.
 - Footer shows: Peaks, Intensity, Selected/Tolerance, or Pixel info.
 
 ## Region Comparison

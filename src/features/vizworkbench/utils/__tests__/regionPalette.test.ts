@@ -2,10 +2,10 @@ import { describe, it, expect } from 'vitest'
 import {
   REGION_PALETTE,
   KMEANS_COLOR_COUNT,
-  ROI_COLOR_OFFSET,
   kmeansColor,
   roiColorAt,
   rgbCss,
+  rgbToHex,
   hexToRgb,
 } from '../regionPalette'
 
@@ -13,7 +13,6 @@ describe('regionPalette', () => {
   it('contains 50 colors and keeps tab20 in the first 20 slots', () => {
     expect(REGION_PALETTE).toHaveLength(50)
     expect(KMEANS_COLOR_COUNT).toBe(20)
-    expect(ROI_COLOR_OFFSET).toBe(20)
     // tab20 starts with the classic matplotlib blue/orange pair
     expect(REGION_PALETTE[0]).toEqual({ r: 31, g: 119, b: 180 })
     expect(REGION_PALETTE[2]).toEqual({ r: 255, g: 127, b: 14 })
@@ -32,7 +31,7 @@ describe('regionPalette', () => {
     for (let i = 0; i < 30; i++) {
       const c = roiColorAt(i)
       expect(kmeansSlots.has(c)).toBe(false)
-      expect(REGION_PALETTE.indexOf(c)).toBeGreaterThanOrEqual(ROI_COLOR_OFFSET)
+      expect(REGION_PALETTE.indexOf(c)).toBeGreaterThanOrEqual(KMEANS_COLOR_COUNT)
     }
     // wraps only inside the ROI block
     expect(roiColorAt(30)).toEqual(roiColorAt(0))
@@ -50,9 +49,11 @@ describe('regionPalette', () => {
     expect(keys.size).toBe(REGION_PALETTE.length)
   })
 
-  it('rgbCss / hexToRgb round-trip', () => {
+  it('rgbCss / rgbToHex / hexToRgb round-trip', () => {
     const c = { r: 31, g: 119, b: 180 }
     expect(rgbCss(c)).toBe('rgb(31,119,180)')
+    expect(rgbToHex(c)).toBe('#1f77b4')
+    expect(rgbToHex({ r: 0, g: 9, b: 255 })).toBe('#0009ff')
     expect(hexToRgb('#1f77b4')).toEqual(c)
     expect(hexToRgb('1f77b4')).toEqual(c)
     expect(hexToRgb('#zzz')).toBeNull()

@@ -1,5 +1,6 @@
 import { createIonRenderer, type IonScene } from '@/features/vizworkbench/utils/ionScene'
-import { blobDataUrl, MAX_IMAGE_BYTES } from '../../utils/imageFile'
+import { MAX_IMAGE_BYTES } from '../../utils/imageFile'
+import { blobDataUrl } from '../../utils/readBlob'
 import type { ToolImage } from '../llm'
 import { framePoint, viewTransform, type Geometry } from './geometry'
 
@@ -190,7 +191,7 @@ export function createViewRenderer() {
       size: number,
       label: string,
       signal: AbortSignal,
-      saveClean = true,
+      saveClean: boolean,
     ): Promise<ToolImage> {
       // planOutput has already checked size against 256–1536 px.
       const ctx = draw(scene, view, size)

@@ -5710,7 +5710,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>装配与一轮对话</h3>
         </div>
         <ul>
-          <li>bootstrap 在浏览器创建 Cordis 根容器，装配 baseBundle 的 31 个插件，全部 active 后开放服务。</li>
+          <li>bootstrap 在浏览器创建 Cordis 根容器，装配 baseBundle 里的全部插件，都 active 后开放服务。</li>
           <li>AgentRuntime 捕获分析与连接快照，阻止并发准入和只读会话写入，保存附件后构造 TurnPlan。</li>
           <li>LoopDriver 反复执行 step 和流式 attempt：有工具调用就执行并记录后续历史，无工具调用就结束；步骤没有固定上限。</li>
         </ul>
@@ -5722,9 +5722,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>条件与恢复</h3>
         </div>
         <ul>
-          <li>每步和每次工具执行前检查数据身份、generation、ready；离子、像素、聚类或注释选择变化时按工具类型阻止旧结果。</li>
+          <li>每步和每次工具执行前检查数据身份、generation、ready；页面工具只读提问时的快照，重新生成时若聚类、像素或注释选择已经不同，就按工具类型拦下。</li>
           <li>模型失败先尝试上下文超窗恢复，再按 llm-retry 的步骤级策略重试；失败 attempt 的内容不写入模型历史。</li>
-          <li>压缩阈值为 floor(min(0.8W, W−O−headroom))；最近内容保留 floor(0.16×(W−O))，headroom=min(65536,floor(W/4))。</li>
+          <li>设 B=W−O，压缩阈值为 floor(min(0.8W, B−min(headroom, floor(B/2))))，headroom=min(65536, floor(W/4))；最近内容保留 floor(0.16B)。</li>
         </ul>
       </div>
 
@@ -5747,8 +5747,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
         <ul>
           <li>ToolRuntime 验证参数、检查允许工具、执行 pre-execute 闸门，按工具配置超时并处理输出；领域插件提供定义。</li>
-          <li>页面与离子图工具复用 bridge 和 services/zarr；HMDB 经同源 /hmdb-archive/ 读取 Wayback 归档 XML，KEGG 经 /kegg-rest/ 实时查询。</li>
-          <li>知识与文献使用对应 REST 服务，搜索走 Exa MCP；KEGG 通过同源代理实时访问，不依赖下载的 KEGG 索引。</li>
+          <li>页面与离子图工具复用 bridge 和 services/zarr；HMDB 档案和 KEGG 快照经同源 /sxo-refdb/ 读取，官方 KEGG 经 /kegg-rest/ 实时查询。</li>
+          <li>知识与文献使用对应 REST 服务。联网搜索有两个工具：web_search 由模型端点执行，exa_web_search 走 Exa MCP。</li>
           <li>技能目录与 skill 工具按需提供说明；归档工具可读取被截断的原始结果。</li>
         </ul>
       </div>

@@ -27,18 +27,25 @@
        --doc-hero-x-size   ：中间 X 的字号 */
   --doc-hero-name-size: 1.4em;
   --doc-hero-x-size: 1.6em;
+  /* 首页横向布局（≥960px）的尺寸，字号和间距随窗口高度缩放：
+       --doc-hero-image-size：图片最大宽度
+       --doc-hero-font-size ：标题基准字号
+       --doc-home-gap       ：各块上下间距 */
+  --doc-hero-image-size: 440px;
+  --doc-hero-font-size: clamp(40px, 7.2vh, 56px);
+  --doc-home-gap: clamp(16px, 3vh, 40px);
 }
 .dark {
   --doc-brand-primary: oklch(58% 0.233 277.117);
 }
 
-/* 首页 Hero 图片：容器与图片同步放大到 500px，其余特性沿用默认主题 */
+/* 首页 Hero 图片：竖向布局（<960px）下容器与图片同步放大到 500px（窄屏随屏宽缩小），横向布局见下方 */
 .VPHero .image-container {
-  width: 500px;
-  height: 500px;
+  width: min(500px, 100%);
+  height: min(500px, 100vw);
 }
 .VPHero .VPImage {
-  max-width: 500px;
+  max-width: min(500px, 100%);
   max-height: 500px;
 }
 
@@ -52,6 +59,47 @@
   }
   .VPHero .image-container {
     transform: translate(0, 0);
+  }
+}
+
+/* 横向布局（≥960px）下把标题、四个功能框和版权信息放进第一屏：
+   Hero 占其余内容之外的剩余高度，图片随之缩放；大屏限高，避免功能框离标题太远 */
+@media (min-width: 960px) {
+  .VPContent.is-home,
+  .VPContent.is-home .VPHome,
+  .VPContent.is-home .VPHero {
+    display: flex;
+    flex-direction: column;
+  }
+  .VPContent.is-home .VPHome,
+  .VPContent.is-home .VPHero,
+  .VPContent.is-home .VPHero .container {
+    flex: 1;
+    width: 100%;
+  }
+  .VPContent.is-home .VPHome {
+    margin-bottom: var(--doc-home-gap);
+  }
+  .VPContent.is-home .VPHero {
+    max-height: 640px;
+    padding-top: calc(var(--vp-nav-height) + var(--vp-layout-top-height, 0px) + var(--doc-home-gap));
+    padding-bottom: var(--doc-home-gap);
+  }
+  .VPContent.is-home ~ .VPFooter {
+    padding-block: 16px;
+  }
+  .VPHero .name,
+  .VPHero .text {
+    font-size: var(--doc-hero-font-size);
+    line-height: calc(var(--doc-hero-font-size) * 1.143);
+  }
+  .VPHero .image-container {
+    width: 100%;
+    height: 100%;
+  }
+  .VPHero .VPImage {
+    max-width: min(var(--doc-hero-image-size), 100%);
+    max-height: 100%;
   }
 }
 

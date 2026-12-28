@@ -1,3 +1,5 @@
+import { WaitList } from './waitList'
+
 export interface QueuedPart {
   partNo: number
   blob: Blob | null
@@ -16,20 +18,20 @@ export interface QueuedPart {
  */
 export class PartQueue {
   private items: QueuedPart[] = []
-  private waiters: Array<() => void> = []
+  private readonly waiters = new WaitList()
   private producerSealed = false
   private failed = false
   private failureReason: unknown = null
 
   push(part: QueuedPart): void {
     this.items.push(part)
-    this.wake()
+    this.waiters.wake()
   }
 
   /** 生产端已把字节全部外发。队列排空后消费者即可退出 */
   sealProducer(): void {
     this.producerSealed = true
-    this.wake()
+    this.waiters.wake()
   }
 
   /**
@@ -46,13 +48,7 @@ export class PartQueue {
     if (this.failed) return
     this.failed = true
     this.failureReason = reason
-    this.wake()
-  }
-
-  private wake(): void {
-    const waiters = this.waiters
-    this.waiters = []
-    for (const resolve of waiters) resolve()
+    this.waiters.wake()
   }
 
   /** 取一片。队列空且生产端已封口时返回 null（正常收尾）；失败时抛出 */
@@ -62,7 +58,7 @@ export class PartQueue {
       const item = this.items.shift()
       if (item) return item
       if (this.producerSealed) return null
-      await new Promise<void>((resolve) => this.waiters.push(resolve))
+      await this.waiters.wait()
     }
   }
 }

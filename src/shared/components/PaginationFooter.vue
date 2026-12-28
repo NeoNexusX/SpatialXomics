@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { I18nT } from 'vue-i18n'
+import type { PageMeta } from '@/shared/api/response'
 import PaginationBar from '@/shared/components/PaginationBar.vue'
 import { getConfig } from '@/shared/config/runtimeConfig'
 
@@ -9,11 +10,8 @@ import { getConfig } from '@/shared/config/runtimeConfig'
  */
 withDefaults(
   defineProps<{
-    currentPage: number
-    totalPages: number
-    totalItems: number
+    meta: PageMeta
     size: number
-    pageRange: (number | string)[]
     pageSizeOptions?: number[]
     /** false 时隐藏「Page x of y — z records」文本 */
     showPageText?: boolean
@@ -55,9 +53,9 @@ const onChangeSize = (e: Event) => {
       class="kawaru-text-112 text-base-content text-center sm:text-left"
       :class="variant === 'compact' ? 'mr-auto' : 'ml-2'"
     >
-      <template #page><span class="font-medium">{{ currentPage }}</span></template>
-      <template #total><span class="font-medium">{{ totalPages }}</span></template>
-      <template #count><span class="font-medium">{{ totalItems }}</span></template>
+      <template #page><span class="font-medium">{{ meta.current_page }}</span></template>
+      <template #total><span class="font-medium">{{ meta.total_pages }}</span></template>
+      <template #count><span class="font-medium">{{ meta.total_records }}</span></template>
     </I18nT>
 
     <div
@@ -67,11 +65,11 @@ const onChangeSize = (e: Event) => {
           : 'flex flex-wrap items-center gap-4 mr-2'
       "
     >
-      <div class="flex items-center gap-2">
-        <label
+      <label class="flex items-center gap-2">
+        <span
           class="whitespace-nowrap text-base-content/60"
           :class="variant === 'compact' ? 'kawaru-text-100' : 'kawaru-text-112'"
-          >{{ $t('common.pagination.perPage') }}</label
+          >{{ $t('common.pagination.perPage') }}</span
         >
         <select
           :value="size"
@@ -81,16 +79,13 @@ const onChangeSize = (e: Event) => {
         >
           <option v-for="opt in pageSizeOptions" :key="opt" :value="opt">{{ opt }}</option>
         </select>
-      </div>
+      </label>
 
       <PaginationBar
-        :current-page="currentPage"
-        :total-pages="totalPages"
-        :page-range="pageRange"
+        :current-page="meta.current_page"
+        :total-pages="meta.total_pages"
         class="!justify-center"
-        @prev-page="emit('go-to-page', currentPage - 1)"
-        @next-page="emit('go-to-page', currentPage + 1)"
-        @go-to-page="(p) => emit('go-to-page', p)"
+        @go-to-page="emit('go-to-page', $event)"
       />
     </div>
   </div>

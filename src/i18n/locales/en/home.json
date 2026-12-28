@@ -24,6 +24,7 @@
         "organism": "Failed to load organism stats",
         "category": "Failed to load dataset category stats",
         "ionSource": "Failed to load ion source stats",
+        "instrumentModel": "Failed to load instrument model stats",
         "analyzer": "Failed to load analyzer stats",
         "platform": "Failed to load platform overview",
         "visits": "Failed to load visits stats"
@@ -69,6 +70,7 @@
       "wechat": "WeChat Official Account",
       "github": "Join us on GitHub",
       "recruitment": "Join the Lab",
+      "license": "Data License",
       "computingFramework": "Computing Framework",
       "aliyun": "Aliyun"
     },

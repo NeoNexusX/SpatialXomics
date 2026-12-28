@@ -1,19 +1,8 @@
 import ZipCompressWorker from '@/workers/zip-compress.worker?worker'
-import { ProgressTracker, type ImzmlFilePair } from './imzmlHelper'
-import { reasonOf } from './uploadAbort'
+import { ProgressTracker, type ImzmlFilePair, type UploadProgress } from './imzmlHelper'
 import { OSS_UPLOAD } from '@/shared/config'
 
-/** 哈希阶段的进度。上传阶段的进度另走 UnifiedUploadProgress */
-interface CompressProgressEvent {
-  percent: number
-  speedStr?: string
-  etaStr?: string
-}
-
-export interface CompressOptions {
-  onProgress?: (e: CompressProgressEvent) => void
-  signal?: AbortSignal
-}
+type HashProgress = Pick<UploadProgress, 'percent' | 'speedStr' | 'etaStr'>
 
 /** 压缩侧的实时统计，由 worker 定期上报 */
 interface CompressStats {
@@ -34,9 +23,9 @@ interface StreamCompressOptions {
   /** ibd 是否参与压缩。参与 zip 字节，续传必须沿用 */
   compressIbd: boolean
   /** 续传：这些分片号已在 OSS 上，重新生成但不再上传 */
-  donePartNumbers?: number[]
+  donePartNumbers: number[]
   /** 续传：需要回传 MD5 做可复现性校验的分片号 */
-  verifyPartNo?: number | null
+  verifyPartNo: number | null
   /**
    * 收到一个待上传分片。**同步入队即可返回**，不要在这里等上传完成 ——
    * 放行下一片靠的是额度，调用方**取走**分片时调 `addCredits()` 归还即可。
@@ -49,11 +38,11 @@ interface StreamCompressOptions {
    * 必定先于同一片的 `onPart` 触发（postMessage 保序）。
    * 续传时被跳过、不走 `onPart` 的分片同样会触发这个回调。
    */
-  onCut?: (partNo: number, srcSpan: number) => void
+  onCut: (partNo: number, srcSpan: number) => void
   /** 压缩侧统计，每 500ms 一次（含停滞时的心跳） */
-  onStats?: (stats: CompressStats) => void
+  onStats: (stats: CompressStats) => void
   /** 续传校验回调：返回 false 表示 zip 字节与上次不一致，压缩会以错误中止 */
-  onVerify?: (partNo: number, md5: string) => boolean
+  onVerify: (md5: string) => boolean
 }
 
 export interface UploadPreparation {
@@ -66,7 +55,7 @@ export interface UploadPreparation {
    */
   startCompress: (options: StreamCompressOptions) => Promise<void>
   /** 归还缓冲区空位，放行后续分片。消费端出队即调用，与上传成败无关 */
-  addCredits: (count?: number) => void
+  addCredits: (count: number) => void
   /** 让压缩流在下一个检查点抛出（消费端失败 / zip 字节不可复现）。幂等 */
   failCompress: (message: string) => void
   /**
@@ -93,11 +82,10 @@ const WORKER_FAILED = 'Zip compression worker failed'
  */
 export function prepareUpload(
   pair: ImzmlFilePair,
-  options?: CompressOptions,
+  signal: AbortSignal,
+  onProgress: (progress: HashProgress) => void,
 ): Promise<UploadPreparation> {
-  if (options?.signal?.aborted) {
-    throw reasonOf(options.signal)
-  }
+  signal.throwIfAborted()
 
   const totalBytes = pair.ibd.size + pair.imzml.size
   const worker = new ZipCompressWorker()
@@ -105,16 +93,13 @@ export function prepareUpload(
   let lastReportTime = 0
 
   /** 哈希阶段的字节进度，节流到 100ms。压缩阶段的进度改由上传片数驱动 */
-  const report = (msg: { loaded: number }, cb?: (e: CompressProgressEvent) => void) => {
-    if (!cb) return
+  const report = (loaded: number) => {
     const now = Date.now()
     if (now - lastReportTime <= 100) return
     lastReportTime = now
-    const { speedStr, etaStr } = tracker.update(msg.loaded, totalBytes)
-    cb({
-      percent: Math.min(100, Math.round((msg.loaded / totalBytes) * 100)),
-      speedStr,
-      etaStr,
+    onProgress({
+      percent: Math.min(100, Math.round((loaded / totalBytes) * 100)),
+      ...tracker.update(loaded, totalBytes),
     })
   }
 
@@ -127,7 +112,7 @@ export function prepareUpload(
       if (settled) return
       settled = true
       worker.terminate()
-      options?.signal?.removeEventListener('abort', handleAbort)
+      signal.removeEventListener('abort', handleAbort)
     }
 
     /**
@@ -139,20 +124,18 @@ export function prepareUpload(
      * 于是 startCompress 的 promise 永远不 settle，整条流水线挂死。
      */
     const handleAbort = () => {
-      const reason = reasonOf(options?.signal)
-      const rejectActive = rejectCompress ?? reject
       cleanup()
-      rejectActive(reason)
+      ;(rejectCompress ?? reject)(signal.reason)
     }
 
-    options?.signal?.addEventListener('abort', handleAbort, { once: true })
+    signal.addEventListener('abort', handleAbort, { once: true })
 
     // worker 回收后是空操作：消费者可能比 done/abort 晚一拍才发现自己失败，
     // 那时 postMessage 已经没有接收方了。
     const post = (msg: unknown) => {
       if (!settled) worker.postMessage(msg)
     }
-    const addCredits = (count = 1) => post({ type: 'credit', count })
+    const addCredits = (count: number) => post({ type: 'credit', count })
     const failCompress = (message: string) => post({ type: 'fail', message })
 
     const startCompress = (opts: StreamCompressOptions) =>
@@ -164,8 +147,8 @@ export function prepareUpload(
         // 交接中止处理权：此后 handleAbort 要 reject 的是这个 promise
         rejectCompress = rej
 
-        if (options?.signal?.aborted) {
-          fail(reasonOf(options.signal))
+        if (signal.aborted) {
+          fail(signal.reason)
           return
         }
 
@@ -181,21 +164,15 @@ export function prepareUpload(
               return
 
             case 'cut':
-              opts.onCut?.(m.partNo, m.srcSpan)
+              opts.onCut(m.partNo, m.srcSpan)
               return
 
             case 'stats':
-              opts.onStats?.({
-                estZipBytes: m.estZipBytes,
-                srcDone: m.srcDone,
-                stalledMs: m.stalledMs,
-              })
+              opts.onStats(m)
               return
 
             case 'part-verify':
-              if (opts.onVerify && !opts.onVerify(m.partNo, m.md5)) {
-                failCompress(NON_DETERMINISTIC_ZIP)
-              }
+              if (!opts.onVerify(m.md5)) failCompress(NON_DETERMINISTIC_ZIP)
               return
 
             case 'done':
@@ -217,8 +194,8 @@ export function prepareUpload(
           initialCredits: opts.initialCredits,
           maxPartCount: opts.maxPartCount,
           compressIbd: opts.compressIbd,
-          donePartNumbers: opts.donePartNumbers ?? [],
-          verifyPartNo: opts.verifyPartNo ?? null,
+          donePartNumbers: opts.donePartNumbers,
+          verifyPartNo: opts.verifyPartNo,
         })
       })
 
@@ -227,7 +204,7 @@ export function prepareUpload(
 
       switch (msg.type) {
         case 'progress':
-          report(msg, options?.onProgress)
+          report(msg.loaded)
           return
 
         case 'hash-ready':

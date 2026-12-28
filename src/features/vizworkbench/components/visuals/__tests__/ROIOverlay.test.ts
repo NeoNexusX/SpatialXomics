@@ -14,7 +14,7 @@ enableAutoUnmount(afterEach)
 it('paints a collected mask instead of outlining it and leaves the image interactive', async () => {
   const { puts } = installCanvasStub()
   const matrix = ref<Float32Array | null>(Float32Array.of(5, 0, 2, 0))
-  const { editor } = useROI(matrix, ref({ runId: '', shape: [2, 2] as const }))
+  const { editor } = useROI(matrix, ref({ runPublicId: '', shape: [2, 2] as const }))
   const collect = useRoiCollect(editor, {
     matrix,
     acquired: ref(Uint8Array.of(1, 1, 1, 0)),

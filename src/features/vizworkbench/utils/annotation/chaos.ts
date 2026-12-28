@@ -1,11 +1,13 @@
 /**
  * 空间混乱度（ρ_chaos，level-set 方法）与热点截顶。
  *
- * 离子图按最大值归一化，取 nlevels 个强度阈值（0, 1/n, …, (n−1)/n）逐层二值化；
+ * 离子图按最大值归一化，取 LEVELS 个强度阈值（0, 1/n, …, (n−1)/n）逐层二值化；
  * 每层先十字膨胀、再 3×3 腐蚀（图像边界外按 0 处理），然后数 4-连通区域。
- * 混乱度 = 1 − 各层区域总数 / (非零像素数 × nlevels)：分布成块 → 区域少 → 分高；
+ * 混乱度 = 1 − 各层区域总数 / (非零像素数 × LEVELS)：分布成块 → 区域少 → 分高；
  * 散点噪声 → 区域多 → 分低。
  */
+
+const LEVELS = 10
 
 /** 十字结构元膨胀，边界外视为 0 */
 function dilateCross(bw: Uint8Array, w: number, h: number, out: Uint8Array): void {
@@ -83,13 +85,8 @@ function countComponents(bw: Uint8Array, w: number, h: number): number {
  * ρ_chaos。全零图像、或各层区域数完全相同（如 1 像素散点被腐蚀光）→ null；
  * 恰为 1 的退化结果由调用方记为 0。
  */
-export function measureOfChaos(
-  img: Float32Array,
-  w: number,
-  h: number,
-  nlevels = 10,
-): number | null {
-  if (img.length !== w * h || nlevels < 1) return null
+export function measureOfChaos(img: Float32Array, w: number, h: number): number | null {
+  if (img.length !== w * h) return null
   let max = 0
   let notNull = 0
   for (let i = 0; i < img.length; i++) {
@@ -104,8 +101,8 @@ export function measureOfChaos(
   let objSum = 0
   let first = -1
   let allSame = true
-  for (let k = 0; k < nlevels; k++) {
-    const level = k / nlevels
+  for (let k = 0; k < LEVELS; k++) {
+    const level = k / LEVELS
     for (let i = 0; i < img.length; i++) bw[i] = img[i]! / max > level ? 1 : 0
     dilateCross(bw, w, h, tmp)
     erodeSquare(tmp, w, h, bw)
@@ -115,7 +112,7 @@ export function measureOfChaos(
     objSum += n
   }
   if (allSame) return null
-  const score = 1 - objSum / (notNull * nlevels)
+  const score = 1 - objSum / (notNull * LEVELS)
   return Number.isFinite(score) ? score : null
 }
 

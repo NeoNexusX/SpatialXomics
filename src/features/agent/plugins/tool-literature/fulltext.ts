@@ -6,6 +6,7 @@
 
 import { getText } from '../tools'
 import { fetchWithRetry, formatPaperIds } from './shared'
+import { errorText } from '@/shared/utils/errorText'
 
 const EPMC_REST_BASE = 'https://www.ebi.ac.uk/europepmc/webservices/rest'
 const FULLTEXT_BODY_BUDGET = 44000
@@ -28,7 +29,6 @@ export interface EuropePmcFulltextOptions {
   section?: FulltextSection
   keywords?: string[]
   signal?: AbortSignal
-  attemptTimeoutMs?: number
   retryDelayMs?: number
 }
 
@@ -317,7 +317,7 @@ export function parseJatsFulltext(
 /** 读取 Europe PMC 开放获取文章的 JATS 全文 XML（同会话按 PMCID 缓存，换 section/keywords 免重复拉取） */
 export async function europepmcFulltext(
   rawPmcid: string,
-  options: EuropePmcFulltextOptions = {},
+  options: EuropePmcFulltextOptions,
 ): Promise<string> {
   const pmcid = normalizePmcid(rawPmcid)
   let xml = fulltextXmlCache.get(pmcid)
@@ -326,12 +326,11 @@ export async function europepmcFulltext(
     try {
       xml = await fetchWithRetry((signal) => getText(url, { signal }), {
         signal: options.signal,
-        attemptTimeoutMs: options.attemptTimeoutMs ?? 40000,
-        maxAttempts: 2,
+        timeoutMs: 40_000,
         retryDelayMs: options.retryDelayMs ?? 1500,
       })
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = errorText(error)
       if (/HTTP 404|Not found in database/i.test(message)) {
         throw new Error(
           `Full-text XML is not available for ${pmcid} (not open access or not in the Europe PMC OA XML subset).`,

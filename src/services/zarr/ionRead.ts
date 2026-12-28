@@ -14,7 +14,7 @@ export interface LoadedIonImage {
 export async function readIonImage(
   index: number,
   requestedTolerance: number,
-  options: ReadOptions = {},
+  options: ReadOptions,
 ): Promise<LoadedIonImage> {
   const requestStore = store
   const axis = mzAxisRef.value
@@ -43,7 +43,7 @@ export async function readIonImage(
 export async function loadIonMatrixByIndex(
   idx: number,
   tolerance: number,
-  options: ReadOptions = {},
+  options: ReadOptions,
 ): Promise<Float32Array> {
   return (await readIonImage(idx, tolerance, options)).matrix
 }

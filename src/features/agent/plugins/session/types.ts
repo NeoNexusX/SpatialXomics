@@ -121,6 +121,9 @@ type Payload =
 export type SessionEventInput = Payload
 export type SessionEvent = Payload & { seq: number; id: string; time: number }
 
+export const inTurn = (event: SessionEvent, turnId: string): boolean =>
+  'turnId' in event && event.turnId === turnId
+
 export function eventMessage(event: SessionEvent): ChatMessage | undefined {
   if (event.type === 'message') return event.message
   return undefined

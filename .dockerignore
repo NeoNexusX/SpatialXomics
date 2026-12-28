@@ -1,6 +1,7 @@
 # Docker 构建忽略文件
 node_modules
 dist
+dist-docs
 # .git 不排除：VitePress 的 lastUpdated 功能要在构建时读 git log（见 docker/Dockerfile）
 .github
 .gitignore
@@ -9,11 +10,9 @@ dist
 !docs/**
 # env/ 的本机覆盖（可能含私有 key）不进镜像
 env/*.local
-__screenshots__
+*.har
 test-results/
 playwright-report/
 coverage/
 .playwright-cli/
 output/
-# 宣传动效子项目，镜像里用不到（含自己的 node_modules 和渲染出的视频）
-motion/

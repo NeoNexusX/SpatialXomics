@@ -1,18 +1,21 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { loadCoreMessages, loadFeatureMessages } from '@/i18n'
 import {
-  FILE_METADATA_MAX_STRING_LENGTH,
   buildFileMetadataPatch,
   changedFileMetadataKeys,
   findFileMetadataNumberAdjustments,
-  countFileMetadataChars,
-  isValidFileMetadataNumber,
-  isValidFileMetadataString,
-  parseFileMetadataNumber,
-  parseFileMetadataValidationIssues,
+  readFileMetadataIssues,
   toFileMetadataDraft,
   validateFileMetadataDraft,
 } from '../fileMetadataPatch'
+import { sampleInfo } from '@/features/datasets/constants/fileMetadataFields'
+import { mapItemToDataset } from '@/features/datasets/mappers/datasetMapper'
 import type { File } from '@/features/datasets/types/dataset'
+
+beforeAll(() => Promise.all([loadCoreMessages('en'), loadFeatureMessages('datasets')]))
+
+const TOO_LONG = 'Must be at most 128 characters.'
+const INVALID_NUMBER = 'Must be a number greater than or equal to 0.'
 
 const baseFile = {
   publicId: 'qW3rT5yU7iO9pA1s',
@@ -175,8 +178,8 @@ describe('server numeric precision', () => {
     ])
   })
 
-  it('does not flag omitted fields, equivalent numeric strings, or missing response values', () => {
-    expect(findFileMetadataNumberAdjustments({ mz: 200 }, { ...baseFile, mz: '200' })).toEqual([])
+  it('does not flag omitted fields, equal values, or missing response values', () => {
+    expect(findFileMetadataNumberAdjustments({ mz: 200 }, { ...baseFile, mz: 200 })).toEqual([])
     expect(findFileMetadataNumberAdjustments({ mz: 200 }, { ...baseFile, mz: undefined })).toEqual(
       [],
     )
@@ -184,71 +187,99 @@ describe('server numeric precision', () => {
   })
 })
 
-describe('field validation', () => {
-  it('accepts strings up to 128 code points and rejects longer ones', () => {
-    expect(isValidFileMetadataString('a'.repeat(FILE_METADATA_MAX_STRING_LENGTH))).toBe(true)
-    expect(isValidFileMetadataString('a'.repeat(FILE_METADATA_MAX_STRING_LENGTH + 1))).toBe(false)
-    // emoji 是代理对，按码点计数才和 Python 的 len 一致
-    expect(countFileMetadataChars('😀'.repeat(128))).toBe(128)
-    expect(isValidFileMetadataString('😀'.repeat(129))).toBe(false)
+describe('validateFileMetadataDraft', () => {
+  const errorsWith = (changes: Partial<ReturnType<typeof toFileMetadataDraft>>, file = baseFile) =>
+    validateFileMetadataDraft(file, { ...toFileMetadataDraft(file), ...changes })
+
+  it('limits text to 128 characters', () => {
+    expect(errorsWith({ organism: 'a'.repeat(128) })).toEqual({})
+    expect(errorsWith({ organism: 'a'.repeat(129) })).toEqual({ organism: TOO_LONG })
+    // emoji 是代理对，按码点计数才和后端的 len 一致：超长与否只看个数
+    expect(errorsWith({ organism: '😀'.repeat(128) }).organism).not.toBe(TOO_LONG)
+    expect(errorsWith({ organism: '😀'.repeat(129) }).organism).toBe(TOO_LONG)
   })
 
-  it('accepts empty / zero / finite non-negative numbers and rejects the rest', () => {
-    for (const value of ['', '0', '0.5', '.5', '1e3', '+2', ' 50 ']) {
-      expect(isValidFileMetadataNumber(value)).toBe(true)
+  it('accepts empty, zero and finite non-negative numbers and rejects the rest', () => {
+    for (const mz of ['', '0', '0.5', '.5', '1e3', '+2', ' 50 ']) {
+      expect(errorsWith({ mz })).toEqual({})
     }
-    for (const value of ['-1', 'abc', 'NaN', 'Infinity', '-Infinity', '1e309']) {
-      expect(isValidFileMetadataNumber(value)).toBe(false)
+    for (const mz of ['-1', 'abc', 'NaN', 'Infinity', '-Infinity', '1e309']) {
+      expect(errorsWith({ mz })).toEqual({ mz: INVALID_NUMBER })
     }
-
-    expect(parseFileMetadataNumber('')).toBe(0)
-    expect(parseFileMetadataNumber('-1')).toBeNull()
-    expect(parseFileMetadataNumber('Infinity')).toBeNull()
   })
 
-  it('validates only changed fields and reports the error kind per field', () => {
-    const draft = toFileMetadataDraft(baseFile)
-    draft.organism = 'a'.repeat(FILE_METADATA_MAX_STRING_LENGTH + 1)
-    draft.mz = '-1'
+  it('checks only changed fields and requires English text in them', () => {
+    const legacy = { ...baseFile, organismPart: '肾脏' } as File
+    expect(errorsWith({ condition: 'Control 对照', analyzer: 'timsTOF fleX α' }, legacy)).toEqual({
+      condition: 'English characters only. Not supported: 对, 照',
+    })
+  })
 
-    expect(validateFileMetadataDraft(baseFile, draft)).toEqual([
-      { key: 'organism', kind: 'tooLong' },
-      { key: 'mz', kind: 'invalidNumber' },
-    ])
+  it('rejects symbols only in the fields that go into the file name', () => {
+    expect(
+      errorsWith({ organism: 'A/B', organism_part: '5% agar: 5%', ionisation_source: 'a|b' }),
+    ).toEqual({
+      organism: 'Symbols not allowed: /',
+      organism_part: 'Symbols not allowed: % :',
+      ionisation_source: 'Symbols not allowed: |',
+    })
+    expect(errorsWith({ solvent: '50% Water', analyzer: 'TOF/TOF' })).toEqual({})
+    expect(errorsWith({ organism_part: "CD4+ T cells (Crohn's), α-zone" })).toEqual({})
+    const legacy = { ...baseFile, organismPart: '5% agar' } as File
+    expect(errorsWith({ condition: 'Control' }, legacy)).toEqual({})
   })
 })
 
-describe('parseFileMetadataValidationIssues', () => {
-  it('maps FastAPI loc arrays to editable fields', () => {
-    expect(
-      parseFileMetadataValidationIssues([
-        {
-          loc: ['body', 'mz'],
-          msg: 'Input should be greater than or equal to 0',
-          type: 'greater_than_equal',
-        },
-        {
-          loc: ['body', 'organism'],
-          msg: 'String should have at most 128 characters',
-          type: 'string_too_long',
-        },
-        { loc: ['body', 'spectrum_mode'], msg: 'Unknown field', type: 'extra_forbidden' },
-        { msg: 'no loc' },
-      ]),
-    ).toEqual([
-      { key: 'mz', msg: 'Input should be greater than or equal to 0', type: 'greater_than_equal' },
-      {
-        key: 'organism',
-        msg: 'String should have at most 128 characters',
-        type: 'string_too_long',
-      },
-      { key: null, msg: 'Unknown field', type: 'extra_forbidden' },
-      { key: null, msg: 'no loc', type: '' },
-    ])
+describe('ethics approval number', () => {
+  const HUMAN = 'Human (Homo sapiens)'
+  const REQUIRED = { ethics_approval_number: 'Required for human samples.' }
+  const edit = (from: Partial<File>, changes: Partial<ReturnType<typeof toFileMetadataDraft>>) => {
+    const file = { ...baseFile, ...from }
+    return validateFileMetadataDraft(file, { ...toFileMetadataDraft(file), ...changes })
+  }
+
+  it('may contain Chinese and stay blank on old human records', () => {
+    expect(edit({ organism: HUMAN }, { condition: 'Cancer' })).toEqual({})
+    expect(edit({ organism: HUMAN }, { ethics_approval_number: '伦审2023研第045号' })).toEqual({})
   })
 
-  it('returns [] for non-array detail (403/404 bodies)', () => {
-    expect(parseFileMetadataValidationIssues('Permission denied')).toEqual([])
-    expect(parseFileMetadataValidationIssues(null)).toEqual([])
+  it('cannot be cleared from a human sample or skipped when changing to one', () => {
+    const approved = { organism: HUMAN, ethicsApprovalNumber: 'KY-1' }
+    expect(edit(approved, { ethics_approval_number: ' ' })).toEqual(REQUIRED)
+    expect(edit(approved, { organism: 'Mouse', ethics_approval_number: '' })).toEqual({})
+    expect(edit({}, { organism: HUMAN })).toEqual(REQUIRED)
+    expect(edit({}, { organism: HUMAN, ethics_approval_number: 'KY-1' })).toEqual({})
+  })
+
+  it('is listed in the sample info, empty when the record has none', () => {
+    const shown = (ethics_approval_number?: string) =>
+      sampleInfo(mapItemToDataset({ public_id: baseFile.publicId, ethics_approval_number }))
+    const label = 'Ethics Approval Number'
+    expect(shown('伦审2023研第045号')).toContainEqual({ label, value: '伦审2023研第045号' })
+    expect(shown()).toContainEqual({ label, value: '' })
+  })
+})
+
+describe('readFileMetadataIssues', () => {
+  it('splits a 422 body into field messages and the rest', () => {
+    expect(
+      readFileMetadataIssues([
+        { loc: ['body', 'mz'], msg: 'Input should be >= 0', type: 'greater_than_equal' },
+        { loc: ['body', 'organism'], msg: 'At most 128', type: 'string_too_long' },
+        { loc: ['body', 'polarity'], msg: 'Not allowed here', type: 'value_error' },
+        { loc: ['body', 'spectrum_mode'], msg: 'Unknown field', type: 'extra_forbidden' },
+        { msg: 'no loc' },
+        null,
+      ]),
+    ).toEqual({
+      fields: { mz: INVALID_NUMBER, organism: TOO_LONG, polarity: 'Not allowed here' },
+      others: ['Unknown field', 'no loc', 'Invalid value'],
+    })
+  })
+
+  it('finds nothing in a body that is not a list (403, 404)', () => {
+    const nothing = { fields: {}, others: [] }
+    expect(readFileMetadataIssues('Permission denied')).toEqual(nothing)
+    expect(readFileMetadataIssues(null)).toEqual(nothing)
   })
 })

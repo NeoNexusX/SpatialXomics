@@ -23,7 +23,7 @@ function addShape(editor: RoiEditor, shape: DraftROI) {
 
 // 12 columns × 10 rows
 function setup() {
-  const grid = ref<RegionGrid>({ runId: '', shape: [10, 12] })
+  const grid = ref<RegionGrid>({ runPublicId: '', shape: [10, 12] })
   const state = useROI(ref(new Float32Array(12 * 10).fill(2)), grid)
   const pixel = (x: number, y: number) => state.editor.previewMask?.[y * 12 + x]
   return { state, editor: state.editor, pixel }
@@ -304,16 +304,16 @@ describe('ROI editor', () => {
     expect(editor.nextColor).toBe(secondColor)
     expect(editor.previewCount).toBe(0)
     editor.confirmShape()
-    expect(editor.latestColor).toBe(firstColor)
+    expect(editor.currentColor).toBe(firstColor)
     expect(editor.previewCount).toBe(6)
 
     addShape(editor, box(4, 4, 5, 5))
-    expect(editor.latestColor).toBe(secondColor)
+    expect(editor.currentColor).toBe(secondColor)
     expect(editor.shapeMask?.reduce((sum, value) => sum + value, 0)).toBe(4)
     editor.undo()
-    expect(editor.latestColor).toBe(firstColor)
+    expect(editor.currentColor).toBe(firstColor)
     editor.redo()
-    expect(editor.latestColor).toBe(secondColor)
+    expect(editor.currentColor).toBe(secondColor)
   })
 
   it('keeps a paused outline color distinct from shapes added before it closes', () => {
@@ -325,7 +325,7 @@ describe('ROI editor', () => {
 
     for (const _ of ROI_SHAPE_COLORS) {
       expect(editor.nextColor).not.toBe(outlineColor)
-      expect(editor.nextColor).not.toBe(editor.latestColor)
+      expect(editor.nextColor).not.toBe(editor.currentColor)
       addShape(editor, box(7, 7, 8, 8))
     }
 
@@ -334,7 +334,7 @@ describe('ROI editor', () => {
     editor.addSegment([{ x: 3, y: 3 }])
     editor.closePath()
     editor.confirmShape()
-    expect(editor.latestColor).toBe(outlineColor)
+    expect(editor.currentColor).toBe(outlineColor)
     expect(editor.nextColor).not.toBe(outlineColor)
   })
 
@@ -347,14 +347,14 @@ describe('ROI editor', () => {
     const reservedColor = editor.contourColor
     editor.selectTool('rectangle')
     for (let i = 1; i < ROI_SHAPE_COLORS.length; i++) editor.undo()
-    expect(editor.latestColor).toBe(reservedColor)
+    expect(editor.currentColor).toBe(reservedColor)
 
     editor.selectTool('polygon')
     editor.addSegment([{ x: 3, y: 1 }])
     editor.addSegment([{ x: 3, y: 3 }])
     editor.closePath()
     editor.confirmShape()
-    expect(editor.latestColor).not.toBe(reservedColor)
+    expect(editor.currentColor).not.toBe(reservedColor)
   })
 
   it('discards just the pending shape and keeps mode and history locked until it is resolved', () => {

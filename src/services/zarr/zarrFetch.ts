@@ -1,8 +1,8 @@
 /**
  * zarr 对象的 HTTP 读取：整页共用一个请求队列，给 zarrita 当存储接口用。
  *
- * GET /processes/{run_id}/zarr 返回 zarr 根目录的 CDN URL（尾带 /），对象地址 =
- * 根 URL + zarr 内相对路径（zarr.json、chunk key……）。所有 zarr 读取都经过
+ * GET /processes/{public_id}/zarr 返回 zarr 根目录的 CDN URL（尾带 /），对象地址 =
+ * 根 URL + zarr 内相对路径（zarr.json、chunk key……）+ 目录授权参数。所有 zarr 读取都经过
  * 这里的队列，主数据和 UMAP 都一样。
  *
  * - 不带 cookie、不加自定义请求头：属于 CORS 简单请求，不触发 OPTIONS 预检
@@ -19,7 +19,10 @@ import PQueue from 'p-queue'
 import type { AbsolutePath, AsyncReadable } from 'zarrita'
 
 import { zarrDefaults, zarrSettings, type ZarrConfig } from '@/shared/config/zarr'
+import { httpStatus } from '@/shared/utils/httpStatus'
+import { sleep } from '@/shared/utils/sleep'
 import { priorityRank, type Demand, type ZarrPriority } from './sharedRequest'
+import { zarrObjectUrl } from './zarrAuthorization'
 export type { ZarrPriority } from './sharedRequest'
 
 /**
@@ -73,29 +76,9 @@ export function setZarrConcurrency(
   }
 }
 
-/** 队列现状：正在请求的个数、排队的个数 */
-export function zarrQueueState(): { running: number; waiting: number } {
-  return { running: queue.pending, waiting: queue.size + background.size }
-}
-
 /** 300 ms × 2^attempt，再乘 0.5～1.5 的随机系数，避免同时失败的请求同时重试 */
 function backoffMs(attempt: number): number {
   return RETRY_BASE_MS * 2 ** attempt * (0.5 + Math.random())
-}
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(signal.reason)
-    const onAbort = () => {
-      clearTimeout(timer)
-      reject(signal!.reason)
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort)
-      resolve()
-    }, ms)
-    signal?.addEventListener('abort', onAbort, { once: true })
-  })
 }
 
 /** chunk key 前面的数组路径：'spectra/offsets/c/12' → 'spectra/offsets'；不是 chunk 返回 null */
@@ -151,7 +134,8 @@ export function createZarrFetchStore(
       const deadline = setTimeout(() => expire('total', ms * 4), ms * 4)
       try {
         const cache = relative.endsWith('zarr.json') ? 'no-cache' : 'default'
-        const res = await fetch(root + relative, { credentials: 'omit', cache, signal: attemptSignal })
+        const signedUrl = await zarrObjectUrl(root, relative)
+        const res = await fetch(signedUrl, { credentials: 'omit', cache, signal: attemptSignal })
         status = res.status
         if (!res.ok) {
           res.body?.cancel().catch(() => {})
@@ -174,6 +158,9 @@ export function createZarrFetchStore(
         // External cancellation is control flow. A generic fetch rejection
         // before headers cannot identify CORS, DNS, a proxy or a lost connection.
         signal?.throwIfAborted()
+        // 续签目录授权被后端拒绝：重试没用。统一按 403，否则 404 会被当成空 chunk 补 0
+        const refused = httpStatus(cause)
+        if (refused && !RETRY_STATUS.has(refused)) return { kind: 'status', status: 403 }
         const kind = timeout.signal.aborted
           ? 'timeout'
           : status === undefined

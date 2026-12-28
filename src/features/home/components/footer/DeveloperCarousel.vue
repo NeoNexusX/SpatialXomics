@@ -39,7 +39,7 @@ function page(direction: 1 | -1) {
         :aria-label="$t('common.action.prev')"
         @click="page(-1)"
       >
-        <SvgIcon type="chevron_left" class="h-5 w-5" />
+        <SvgIcon type="chevron_left" class="size-5" />
       </button>
       <button
         type="button"
@@ -48,7 +48,7 @@ function page(direction: 1 | -1) {
         :aria-label="$t('common.action.next')"
         @click="page(1)"
       >
-        <SvgIcon type="chevron_right" class="h-5 w-5" />
+        <SvgIcon type="chevron_right" class="size-5" />
       </button>
     </div>
 

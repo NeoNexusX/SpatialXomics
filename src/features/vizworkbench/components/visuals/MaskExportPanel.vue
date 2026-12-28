@@ -43,18 +43,10 @@
         <SvgIcon type="download" />
         {{ $t('vizworkbench.mask.export') }}
       </button>
-      <input
-        ref="importInput"
-        type="file"
-        class="hidden"
-        accept=".npz,.npy,.csv"
-        multiple
-        @change="onImportChange"
-      />
       <button
         type="button"
         class="btn btn-sm btn-ghost flex-1 kawaru-text-68"
-        @click="importInput?.click()"
+        @click="importDialog.open()"
       >
         <SvgIcon type="upload" />
         {{ $t('vizworkbench.mask.import') }}
@@ -64,21 +56,22 @@
 </template>
 
 <script setup lang="ts">
-import { computed, shallowRef, useTemplateRef } from 'vue'
-import SvgIcon from '@/shared/components/SvgIcon.vue'
+import { computed, shallowRef } from 'vue'
+import { useFileDialog } from '@vueuse/core'
 import SectionHelp from '@/features/vizworkbench/components/SectionHelp.vue'
 import type { ExportFormat } from '@/features/vizworkbench/utils/maskExport'
 import type { Region } from '@/features/vizworkbench/utils/region'
+import { isSelected, type Selection } from '@/features/vizworkbench/utils/selection'
 
 const props = defineProps<{
   /** Saved ROIs and KMeans clusters. */
   regions: Region[]
-  /** Shared ROI selection (null = all) - the same state that highlights ROIs on the image. */
-  selectedRoiIds: Set<string> | null
+  /** The same selection that highlights ROIs on the image. */
+  selectedRoiIds: Selection<string>
   /** Clusters are exported only while the KMeans overlay is showing. */
   kmeansVisible: boolean
-  /** Shared KMeans selection (null = all) - the same state the overlay draws. */
-  selectedKmeansIds: Set<number> | null
+  /** The same selection the overlay draws. */
+  selectedKmeansIds: Selection<number>
 }>()
 
 const emit = defineEmits<{
@@ -94,35 +87,26 @@ const FORMATS: { value: ExportFormat; label: string }[] = [
 ]
 
 const format = shallowRef<ExportFormat>('npz')
-const importInput = useTemplateRef<HTMLInputElement>('importInput')
+const importDialog = useFileDialog({ accept: '.npz,.csv', multiple: true, reset: true })
+importDialog.onChange((files) => {
+  if (files?.length) emit('import-masks', [...files])
+})
 
 // Export what the image shows: highlighted ROIs, then the drawn clusters while
 // KMeans is visible.
 const targets = computed(() => {
-  const { regions, selectedRoiIds, selectedKmeansIds } = props
-  return [
-    ...regions.filter(
-      (region) =>
-        region.kind === 'roi' && (selectedRoiIds === null || selectedRoiIds.has(region.id)),
-    ),
-    ...(props.kmeansVisible
-      ? regions.filter(
-          (region) =>
-            region.kind === 'kmeans' &&
-            (selectedKmeansIds === null || selectedKmeansIds.has(region.clusterId)),
-        )
-      : []),
-  ]
+  const { regions, kmeansVisible, selectedRoiIds, selectedKmeansIds } = props
+  const rois = regions.filter(
+    (region) => region.kind === 'roi' && isSelected(selectedRoiIds, region.id),
+  )
+  const clusters = regions.filter(
+    (region) =>
+      kmeansVisible && region.kind === 'kmeans' && isSelected(selectedKmeansIds, region.clusterId),
+  )
+  return [...rois, ...clusters]
 })
 
 function onExport() {
   if (targets.value.length) emit('export-masks', format.value, targets.value)
-}
-
-function onImportChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const files = Array.from(input.files ?? [])
-  input.value = ''
-  if (files.length) emit('import-masks', files)
 }
 </script>
