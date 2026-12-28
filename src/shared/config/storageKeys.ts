@@ -22,15 +22,14 @@ export const STORAGE_KEYS = {
   agentModelLimits: 'assistant_model_limits_v1',
   /** 助手面板的字号比例（百分比整数），见 features/agent/composables/useAgentTextScale.ts */
   agentTextScale: 'assistant_text_scale',
-  /** 注释面板的容差 / 加合物开关 / 极性「前缀」；实际键为 前缀 + runId（见 vizworkbench/composables/useAnnotation.ts） */
+  /** 注释面板的容差 / 加合物开关 / 极性「前缀」；实际键为 前缀 + runPublicId（见 vizworkbench/composables/useAnnotation.ts） */
   annotationSettings: 'annotation-settings:',
 } as const
 
-/**
- * sessionStorage 键名 —— 用于验证码发送次数计数（见 useCountdown），
- * 仅在当前会话内有效，关闭标签页即清空。
- */
+/** sessionStorage 键名：只在当前标签页有效，关闭即清空 */
 export const SESSION_KEYS = {
+  /** 刚登录的标记：抽屉形态的导航据此自动展开一次 */
+  justLoggedIn: 'just_logged_in',
   /** 注册页验证码尝试次数 */
   registerCodeAttempts: 'register_code_attempts',
   /** 个人资料页邮箱验证码尝试次数 */

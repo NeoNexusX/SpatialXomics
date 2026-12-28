@@ -1,6 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import en from '@/i18n/locales/en/databases.json'
-import zh from '@/i18n/locales/zh-CN/databases.json'
+import { afterAll, describe, expect, it } from 'vitest'
+import { i18n, loadCoreMessages, loadFeatureMessages, type Locale } from '@/i18n'
 import { DATABASE_SOURCES } from '../index'
 import { hmdbSource, originLabel } from '../hmdb'
 
@@ -37,24 +36,28 @@ describe('hmdbSource', () => {
     expect(col.link!({ id: 'not-an-id' })).toBeNull()
   })
 
-  it('has a label for every column in both locales', () => {
-    const fieldsEn = en.databases.hmdb.field as Record<string, string>
-    const fieldsZh = zh.databases.hmdb.field as Record<string, string>
-    for (const col of hmdbSource.columns) {
-      expect(fieldsEn[col.key], `en.${col.key}`).toBeTruthy()
-      expect(fieldsZh[col.key], `zh-CN.${col.key}`).toBeTruthy()
-    }
-  })
-
   it('points rowKey at one of its own columns and ships a fetcher', () => {
     const keys = hmdbSource.columns.map((c) => c.key)
     expect(keys).toContain(hmdbSource.rowKey)
     expect(typeof hmdbSource.fetcher).toBe('function')
   })
 
-  it('maps known origin vocabularies and falls back to raw values', () => {
-    // 单测里语言包未加载，t() 返回 key 本身——能区分「命中词表」与「原样回退」即可
-    expect(originLabel('endogenous')).toBe('databases.hmdb.origin.endogenous')
-    expect(originLabel('brand-new-value')).toBe('brand-new-value')
+  describe('texts', () => {
+    afterAll(() => {
+      i18n.global.locale.value = 'en'
+    })
+
+    it.each<[Locale, string]>([
+      ['en', 'Endogenous'],
+      ['zh-CN', '内源性'],
+    ])('names every column and known origin in %s', async (locale, endogenous) => {
+      i18n.global.locale.value = locale
+      await Promise.all([loadCoreMessages(locale), loadFeatureMessages('databases')])
+      // 缺文案时 t() 返回 key 本身
+      for (const col of hmdbSource.columns)
+        expect(col.label(), `${col.key} label`).not.toMatch(/\w\.\w/)
+      expect(originLabel('endogenous')).toBe(endogenous)
+      expect(originLabel('brand-new-value')).toBe('brand-new-value')
+    })
   })
 })

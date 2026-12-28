@@ -1,5 +1,6 @@
 import { t } from '@/i18n'
 import { STORAGE_KEYS } from '@/shared/config/storageKeys'
+import { readJson } from '@/shared/utils/jsonStorage'
 import type { ResolvedEndpoint } from '../connection'
 import type { LlmResolvedModelInfo, ReasoningEffort } from './types'
 
@@ -31,14 +32,8 @@ function modelLimitKey(endpoint: ResolvedEndpoint, model: string): string {
 }
 
 function readLimits(): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(STORAGE_KEYS.agentModelLimits) ?? '{}')
-    if (value && typeof value === 'object' && !Array.isArray(value))
-      return value as Record<string, unknown>
-  } catch {
-    // Storage may be unavailable in private mode.
-  }
-  return {}
+  const value = readJson<Record<string, unknown>>(STORAGE_KEYS.agentModelLimits)
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 }
 
 function validCount(value: unknown, min: number, max: number): value is number {

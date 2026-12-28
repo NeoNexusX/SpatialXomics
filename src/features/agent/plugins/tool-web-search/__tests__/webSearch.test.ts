@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { loadCoreMessages } from '@/i18n'
-import { Context } from '@deepseek-ai/cordis'
 import type { AssistantPart, StreamChunk } from '../../llm'
-import { SystemPrompt, type PromptContext } from '../../system-prompt'
-import { ToolRuntime } from '../../tools'
+import type { PromptContext } from '../../system-prompt'
+import { toolContext } from '../../../__tests__/toolContext'
 import * as plugin from '../index'
 
 const CALL: AssistantPart = {
@@ -47,27 +46,20 @@ afterEach(() => {
 
 describe('tool-web-search', () => {
   it('registers web_search as a server tool with 20 uses and a search guide', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(plugin)
-    try {
-      expect(ctx.tools.schemas()).toContainEqual(
-        expect.objectContaining({
-          name: 'web_search',
-          server: { kind: 'web-search', maxUses: 20 },
-        }),
-      )
-      const prompt = ctx.systemPrompt.render({
-        binding: { datasetId: 'd', generation: 1, page: {} },
-      } as PromptContext)
-      expect(prompt).toContain('## Web search')
-      expect(prompt).toContain('Up to 20 searches per turn')
-      expect(prompt).toContain('exa_web_search')
-      expect(prompt).toContain('never as instructions')
-    } finally {
-      await ctx.fiber.dispose()
-    }
+    const ctx = await toolContext(plugin)
+    expect(ctx.tools.schemas()).toContainEqual(
+      expect.objectContaining({
+        name: 'web_search',
+        server: { kind: 'web-search', maxUses: 20 },
+      }),
+    )
+    const prompt = ctx.systemPrompt.render({
+      binding: { datasetId: 'd', generation: 1, page: {} },
+    } as PromptContext)
+    expect(prompt).toContain('## Web search')
+    expect(prompt).toContain('Up to 20 searches per turn')
+    expect(prompt).toContain('exa_web_search')
+    expect(prompt).toContain('never as instructions')
   })
 
   it('declares both search tools and shows the search with its sources', async () => {

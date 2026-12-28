@@ -8,8 +8,7 @@
       "closeMenu": "Close menu",
       "closeSidebar": "close sidebar",
       "toggleTheme": "Toggle theme",
-      "notSignedIn": "Not signed in",
-      "signIn": "Sign in"
+      "notSignedIn": "Not signed in"
     },
     "field": {
       "name": "Name",
@@ -19,7 +18,9 @@
       "position": "Position",
       "region": "Region",
       "researchField": "Research Field",
-      "status": "Status"
+      "status": "Status",
+      "created": "Created",
+      "dataset": "Dataset"
     },
     "action": {
       "save": "Save",
@@ -47,13 +48,18 @@
       "share": "Share",
       "copy": "Copy",
       "signIn": "Sign in",
-      "register": "Register"
+      "register": "Register",
+      "continue": "Continue",
+      "expand": "Expand",
+      "collapse": "Collapse",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out"
     },
     "state": {
       "loading": "Loading…",
       "empty": "No data",
       "error": "Something went wrong",
-      "sessionLost": "Session lost"
+      "unknownError": "Unknown error"
     },
     "feedback": {
       "updated": "Updated",
@@ -67,6 +73,8 @@
       "removeFailed": "Failed to remove",
       "copied": "Copied to clipboard",
       "copyFailed": "Failed to copy",
+      "shareLink": "Share link: {url}",
+      "privateDatasetAccess": "Private datasets stay off the public list. Anyone with the share link can sign in and download the original files.",
       "fileMissing": "File not found or being deleted",
       "exported": "Exported",
       "exportFailed": "Failed to export",
@@ -82,6 +90,7 @@
       "inactive": "Inactive"
     },
     "stat": {
+      "storage": "Storage",
       "files": "Files",
       "processing": "Processing",
       "downloads": "Downloads",
@@ -96,17 +105,27 @@
       "rawConvert": "Direct conversion (no preprocessing)",
       "title": "Preprocessing"
     },
+    "analysisLimit": {
+      "title": "Analysis Limit Reminder",
+      "message": "You already have {limit} analyses. Please delete the ones you no longer need. You can still create a new analysis after confirming.",
+      "continue": "Continue",
+      "checkFailed": "Unable to retrieve the analysis count. Please try again."
+    },
     "meta": {
       "organism": "Organism",
       "organismPart": "Organism Part",
       "sampleStabilization": "Sample Stabilization",
       "growthConditions": "Growth Conditions",
       "tissueModification": "Tissue Modification",
+      "ethicsApprovalNumber": "Ethics Approval Number",
       "polarity": "Polarity",
       "ionisationSource": "Ionisation Source",
+      "instrumentModel": "Instrument Model",
+      "instrumentHint": "Selecting a model suggests an analyzer and ionisation source. Check both against your acquisition settings.",
       "analyzer": "Analyzer",
       "condition": "Condition",
       "maldiMatrix": "MALDI Matrix",
+      "matrixApplication": "Matrix Application",
       "pixelSize": "Pixel Size",
       "resolvingPower": "Resolving Power",
       "solvent": "Solvent",
@@ -118,25 +137,26 @@
       "perPage": "Per page"
     },
     "format": {
-      "labelColon": "{label}:"
+      "labelColon": "{label}:",
+      "listSeparator": ", "
     },
     "input": {
-      "selectPlaceholder": "Select an option",
+      "selectPlaceholder": "Select...",
       "tagPlaceholder": "Type and press Enter",
       "tagSelectPlaceholder": "Pick from the list, or type your own and press Enter",
       "addTag": "Add tag",
       "addNamedTag": "Add {name}",
       "removeTag": "Remove {tag}",
       "otherRequired": "Please specify the value.",
-      "otherTooLong": "Please keep the value under {max} characters.",
-      "otherInvalidChars": "Only letters, numbers, spaces, hyphens, underscores, slashes, parentheses, commas, and periods are allowed.",
+      "englishOnly": "English characters only. Not supported: {chars}",
+      "symbolsNotAllowed": "Symbols not allowed: {chars}",
       "searchDatasets": "Search datasets",
       "specifyOther": "Please specify...",
-      "selectShort": "Select...",
       "all": "All",
       "other": "Other",
       "example": "e.g. {value}",
-      "patternMismatch": "\"{value}\" is not in a valid format."
+      "patternMismatch": "\"{value}\" is not in a valid format.",
+      "sortOrder": "Sort order"
     },
     "agent": {
       "citation": {
@@ -191,12 +211,9 @@
         "hideMarks": "Hide annotations",
         "showMarks": "Show annotations",
         "failed": "Operation failed",
-        "stopped": "Stopped",
         "open": "Open image",
         "previous": "Previous image",
         "next": "Next image",
-        "zoomIn": "Zoom in",
-        "zoomOut": "Zoom out",
         "fit": "Fit to window",
         "download": "Download image",
         "close": "Close image"
@@ -226,7 +243,6 @@
         "http": "Request failed (HTTP {status})",
         "network": "Cannot reach {host}",
         "badResponse": "Could not parse the model response from {host}. Try again or check API compatibility with the provider.",
-        "unknown": "Unknown error",
         "refused": "The model declined this request",
         "outputLimit": "The reply hit the length limit",
         "pausedTooOften": "The endpoint paused its server-side tools {count} times in a row; this turn stopped",
@@ -317,12 +333,9 @@
         "custom": "Type your answer",
         "other": "Other answer",
         "multipleHint": "Select all that apply",
-        "separator": ", ",
         "incomplete": "Answer or skip this question",
         "progress": "Question {current} of {total}",
         "autoSubmit": "Recommended options are submitted in {time}",
-        "collapse": "Collapse",
-        "expand": "Expand",
         "waiting": "Waiting for your answer",
         "unanswered": "Not answered",
         "skipped": "Skipped",
@@ -335,6 +348,10 @@
       "myDatasets": "My Datasets",
       "publicDatasets": "Public Datasets",
       "collections": "Collections"
+    },
+    "filter": {
+      "add": "Add filter",
+      "any": "Any"
     }
   }
 }

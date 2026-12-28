@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { decodeCsvBytes } from '../csv'
-import { AnnotationDbCsvError, buildAnnotationDb, parseAnnotationDbCsv } from '../annotationDb'
+import { AnnotationDbCsvError, parseAnnotationDbCsv } from '../annotationDb'
 import { keptCount, MAX_CUT_PCT, rankByIntensity, selectPeaks } from '../peaks'
-import { compoundUrl } from '../format'
 import { buildTestDb } from '../__fixtures__/testDb'
 import { formulaMass } from '@/shared/chem/elements'
 
@@ -48,7 +47,6 @@ describe('csv', () => {
 })
 
 describe('annotation database', () => {
-  const META = { id: 'x', label: 'X', version: '1' }
   const INCHI =
     'InChI=1S/C9H17N3O6/c1-12(2-5(14)15)9(10)11-8-7(17)6(16)4(3-13)18-8/h4,6-8,13,16-17H,' +
     '2-3H2,1H3,(H2,10,11)(H,14,15)/t4-,6-,7-,8-/m1/s1'
@@ -61,7 +59,7 @@ describe('annotation database', () => {
       `HMDB0240254,Creatine riboside,C9H17N3O6,"${INCHI}",263.1117353` +
       '\t'.repeat(5) +
       '\n'
-    const db = parseAnnotationDbCsv(csv, META)
+    const db = parseAnnotationDbCsv('X', csv)
     expect(db.formula).toEqual(['C9H17N3O6'])
     expect(db.mass[0]).toBe(263.1117353)
     expect(db.candidates[0]).toEqual([
@@ -80,7 +78,7 @@ describe('annotation database', () => {
       'B1,,C2H6O,,',
       ',No formula,,,',
     ].join('\n')
-    const db = parseAnnotationDbCsv(csv, META)
+    const db = parseAnnotationDbCsv('X', csv)
     expect(db.formula).toEqual(['C2H6O', 'C6H12O6'])
     expect(db.mass[0]).toBeCloseTo(formulaMass('C2H6O')!, 9)
     expect(db.candidates[1]!.map((c) => c.id)).toEqual(['A1', 'A2'])
@@ -98,7 +96,7 @@ describe('annotation database', () => {
       'H2,Hexose E2,C6H12O6,,,endogenous',
       'H1,Hexose U2,C6H12O6,,,not a level',
     ].join('\n')
-    const db = parseAnnotationDbCsv(csv, META)
+    const db = parseAnnotationDbCsv('X', csv)
     // 按等级排，同级保持文件里的先后；认不出的值不带标签，排在未定一级
     expect(db.candidates[0]!.map((c) => [c.name, c.origin])).toEqual([
       ['Hexose E1', 'endogenous'],
@@ -120,7 +118,7 @@ describe('annotation database', () => {
       'C6H12O6,[M+H]+,181.070665,Fructose,-,',
       'Xx2,[M+H]+,1,Bad,,',
     ].join('\n')
-    const db = parseAnnotationDbCsv(csv, META)
+    const db = parseAnnotationDbCsv('X', csv)
     expect(db.formula).toEqual(['C6H12O6', 'C40H66O5'])
     expect(db.mass[1]).toBeCloseTo(formulaMass('C40H66O5')!, 9)
     expect(db.candidates.map((cs) => cs.map((c) => c.name))).toEqual([
@@ -132,7 +130,7 @@ describe('annotation database', () => {
   it('rejects CSVs that are not a database, with a code the panel can translate', () => {
     const code = (csv: string) => {
       try {
-        parseAnnotationDbCsv(csv, META)
+        parseAnnotationDbCsv('X', csv)
       } catch (e) {
         return e instanceof AnnotationDbCsvError ? e.code : 'other'
       }
@@ -155,19 +153,9 @@ describe('annotation database', () => {
     ])
   })
 
-  it('links well-known database IDs', () => {
-    expect(compoundUrl('HMDB0240254')).toBe('https://hmdb.ca/metabolites/HMDB0240254')
-    expect(compoundUrl('LMGP01010005')).toContain('lipidmaps.org')
-    expect(compoundUrl('C00031')).toContain('kegg.jp')
-    expect(compoundUrl('CHEBI:17234')).toContain('ebi.ac.uk')
-    expect(compoundUrl('TEST0001')).toBeNull()
-  })
-
-  it('merges entries built in code the same way', () => {
-    const db = buildAnnotationDb(META, [
-      { formula: 'C2H6O', mass: 46.5, candidates: [{ id: '', name: 'A', inchi: '' }] },
-      { formula: 'C2H6O', candidates: [{ id: '', name: 'B', inchi: '' }] },
-    ])
+  it('takes the mass from the first row of a formula, and its name from the caller', () => {
+    const db = parseAnnotationDbCsv('X', 'Name,Formula,Mass\nA,C2H6O,46.5\nB,C2H6O,47')
+    expect(db.label).toBe('X')
     expect(Array.from(db.mass)).toEqual([46.5])
     expect(db.candidates[0]!.map((c) => c.name)).toEqual(['A', 'B'])
   })

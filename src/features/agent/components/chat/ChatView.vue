@@ -2,7 +2,7 @@
 /**
  * 聊天视图。没有消息时字标和输入框居中；开始对话后消息列表占满，输入框落到底部。
  */
-import { computed, shallowRef } from 'vue'
+import { computed } from 'vue'
 import { ArrowDownIcon } from '@lucide/vue'
 import { useAgent } from '../../composables/useAgent'
 import type { UploadImage } from '../../plugins/agent'
@@ -67,26 +67,20 @@ const retryTargetId = computed(() => {
   return last?.role === 'assistant' && !last.compacted ? last.id : null
 })
 
-const loadingEarlier = shallowRef(false)
-async function onLoadEarlier(): Promise<void> {
-  if (loadingEarlier.value) return
-  loadingEarlier.value = true
-  try {
-    await loadEarlier()
-  } finally {
-    loadingEarlier.value = false
-  }
-}
-
 function ask(
   text: string,
   images?: UploadImage[],
   acknowledge?: (accepted: boolean) => void,
 ): void {
-  if (streaming.value) { acknowledge?.(false); return }
-  void send(text, images).then((accepted) => acknowledge?.(accepted)).catch(() => acknowledge?.(false))
+  if (streaming.value) {
+    acknowledge?.(false)
+    return
+  }
+  send(text, images).then(
+    (accepted) => acknowledge?.(accepted),
+    () => acknowledge?.(false),
+  )
 }
-
 </script>
 
 <template>
@@ -105,8 +99,7 @@ function ask(
               variant="ghost"
               size="xs"
               class="self-center rounded-full font-normal text-muted-foreground"
-              :disabled="loadingEarlier"
-              @click="onLoadEarlier"
+              @click="loadEarlier"
             >
               {{ $t('common.agent.loadEarlier') }}
             </Button>

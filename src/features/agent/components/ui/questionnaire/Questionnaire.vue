@@ -418,7 +418,6 @@ onBeforeUnmount(() => {
 })
 
 provideQuestionnaireRootContext({
-  activeItem,
   activeItemName,
   activeItemRequired,
   activeItemStatus,

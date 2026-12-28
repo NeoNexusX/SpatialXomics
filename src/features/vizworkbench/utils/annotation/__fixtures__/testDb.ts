@@ -9,5 +9,5 @@ import { parseAnnotationDbCsv } from '../annotationDb'
 import type { AnnotationDb } from '@/features/vizworkbench/types/annotation'
 
 export function buildTestDb(): AnnotationDb {
-  return parseAnnotationDbCsv(dbCsv, { id: 'test', label: 'Test DB', version: '1' })
+  return parseAnnotationDbCsv('Test DB', dbCsv)
 }

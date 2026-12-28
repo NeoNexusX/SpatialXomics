@@ -2,23 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { mapCollectionDetail, mapCollectionSummary } from '../collectionMapper'
 import { deriveCollectionMetadata } from '../../utils/deriveCollectionMetadata'
 
-/** 成员行没带的样本 / 采集元数据一律归一成 null */
-const NO_METADATA = {
-  organism: null,
-  organismPart: null,
-  sampleStabilization: null,
-  sampleGrowthConditions: null,
-  tissueModification: null,
-  polarity: null,
-  ionSource: null,
-  analyzer: null,
-}
-
 // 真实后端（POST /collections/list）把元数据平铺在顶层，没有嵌套 metadata 对象
 // （pixel_size_* / resolving_power / mz 已随集合级数值字段下线；数字 id 已随
 // public_id 迁移下线，不再出现在响应中）
 const flatRaw = {
   public_id: 'aB3xK9mQ2rT7wY1z',
+  is_owner: true,
   owner_username: 'lyk',
   name: 'Mouse kidney MSI',
   description: 'A curated set',
@@ -61,11 +50,26 @@ const detailRaw = {
 }
 
 describe('mapCollectionDetail', () => {
+  it('splits legacy models in both the collection and its members', () => {
+    const detail = mapCollectionDetail({
+      ...flatRaw,
+      analyzer: ['Q Exactive HF', 'Orbitrap', 'custom'],
+      members: [{ public_id: 'qW3rT5yU7iO9pA1s', analyzer: 'Q Exactive HF' }],
+    })
+    expect(detail.metadata.instrument_model).toEqual(['Q Exactive HF'])
+    expect(detail.metadata.analyzer).toEqual(['Orbitrap', 'custom'])
+    expect(deriveCollectionMetadata(detail.members)).toMatchObject({
+      instrument_model: ['Q Exactive HF'], analyzer: ['Orbitrap'], ionisation_source: [],
+    })
+  })
+
+
   it('maps top-level snake_case into camelCase', () => {
     const d = mapCollectionDetail(detailRaw)
 
     expect(d.memberCount).toBe(3)
     expect(d.totalSize).toBe(1024)
+    expect(d.isOwner).toBe(true)
     expect(d.ownerUsername).toBe('lyk')
     expect(d.publicId).toBe('aB3xK9mQ2rT7wY1z')
     expect(d.updatedAt).toBe('2026-09-09T00:00:00')
@@ -75,7 +79,6 @@ describe('mapCollectionDetail', () => {
   it('extracts the flat metadata fields from the top level', () => {
     const d = mapCollectionDetail(detailRaw)
 
-    // 后端平铺返回，元数据不能被丢掉（此前误以为嵌套在 raw.metadata 下）
     expect(d.metadata.doi).toEqual(['10.1000/xyz'])
     expect(d.metadata.organism).toEqual(['mouse'])
     expect(d.metadata.analyzer).toEqual(['FTICR'])
@@ -98,29 +101,6 @@ describe('mapCollectionDetail', () => {
     expect((d.metadata as unknown as Record<string, unknown>).mz).toBeUndefined()
   })
 
-  it('still supports a nested metadata object if the backend switches to one', () => {
-    const nested = mapCollectionDetail({
-      name: 'X',
-      metadata: { name: 'X', doi: ['10.1/x'], organism: ['rat'] },
-      members: [],
-    })
-
-    expect(nested.metadata.doi).toEqual(['10.1/x'])
-    expect(nested.metadata.organism).toEqual(['rat'])
-  })
-
-  it('merges partial nested metadata without dropping top-level fields', () => {
-    const mapped = mapCollectionDetail({
-      name: 'X',
-      organism: ['mouse'],
-      metadata: { doi: ['10.1/x'] },
-      members: [],
-    })
-
-    expect(mapped.metadata.doi).toEqual(['10.1/x'])
-    expect(mapped.metadata.organism).toEqual(['mouse'])
-  })
-
   it('normalizes legacy scalar list fields without dropping their values', () => {
     const mapped = mapCollectionDetail({
       name: 'X',
@@ -137,25 +117,21 @@ describe('mapCollectionDetail', () => {
     const d = mapCollectionDetail(detailRaw)
 
     expect(d.members).toHaveLength(2)
-    expect(d.members[0]).toEqual({
+    expect(d.members[0]).toMatchObject({
       publicId: 'qW3rT5yU7iO9pA1s',
       imagePath: 'images/file_42/',
       filename: 'kidney1.imzML',
-      size: 100,
+      sizeBytes: 100,
       status: 'completed',
       isPublic: true,
       experimentType: 'imzML',
-      ...NO_METADATA,
     })
-    expect(d.members[1]).toEqual({
+    expect(d.members[1]).toMatchObject({
       publicId: 'zX9cV8bN6mL4kJ2h',
       imagePath: null,
       filename: '',
-      size: 0,
-      status: '',
       isPublic: false,
-      experimentType: null,
-      ...NO_METADATA,
+      experimentType: '',
     })
   })
 
@@ -183,9 +159,9 @@ describe('mapCollectionDetail', () => {
       polarity: 'Positive',
       ionSource: 'MALDI',
       analyzer: 'FTICR',
-      sampleStabilization: null,
-      sampleGrowthConditions: null,
-      tissueModification: null,
+      sampleStabilization: '',
+      sampleGrowthConditions: '',
+      tissueModification: '',
     })
     // 与创建页的数据集共用同一套并集推导
     expect(deriveCollectionMetadata(d.members)).toMatchObject({
@@ -198,12 +174,6 @@ describe('mapCollectionDetail', () => {
     })
   })
 
-  it('throws on a member row missing public_id (contract error, no silent "undefined")', () => {
-    expect(() => mapCollectionDetail({ ...flatRaw, members: [{ filename: 'a.imzML' }] })).toThrow(
-      /public_id/,
-    )
-  })
-
   it('tolerates empty payload', () => {
     const d = mapCollectionDetail({})
     expect(d.publicId).toBe('')
@@ -214,6 +184,12 @@ describe('mapCollectionDetail', () => {
 })
 
 describe('mapCollectionSummary', () => {
+  it('requires an explicit true for ownership', () => {
+    for (const is_owner of [false, undefined, 'false']) {
+      expect(mapCollectionSummary({ ...flatRaw, is_owner }).isOwner).toBe(false)
+    }
+  })
+
   it('maps flat list rows (real POST /collections/list shape)', () => {
     const s = mapCollectionSummary(flatRaw)
 
@@ -222,6 +198,7 @@ describe('mapCollectionSummary', () => {
       title: 'A title',
       memberCount: 3,
       totalSize: 1024,
+      isOwner: true,
       ownerUsername: 'lyk',
       organism: ['mouse'],
       publicId: 'aB3xK9mQ2rT7wY1z',

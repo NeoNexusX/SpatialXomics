@@ -37,7 +37,7 @@ on:
 
 env:
   IMAGE_NAME: docker.io/${{ secrets.DOCKER_USERNAME }}/${{ secrets.IMAGE_REPO }}
-  # main 服务器可直连 Docker Hub，无需 1ms 镜像代理，每次部署直接拉取 latest
+  # main 服务器直连 Docker Hub，每次部署拉取 latest
   IMAGE_TAG: latest
   # 前端容器对外暴露的端口（可在此按需修改，默认 8080）
   FRONTEND_PORT: '8080'

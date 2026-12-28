@@ -23,7 +23,7 @@ export interface ModelRequest {
 }
 
 export interface ProcessRecord {
-  id: number
+  public_id: string
   filename: string
   status: 'completed' | 'failed' | 'processing'
   created_at: string
@@ -36,10 +36,10 @@ export interface ProcessRecord {
 
 export function processRecord(id: number, overrides: Partial<ProcessRecord> = {}): ProcessRecord {
   return {
-    id, filename: `Brain_${id}.imzML`, status: 'completed',
+    public_id: `RunTestX${String(id).padStart(8, '0')}`, filename: `Brain_${id}.imzML`, status: 'completed',
     created_at: new Date().toISOString(), started_at: null,
     finished_at: new Date().toISOString(), error_message: null,
-    source_file_public_id: 'E2eDataset0000001', params_json: '{}', ...overrides,
+    source_file_public_id: 'E2eDataset000001', params_json: '{}', ...overrides,
   }
 }
 
@@ -53,9 +53,14 @@ export interface FileRecord {
   first_uploaded_by: string
   organism: string
   organism_part: string
+  condition?: string
+  ethics_approval_number?: string
   polarity: string
+  instrument_model?: string
+  analyzer?: string
+  ionisation_source?: string
   image_path: string | null
-  default_run_id: number | null
+  default_run_public_id: string | null
   spectrum_mode?: string
   storage_mode?: string
 }
@@ -64,7 +69,7 @@ export function fileRecord(publicId: string, overrides: Partial<FileRecord> = {}
   return {
     public_id: publicId, filename: `${publicId}_Brain.imzML`, size: 1_048_576, status: 'completed',
     is_public: true, uploaded_at: new Date().toISOString(), first_uploaded_by: 'e2e-user',
-    organism: 'Human (Homo sapiens)', organism_part: 'Brain', polarity: 'Positive', image_path: null, default_run_id: null,
+    organism: 'Human (Homo sapiens)', organism_part: 'Brain', polarity: 'Positive', image_path: null, default_run_public_id: null,
     ...overrides,
   }
 }
@@ -74,38 +79,24 @@ export function sseText(text: string): string {
   return sse([{ type: 'text', text }], 'end_turn')
 }
 
-export function sseTool(name: string, input: Record<string, unknown> = {}): string {
-  return sse([{ type: 'tool_use', id: 'e2e-tool-call', name, input }], 'tool_use')
+export function sseTool(name: string, input: Record<string, unknown> = {}, id = 'e2e-tool-call'): string {
+  return sse([{ type: 'tool_use', id, name, input }], 'tool_use')
 }
 
-/** 端点执行的 web_search：调用的入参分段到达，结果块一开始就是完整的，然后是正文 */
+/** 端点执行的 web_search：调用和结果都在同一条回复里，然后是正文 */
 export function sseWebSearch(query: string, results: { title: string; url: string }[], answer: string): string {
-  const call = { type: 'server_tool_use', id: 'e2e-search', name: 'web_search', input: {} }
-  const result = {
-    type: 'web_search_tool_result', tool_use_id: 'e2e-search',
-    content: results.map((item) => ({ type: 'web_search_result', ...item, encrypted_content: 'e2e-enc', page_age: null })),
-  }
-  const events: Record<string, unknown>[] = [
-    { type: 'message_start', message: {
-      id: 'e2e-message', type: 'message', role: 'assistant', model: MODEL, content: [],
-      stop_reason: null, stop_sequence: null, usage: { input_tokens: 50, output_tokens: 0 },
-    } },
-    { type: 'content_block_start', index: 0, content_block: call },
-    { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ query }) } },
-    { type: 'content_block_stop', index: 0 },
-    { type: 'content_block_start', index: 1, content_block: result },
-    { type: 'content_block_stop', index: 1 },
-    { type: 'content_block_start', index: 2, content_block: { type: 'text', text: '' } },
-    { type: 'content_block_delta', index: 2, delta: { type: 'text_delta', text: answer } },
-    { type: 'content_block_stop', index: 2 },
-    { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null },
-      usage: { output_tokens: 12, server_tool_use: { web_search_requests: 1 } } },
-    { type: 'message_stop' },
-  ]
-  return events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('')
+  return sse([
+    { type: 'server_tool_use', id: 'e2e-search', name: 'web_search', input: { query } },
+    {
+      type: 'web_search_tool_result', tool_use_id: 'e2e-search',
+      content: results.map((item) => ({ type: 'web_search_result', ...item, encrypted_content: 'e2e-enc', page_age: null })),
+    },
+    { type: 'text', text: answer },
+  ], 'end_turn', { server_tool_use: { web_search_requests: 1 } })
 }
 
-function sse(blocks: Record<string, unknown>[], stopReason: string): string {
+/** 正文和工具入参分段到达；其他块（搜索结果）一开始就是完整的 */
+function sse(blocks: Record<string, unknown>[], stopReason: string, usage: Record<string, unknown> = {}): string {
   const events: Record<string, unknown>[] = [{
     type: 'message_start', message: {
       id: 'e2e-message', type: 'message', role: 'assistant', model: MODEL, content: [],
@@ -113,17 +104,23 @@ function sse(blocks: Record<string, unknown>[], stopReason: string): string {
     },
   }]
   blocks.forEach((block, index) => {
-    const isText = block.type === 'text'
-    events.push(
-      { type: 'content_block_start', index, content_block: isText ? { type: 'text', text: '' } : { ...block, input: {} } },
-      { type: 'content_block_delta', index, delta: isText
-        ? { type: 'text_delta', text: block.text }
-        : { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } },
-      { type: 'content_block_stop', index },
-    )
+    if (block.type === 'text') {
+      events.push(
+        { type: 'content_block_start', index, content_block: { type: 'text', text: '' } },
+        { type: 'content_block_delta', index, delta: { type: 'text_delta', text: block.text } },
+      )
+    } else if ('input' in block) {
+      events.push(
+        { type: 'content_block_start', index, content_block: { ...block, input: {} } },
+        { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } },
+      )
+    } else {
+      events.push({ type: 'content_block_start', index, content_block: block })
+    }
+    events.push({ type: 'content_block_stop', index })
   })
   events.push(
-    { type: 'message_delta', delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 12 } },
+    { type: 'message_delta', delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 12, ...usage } },
     { type: 'message_stop' },
   )
   return events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('')
@@ -136,7 +133,7 @@ export async function fulfillSse(route: Route, body: string): Promise<void> {
 export interface OfflineBackend {
   processes: ProcessRecord[]
   lists: { page: number; size: number; filter: Record<string, string> }[]
-  deleted: number[]
+  deleted: string[]
   deleteStatus: number
   userStatus: number
   /** 覆盖 GET /user 的身份字段，用来制造资料不完整的账号 */
@@ -237,7 +234,7 @@ export const test = base.extend<{
       if (path === '/user') {
         await route.fulfill({ status: backend.userStatus, json: backend.userStatus === 200
           ? {
-              id: 1, username: 'e2e-user', identity: 'user', email: 'e2e@example.invalid',
+              username: 'e2e-user', identity: 'user', email: 'e2e@example.invalid',
               institution: 'E2E Institute', position: 'Researcher', research_field: 'Imaging', region: 'CN',
               ...backend.profile,
             }
@@ -265,16 +262,17 @@ export const test = base.extend<{
         })
         backend.processes.unshift(process)
         await route.fulfill({ json: process })
-      } else if (/^\/processes\/\d+$/.test(path) && request.method() === 'DELETE') {
-        const id = Number(path.split('/').pop())
+      } else if (/^\/processes\/[a-zA-Z0-9]{16}$/.test(path) && request.method() === 'DELETE') {
+        const id = path.split('/').pop()!
         backend.deleted.push(id)
-        if (backend.deleteStatus === 200) backend.processes = backend.processes.filter((p) => p.id !== id)
+        if (backend.deleteStatus === 200) backend.processes = backend.processes.filter((p) => p.public_id !== id)
         await route.fulfill({ status: backend.deleteStatus, json: { detail: 'E2E delete result' } })
       } else if (path === '/files/list_files' || path === '/files/list_user_files') {
-        const size = Number(url.searchParams.get('size')) || backend.files.length
+        const files = path === '/files/list_files' ? backend.files.filter((file) => file.is_public) : backend.files
+        const size = Number(url.searchParams.get('size')) || files.length
         await route.fulfill({ json: {
-          data: backend.files.slice(0, size),
-          meta: { current_page: 1, total_pages: 1, total_records: backend.files.length },
+          data: files.slice(0, size),
+          meta: { current_page: 1, total_pages: 1, total_records: files.length },
         } })
       } else if (/^\/files\/[\w-]+\/metadata$/.test(path) && request.method() === 'GET') {
         await route.fulfill({ json: {
@@ -282,8 +280,13 @@ export const test = base.extend<{
           status: 'completed', organism: 'Mouse (Mus musculus)', organism_part: 'Brain',
           condition: 'Control', polarity: 'Positive', analyzer: 'timsTOF fleX',
           ionisation_source: 'MALDI-2', uploaded_at: '2026-10-05T00:29:35', is_public: true,
-          default_run_id: 697,
+          default_run_public_id: processRecord(697).public_id,
         } })
+      } else if (/^\/files\/\w+$/.test(path) && request.method() === 'PATCH') {
+        const file = backend.files.find((f) => f.public_id === path.split('/')[2])
+        if (!file) return route.fulfill({ status: 404 })
+        Object.assign(file, request.postDataJSON())
+        await route.fulfill({ json: file })
       } else if (path === '/users/quota') {
         await route.fulfill({ json: {} })
       } else if (/^\/files\/\w+\/download_raw$/.test(path) && request.method() === 'GET') {
@@ -292,9 +295,11 @@ export const test = base.extend<{
         await route.fulfill(backend.rawDownloadStatus === 200
           ? { json: { files: ['imzML', 'ibd'].map((ext) => ({
               filename: `${publicId}.${ext}`,
-              url: `${CDN_ORIGIN}/origin/${publicId}.${ext}?response-content-disposition=attachment`, size: 1024,
+              url: `${CDN_ORIGIN}/origin/${publicId}/sample.${ext}?response-content-disposition=attachment&sxauth=offline-grant`, size: 1024,
             })) } }
           : { status: backend.rawDownloadStatus, json: { detail: 'E2E download refused' } })
+      } else if (path === '/login') {
+        await route.fulfill({ json: { access_token: 'e2e-fake-token' } })
       } else if (path === '/logout') {
         await route.fulfill({ json: {} })
       } else {

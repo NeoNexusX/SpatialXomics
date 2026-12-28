@@ -1,8 +1,84 @@
-import { expect, type Download, type Locator, type Page } from '@playwright/test'
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Download,
+  type Locator,
+  type Page,
+} from '@playwright/test'
 
 /**
  * E2E 测试共享工具函数
  */
+
+/** 登录态文件，auth.setup.ts 写入，已登录的用例共用 */
+export const SESSION_FILE = '.auth/user.json'
+
+/** 测试账号从环境变量读：CI 用 GitHub Secrets，本地在当前 shell 里 export */
+function credentials(): { username: string; password: string } {
+  const { E2E_USERNAME: username, E2E_PASSWORD: password } = process.env
+  if (!username || !password) {
+    throw new Error('缺少 E2E_USERNAME / E2E_PASSWORD，请在 CI secrets 或当前 shell 中 export；离线回归可运行 npm run test:e2e:offline')
+  }
+  return { username, password }
+}
+
+/** 在登录页用测试账号提交，结果由调用方断言 */
+export async function signIn(page: Page): Promise<void> {
+  const { username, password } = credentials()
+  await page.fill('input[placeholder="Username"]', username)
+  await page.fill('input[placeholder="Password"]', password)
+  await page.click('button:has-text("Sign In")')
+}
+
+/** 在登录页登录，等落地页出来后把登录态写进 SESSION_FILE */
+export async function signInAndSave(page: Page): Promise<void> {
+  await signIn(page)
+  // login() 在跳转前就写好了 token。不等 networkidle：落地页有远程预览图，
+  // 卡住会让所有依赖登录态的用例一起不运行
+  await page.waitForURL((url) => url.pathname !== '/login')
+  await expect(page.locator('h1').first()).toBeVisible({ timeout: 10_000 })
+  await page.context().storageState({ path: SESSION_FILE })
+}
+
+/** 公开列表最前面的 count 个数据集；后端没有这么多时跳过当前用例 */
+export async function publicFiles(
+  request: APIRequestContext,
+  count = 1,
+): Promise<{ public_id: string; filename: string }[]> {
+  const res = await request.post(`/api/files/list_files?page=1&size=${count}`, { data: {} })
+  const files = res.ok() ? ((await res.json())?.data ?? []) : []
+  test.skip(files.length < count, `需要 ${count} 个公开数据集`)
+  return files
+}
+
+/**
+ * 用接口建一个临时集合，交给 run 用完后删除，不依赖后端的存量集合。
+ * request 不带页面的登录态，所以先登录拿 token。
+ */
+export async function withTemporaryCollection(
+  request: APIRequestContext,
+  name: string,
+  memberCount: number,
+  run: (publicId: string) => Promise<void>,
+): Promise<void> {
+  const members = await publicFiles(request, memberCount)
+  const login = await request.post('/api/login', { form: credentials() })
+  test.skip(!login.ok(), '登录失败，无法建临时集合')
+  const headers = { Authorization: `Bearer ${(await login.json()).access_token}` }
+
+  const created = await request.post('/api/collections', {
+    headers,
+    data: { name, file_public_ids: members.map((file) => file.public_id) },
+  })
+  const publicId = (await created.json())?.public_id
+  test.skip(!publicId, '临时集合创建失败')
+  try {
+    await run(publicId)
+  } finally {
+    await request.delete(`/api/collections/${publicId}`, { headers })
+  }
+}
 
 /**
  * 解析含 "X.X KB/MB/GB/TB" 的文本为 MB。
@@ -34,15 +110,9 @@ export const ALGO_DATASET_NAMES = [
   '69bdd1_Human_Kidney_DESI_50_Negative',
 ] as const
 
-/**
- * 按任务编号单元格精确找行，避免 #2 命中 #20。
- * 不匹配整行文本：相邻单元格会拼成 "Process #269bdd1_Human..."，
- * 数字开头的数据集名会让 ID 后面的数字边界判断失效。
- */
-export function processRow(page: Page, id: number): Locator {
-  return page.getByRole('row').filter({
-    has: page.getByRole('cell', { name: `Process #${id}`, exact: true }),
-  })
+/** 按完整 public_id 定位，显示的 8 位前缀可能重复。 */
+export function processRow(page: Page, publicId: string): Locator {
+  return page.getByRole('row').filter({ has: page.getByTitle(publicId, { exact: true }) })
 }
 
 /** 下载前的资料校验只等 GET /user，download_raw 也是毫秒级返回链接，20s 没结果就不用再等了 */

@@ -14,6 +14,7 @@ import {
   type ConnectionConfig,
 } from '../plugins/connection'
 import { whenAgentReady } from '../bootstrap'
+import { agentBinding } from './agentBinding'
 
 const settings = ref<ConnectionConfig>(loadConnectionConfig())
 const form = reactive<ConnectionConfig>({ ...settings.value })
@@ -21,19 +22,14 @@ const form = reactive<ConnectionConfig>({ ...settings.value })
 const active = computed<ResolvedConnection | null>(() => resolveConnection(settings.value))
 const formEndpoint = computed<ResolvedEndpoint | null>(() => resolveEndpoint(form))
 
-let bound = false
-function bindEvents(): void {
-  if (bound) return
-  bound = true
-  void whenAgentReady().then((ctx) => {
-    ctx.on('connection/changed', () => {
-      settings.value = ctx.connection.settings()
-    })
+const bind = agentBinding((ctx) => {
+  ctx.on('connection/changed', () => {
+    settings.value = ctx.connection.settings()
   })
-}
+})
 
 export function useConnection() {
-  bindEvents()
+  bind()
 
   async function save(next: ConnectionConfig): Promise<void> {
     const { connection } = await whenAgentReady()

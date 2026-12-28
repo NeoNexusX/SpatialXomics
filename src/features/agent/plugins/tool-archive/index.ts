@@ -4,7 +4,6 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { readBlobText } from '../attachments'
 import type { Session } from '../session'
 import { defineTool, TOOL_RESULT_CHARS_DEFAULT, TOOL_RESULT_CHARS_EVIDENCE } from '../tools'
 
@@ -17,7 +16,7 @@ export const inject = ['tools']
 async function readArchive(session: Session | undefined, id: string): Promise<string | null> {
   if (!session) return null
   try {
-    return await readBlobText(await session.storage.getArtifact(id))
+    return await (await session.storage.getArtifact(id)).text()
   } catch {
     return null
   }
@@ -43,10 +42,6 @@ export function apply(ctx: Context) {
    * 数据库结果；全文已写入会话存储）。长存档分窗返回：每次 ≤ARCHIVE_WINDOW_CHARS
    * 字符 + nextOffset 续读指针；本工具 maxResultChars 提到 Evidence 上限，读回内容
    * 不会被 ToolRuntime 再截一次。存档不存在/过期/OPFS 不可用时返回提示而非报错。
-   *
-   * 参数：
-   * - archiveId (string, 必填)：截断桩中的存档 id
-   * - offset (integer, 可选)：起始字符偏移，默认 0；用上次返回的 nextOffset 续读
    */
   ctx.tools.register(
     defineTool({
@@ -72,7 +67,7 @@ export function apply(ctx: Context) {
       },
       async execute(args, exec) {
         const offset = Math.max(0, args.offset ?? 0)
-        const text = await readArchive(exec.session, args.archiveId!)
+        const text = await readArchive(exec.session, args.archiveId)
         if (text == null) {
           return `No archived result for id "${args.archiveId}" (archive expired, OPFS unavailable, or the id is wrong).`
         }

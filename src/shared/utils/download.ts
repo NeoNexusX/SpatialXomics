@@ -18,6 +18,11 @@ export function downloadBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
+/** 下载 CSV 文本；开头的 BOM 让 Excel 按 UTF-8 打开 */
+export function downloadCsv(csv: string, filename: string): void {
+  downloadBlob(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }), filename)
+}
+
 /** 把 canvas 存成图片文件下载。type、quality 同 canvas.toBlob */
 export function downloadCanvas(
   canvas: HTMLCanvasElement,

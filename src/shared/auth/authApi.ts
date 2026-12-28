@@ -22,13 +22,8 @@ export async function usrSignupApi(usr: UsrSignup) {
 }
 
 // Send verification code endpoint
-export async function sendEmailCode(email: string, purpose: string = 'register') {
-  const payload = {
-    email: email,
-    send_time: new Date().toISOString(),
-    purpose: purpose,
-  }
-
+export async function sendEmailCode(email: string, purpose: string) {
+  const payload = { email, send_time: new Date().toISOString(), purpose }
   return unwrap(api.post('/emailsmtprequest', payload))
 }
 
@@ -45,12 +40,9 @@ export async function getCurrentUser() {
 // Logout endpoint. skipAuthRedirect: an already-expired token returning 401
 // here is expected — the 401 handler must not bounce to /login for it.
 export async function logoutApi() {
-  return unwrap(auth_api.post('/logout', null, { skipAuthRedirect: true } as any))
+  return unwrap(auth_api.post('/logout', null, { skipAuthRedirect: true }))
 }
 
-// Update user profile
-// Backend supports modifying all fields EXCEPT username and identity via POST /user_change
-// Allows password field, type-safe
-export async function updateUserProfile(data: Partial<UsrProfileUpdate>) {
+export async function updateUserProfile(data: UsrProfileUpdate) {
   return unwrap(auth_api.post('/user_change', data))
 }

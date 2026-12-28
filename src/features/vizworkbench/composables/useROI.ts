@@ -7,12 +7,14 @@ import {
 } from '@/features/vizworkbench/utils/region'
 import { hexToRgb, roiColorAt, rgbCss } from '@/features/vizworkbench/utils/regionPalette'
 import { importMask } from '@/features/vizworkbench/utils/maskExport'
+import { isSelected, toggleSelected, type Selection } from '@/features/vizworkbench/utils/selection'
 import {
   compositeMask,
   summarizeRoiMask,
   type RoiStats,
   type RoiTool,
 } from '@/features/vizworkbench/utils/roiMask'
+import { errorText } from '@/shared/utils/errorText'
 
 export const DEFAULT_ROI_OPACITY = 0.4
 
@@ -39,10 +41,8 @@ export function useROI(
   // significant memory/CPU. Every update below replaces the value.
   const confirmedROIs = shallowRef<ConfirmedROI[]>([])
   const roiOpacities = shallowRef<ReadonlyMap<string, number>>(new Map())
-  // Selected ROI ids: null = all selected (same convention as
-  // selectedKmeansIds in useOverlayData). Drives the ion-image highlight and
-  // the export mask.
-  const selectedRoiIds = shallowRef<Set<string> | null>(null)
+  /** Drives the ion-image highlight and the export mask. */
+  const selectedRoiIds = shallowRef<Selection<string>>(null)
   /** When true, the ion image shows only the pixels inside an ROI. */
   const viewingROI = shallowRef(false)
 
@@ -81,7 +81,7 @@ export function useROI(
 
   /** True when the ROI participates in the highlight and the export. */
   function isRoiSelected(id: string) {
-    return selectedRoiIds.value === null || selectedRoiIds.value.has(id)
+    return isSelected(selectedRoiIds.value, id)
   }
 
   /**
@@ -127,16 +127,12 @@ export function useROI(
     const failed: { name: string; error: string }[] = []
     for (const file of files) {
       try {
-        const { mask } = await importMask(file, {
-          expectedShape: [grid.value.shape[0], grid.value.shape[1]],
-          expectedDatasetName: datasetName,
-        })
-        const label = file.name.replace(/\.(npz|npy|csv)$/i, '') || file.name
-        if (!addROI(mask, 'imported', label))
-          throw new Error('Invalid mask file: the mask selects no pixels')
+        const mask = await importMask(file, { shape: grid.value.shape, datasetName })
+        const label = file.name.replace(/\.(npz|csv)$/i, '') || file.name
+        if (!addROI(mask, 'imported', label)) throw new Error('the mask selects no pixels')
         imported.push(file.name)
       } catch (err) {
-        failed.push({ name: file.name, error: err instanceof Error ? err.message : String(err) })
+        failed.push({ name: file.name, error: errorText(err) })
       }
     }
     return { imported, failed }
@@ -175,13 +171,11 @@ export function useROI(
     editor.reset()
   }
 
-  // ---- Selection (mirrors toggleKmeansCluster / selectAll / clearAll) ----
+  // ---- Selection ----
 
   function toggleRoiSelection(id: string) {
-    const next = new Set(selectedRoiIds.value ?? confirmedROIs.value.map((roi) => roi.id))
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    selectedRoiIds.value = next
+    const all = confirmedROIs.value.map((roi) => roi.id)
+    selectedRoiIds.value = toggleSelected(selectedRoiIds.value, id, all)
   }
 
   function selectAllRois() {
@@ -199,7 +193,6 @@ export function useROI(
   return reactive({
     editor,
     confirmedROIs,
-    roiOpacities,
     selectedRoiIds,
     viewingROI,
     roiUnionMask,

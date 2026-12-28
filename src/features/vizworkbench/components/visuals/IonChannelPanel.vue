@@ -41,7 +41,7 @@
           min="0"
           max="1"
           step="0.01"
-          :value="c.opacity ?? 1"
+          :value="c.opacity"
           :aria-label="$t('vizworkbench.channels.opacity', { mz: c.mz })"
           :disabled="!state.enabled"
           @input="state.updateChannelOpacity(c.id, +($event.target as HTMLInputElement).value)"
@@ -52,18 +52,18 @@
         <span v-if="c.loading" class="loading loading-spinner loading-xs text-base-content/50" />
         <button
           v-else-if="c.error"
-          class="text-error shrink-0"
+          class="flex shrink-0 text-error"
           :title="$t('vizworkbench.channels.loadFailed')"
           @click="state.retryChannel(c.id)"
         >
-          <SvgIcon type="warning" class="w-[1.1em] h-[1.1em]" />
+          <SvgIcon type="warning" />
         </button>
         <button
-          class="ml-auto text-base-content/50 hover:text-error shrink-0"
+          class="ml-auto flex shrink-0 text-base-content/50 hover:text-error"
           :aria-label="$t('vizworkbench.channels.remove', { mz: c.mz })"
           @click="state.removeChannel(c.id)"
         >
-          <SvgIcon type="trash" class="w-[1em] h-[1em]" />
+          <SvgIcon type="trash" />
         </button>
       </div>
     </div>
@@ -115,10 +115,10 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import SvgIcon from '@/shared/components/SvgIcon.vue'
 import MzText from '@/shared/components/MzText.vue'
 import type { IonChannelState } from '@/features/vizworkbench/composables/useIonChannels'
 import { MAX_ION_CHANNELS } from '@/features/vizworkbench/utils/ionChannelBlend'
+import { hexToRgb, rgbToHex } from '@/features/vizworkbench/utils/regionPalette'
 import { t } from '@/i18n'
 
 const props = defineProps<{
@@ -133,23 +133,8 @@ const addTitle = computed(() => {
   return t('vizworkbench.channels.addHint', { mz: currentMz.toFixed(6) })
 })
 
-function rgbToHex(color: { r: number; g: number; b: number }): string {
-  return `#${[color.r, color.g, color.b]
-    .map((value) =>
-      Math.max(0, Math.min(255, Math.round(value)))
-        .toString(16)
-        .padStart(2, '0'),
-    )
-    .join('')}`
-}
-
 function onColorInput(id: number, value: string) {
-  const hex = value.replace('#', '')
-  if (hex.length !== 6) return
-  props.state.updateChannelColor(id, {
-    r: Number.parseInt(hex.slice(0, 2), 16),
-    g: Number.parseInt(hex.slice(2, 4), 16),
-    b: Number.parseInt(hex.slice(4, 6), 16),
-  })
+  const color = hexToRgb(value)
+  if (color) props.state.updateChannelColor(id, color)
 }
 </script>

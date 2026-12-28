@@ -1,10 +1,10 @@
 /** 分析页面交给助手的数据形状（前端运行时数据的统计摘要，不含原始数组） */
 
+import type { File } from '@/features/datasets/types/dataset'
 import type { RunSummary } from '@/features/vizworkbench/types/annotation'
+import type { Polarity } from '@/shared/chem/polarity'
 
-export type { RunSummary }
-
-/** 数据集段：来自 getSharedZarrContext() 与 metadataAttrsRef */
+/** 数据集段：来自 services/zarr/zarrSharedState */
 export interface DatasetOverview {
   filename?: string
   /** 样本名（zarr metadata attrs 的 name） */
@@ -14,14 +14,13 @@ export interface DatasetOverview {
   dataMode: 'continuous' | 'processed'
   width: number
   height: number
-  /** 轴方向：'pixel' = 图模式（逐离子强度），'ion' = 谱堆叠视图 */
-  rowAxis?: 'pixel' | 'ion'
   pixelSizeHorizontal?: number
   pixelSizeVertical?: number
   /** m/z 轴范围与峰数（continuous 模式） */
   mzMin?: number
   mzMax?: number
   mzCount?: number
+  instrumentModel?: string
   analyzer?: string
   ionisationSource?: string
   polarity?: string
@@ -80,17 +79,15 @@ export interface RankWindow {
   nextOffset: number | null
 }
 
-/** 解析 offset/limit 参数为受 cap 约束的窗口（供各排名工具共用）。 */
-export function resolveRankWindow(
-  offset: number | undefined,
-  limit: number | undefined,
-  defaultLimit = 10,
-  maxLimit = 25,
-): { offset: number; limit: number } {
-  const off = Number.isFinite(offset) && offset! > 0 ? Math.floor(offset!) : 0
-  const lim =
-    Number.isFinite(limit) && limit! > 0 ? Math.min(Math.floor(limit!), maxLimit) : defaultLimit
-  return { offset: off, limit: lim }
+const DEFAULT_ROWS = 10
+const MAX_ROWS = 25
+
+/** 各排名工具的 offset/limit 参数：负的 offset 从头开始，limit 非正时用默认值，单页有上限 */
+export function resolveRankWindow(offset = 0, limit = 0): { offset: number; limit: number } {
+  return {
+    offset: Math.max(offset, 0),
+    limit: limit > 0 ? Math.min(limit, MAX_ROWS) : DEFAULT_ROWS,
+  }
 }
 
 /** 由窗口与总数构造 RankWindow 元数据。 */
@@ -123,18 +120,13 @@ export interface AnnotationRankRange {
   nextRank: number | null
 }
 
-/** 解析 rankFrom/rankTo 为受单页 cap 约束的闭区间（默认 rank 1–10）。 */
-export function resolveRankRange(
-  rankFrom: number | undefined,
-  rankTo: number | undefined,
-  defaultSize = 10,
-  maxSize = 25,
-): { rankFrom: number; rankTo: number } {
-  const from = Number.isFinite(rankFrom) && rankFrom! > 1 ? Math.floor(rankFrom!) : 1
-  const to = Number.isFinite(rankTo) && rankTo! > 0 ? Math.floor(rankTo!) : from + defaultSize - 1
+/** 解析 rankFrom/rankTo 为受单页 cap 约束的闭区间（默认 rank 1–10，单页最多 25）。 */
+export function resolveRankRange(rankFrom = 1, rankTo = 0): { rankFrom: number; rankTo: number } {
+  const from = Math.max(rankFrom, 1)
+  const to = rankTo > 0 ? rankTo : from + DEFAULT_ROWS - 1
   if (to < from)
     throw new Error(`rankTo (${to}) must be greater than or equal to rankFrom (${from})`)
-  return { rankFrom: from, rankTo: Math.min(to, from + maxSize - 1) }
+  return { rankFrom: from, rankTo: Math.min(to, from + MAX_ROWS - 1) }
 }
 
 /** 由 rank 区间与总数构造 AnnotationRankRange 元数据。 */
@@ -148,13 +140,13 @@ export function annotationRankRangeMeta(
   return { total, rankFrom, rankTo, returned, nextRank: next <= total ? next : null }
 }
 
-/** 注释行（一行 = 一个加合离子）：注释面板注册给助手的扁平视图，字段与面板的 IonAnnotation 对应 */
 /**
  * 化合物来源等级（注释库的 Origin 列）：内源 / 预期内源 / 未定 / 外源。来自库的来源信息，
  * 只决定候选先后，不是谱图证据，不计入总分
  */
 export type AnnotationOrigin = 'endogenous' | 'expected' | 'unknown' | 'exogenous'
 
+/** 注释行（一行 = 一个加合离子）：注释面板注册给助手的扁平视图，字段与面板的 IonAnnotation 对应 */
 export interface AnnotationRow {
   /** 内部行 id，仅供页面/provider 关联；助手工具不暴露，定位一律用 rank */
   id: number
@@ -263,16 +255,15 @@ export interface KmeansClusterView {
 
 /**
  * get_dataset 的 DatasetInfo（与 VizInfoPanel 各段对齐；决策 5/6）。
- * attrs 与 sourceFile 全量透传（sourceFile 由 raw 展开 + 规范字段覆盖 + 双命名排除表，
- * raw 缺失时退化为规范字段），status 归 get_page.header，不在此列。
+ * attrs 全量透传；处理状态归 get_page.header，不在此列。
  */
 export interface DatasetInfo {
   /** zarr metadata attrs 全量（含未知键） */
   attrs: Record<string, unknown>
   /** 采集元数据（useResultMeta.acquisition） */
   acquisition: Record<string, unknown>
-  /** 源数据集记录投影（排除表见方案） */
-  sourceFile: Record<string, unknown> | null
+  /** 源数据集记录，不含标识和上传登记信息 */
+  sourceFile: Partial<File> | null
   /** 处理方法列表 */
   methods: string[]
   /** 显示范围（面板 Display Range 段） */
@@ -300,7 +291,7 @@ export interface AnnotationConditions {
   tolUnit: 'ppm' | 'Da'
   cutPct: number
   spatialPct: number
-  polarityOverride: 'positive' | 'negative' | null
+  polarityOverride: Polarity | null
   adductOverrides: Record<string, unknown>
   /** 面板输入的权重比例 */
   scoreRatio: AnnotationScoreWeights
@@ -332,7 +323,6 @@ export interface AnnotationPanelState {
   dbInfo: { label: string; count: number } | null
   /** 峰统计 */
   peakStats: { axis: number; nonZero: number; kept: number } | null
-  rows: AnnotationRow[]
 }
 
 export interface AnalysisSelection {
@@ -349,12 +339,4 @@ export interface PageState {
   dataset?: DatasetOverview
   /** 当前选中离子（直接字段，不做矩阵统计；离子详情工具负责重统计） */
   selectedIon?: { mz: number; tolerance: number }
-  /** KMeans binding 概要 */
-  kmeans?: { k: number | null; clusterCount: number; selectedCount: number }
-  /** UMAP 状态概要（ready/computing；error=true 表示加载失败，区别于未加载；明细走 get_umap） */
-  umap?: { ready: boolean; computing: boolean; error: boolean }
-  /** 注释匹配条数（明细走 get_annotation） */
-  annotationCount?: number
-  /** 平均谱是否已加载（峰值明细走 get_mean_spectrum_top_peaks） */
-  meanSpectrumAvailable?: boolean
 }

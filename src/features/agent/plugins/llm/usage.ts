@@ -42,8 +42,8 @@ export interface UsageSummary extends TokenUsage {
   cacheReports: number
 }
 
-export function cacheRatio(usage?: TokenUsage): number | undefined {
-  if (usage?.cacheReadTokens === undefined) return undefined
+export function cacheRatio(usage: TokenUsage): number | undefined {
+  if (usage.cacheReadTokens === undefined) return undefined
   const input = totalInputTokens(usage)
   return input > 0 ? usage.cacheReadTokens / input : undefined
 }

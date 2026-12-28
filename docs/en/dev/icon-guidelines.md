@@ -9,8 +9,19 @@ Application icons are rendered through Iconify. The repository bundles the used 
 Prefer the globally registered `SvgIcon` for common business icons. Its `type` is a key from `ICON_MAP` in `src/shared/components/svgIcons.ts` and is checked by TypeScript.
 
 ```vue
-<SvgIcon type="warning" class="h-5 w-5 text-warning" />
+<SvgIcon type="warning" class="text-warning" />
 ```
+
+An icon follows the surrounding text size, 1.125em by default (the rule is in the base layer of `src/style.css`). For another size write `size-*` directly, using the same value for the same situation:
+
+| Situation                                           | Class                  |
+| --------------------------------------------------- | ---------------------- |
+| Icon next to text                                   | none, keep the default |
+| Icon-only 24 px button (`btn-xs`)                   | `size-4` (16 px)       |
+| Icon-only button of 32 px or more (`btn-sm` and up) | `size-5` (20 px)       |
+| Large icon in an empty or failed state              | around `size-[2em]`    |
+
+daisyUI gives `.btn-*` and `.alert` a fixed font size that does not scale with the viewport. When the icon should grow with its text, put a `kawaru-text-*` class on the icon or its wrapper. Do not use text characters such as `✓`, `ℹ` or `✕` as icons; they look different on each system.
 
 Add an icon to `ICON_MAP` when it is reused or when business code should not depend on a concrete icon-library name.
 

@@ -30,6 +30,7 @@ import {
   type StoredSessionInfo,
 } from '../session-persistence'
 import { withLiveTranscript } from '../session-transcript'
+import { errorText } from '@/shared/utils/errorText'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -84,8 +85,7 @@ export class AgentRuntime extends Service implements Agent {
   async ready(): Promise<void> {
     if (this.disposed) throw new Error('Agent is disposed')
     await this.transition
-    this.opening ??= this.open('last')
-    await this.opening
+    await (this.opening ?? this.reopen())
   }
 
   private async restore(storage: SessionStorage): Promise<Session> {
@@ -113,8 +113,8 @@ export class AgentRuntime extends Service implements Agent {
     return this.ctx.sessionPersistence.open(this.ctx.analysisBinding.datasetId(), target)
   }
 
-  private async open(target: SessionTarget): Promise<void> {
-    const storage = await this.openStorage(target)
+  private async openLast(): Promise<void> {
+    const storage = await this.openStorage('last')
     try {
       this.attach(await this.restore(storage))
     } catch (error) {
@@ -122,6 +122,11 @@ export class AgentRuntime extends Service implements Agent {
       this.publish()
       throw error
     }
+  }
+
+  /** 打开上次的对话 */
+  private reopen(): Promise<void> {
+    return (this.opening = this.openLast())
   }
 
   snapshot(): AgentSnapshot {
@@ -133,15 +138,12 @@ export class AgentRuntime extends Service implements Agent {
     if (this.changing) phase = 'restoring'
     if (this.storageError || session?.hasUnstoredBatch) phase = 'storage-error'
     if (this.disposed) phase = 'disposed'
-    const projected = session
-      ? this.ctx.sessionProjections.viewOf<AgentSnapshot['messages']>(session, 'transcript')
-      : undefined
-    const questions = session
-      ? this.ctx.sessionProjections.viewOf<QuestionRecords>(session, 'userQuestions')
-      : undefined
-    const messages = withLiveTranscript(projected ?? [], driver?.live).map((item) => ({
-      ...item,
-    }))
+    const view = <V>(key: string) => session && this.ctx.sessionProjections.viewOf<V>(session, key)
+    const questions = view<QuestionRecords>('userQuestions')
+    const messages = withLiveTranscript(
+      view<AgentSnapshot['messages']>('transcript') ?? [],
+      driver?.live,
+    ).map((item) => ({ ...item }))
     const figures = session ? sessionFigures(session) : []
     for (const message of messages) {
       if (message.attachments?.length)
@@ -169,15 +171,9 @@ export class AgentRuntime extends Service implements Agent {
       messages,
       error: this.storageError ?? this.actionError ?? driver?.error ?? null,
       ...(session ? { figures } : {}),
-      pressure: session
-        ? this.ctx.sessionProjections.viewOf<ContextPressure>(session, 'contextPressure')
-        : undefined,
-      tokenUsage: session
-        ? this.ctx.sessionProjections.viewOf<UsageSummary>(session, 'tokenUsage')
-        : undefined,
-      instructions: session
-        ? this.ctx.sessionProjections.viewOf<Instructions>(session, 'instructions')
-        : undefined,
+      pressure: view<ContextPressure>('contextPressure'),
+      tokenUsage: view<UsageSummary>('tokenUsage'),
+      instructions: view<Instructions>('instructions'),
       ...(questions && Object.keys(questions).length ? { questions } : {}),
     }
   }
@@ -269,8 +265,7 @@ export class AgentRuntime extends Service implements Agent {
         accepted = await this.driver!.send(plan)
         return accepted
       } catch (error) {
-        if (!controller.signal.aborted)
-          this.actionError = error instanceof Error ? error.message : String(error)
+        if (!controller.signal.aborted) this.actionError = errorText(error)
         return false
       } finally {
         // A failed log append can still be retried with the same artifact ids.
@@ -311,7 +306,7 @@ export class AgentRuntime extends Service implements Agent {
         system: this.renderPrompt(binding),
       })
     } catch (error) {
-      this.actionError = error instanceof Error ? error.message : String(error)
+      this.actionError = errorText(error)
       this.publish()
       return false
     }
@@ -379,8 +374,7 @@ export class AgentRuntime extends Service implements Agent {
         try {
           await this.ctx.sessionPersistence.remove(scope, id)
         } finally {
-          this.opening = this.open('last')
-          await this.opening
+          await this.reopen()
         }
       })
     })
@@ -399,10 +393,7 @@ export class AgentRuntime extends Service implements Agent {
           )
           await this.swapTo({ id })
         } catch (error) {
-          if (vacated && !this.session) {
-            this.opening = this.open('last')
-            await this.opening
-          }
+          if (vacated && !this.session) await this.reopen()
           throw error
         }
       }),
@@ -440,10 +431,7 @@ export class AgentRuntime extends Service implements Agent {
     return this.enqueue(async () => {
       try {
         await this.closeSession()
-        if (!this.disposed) {
-          this.opening = this.open('last')
-          await this.opening
-        }
+        if (!this.disposed) await this.reopen()
       } catch (error) {
         this.storageError = String(error)
       }

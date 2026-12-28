@@ -20,12 +20,7 @@ const DESCRIPTION_MAX_LENGTH = metadataMaxLength('description') ?? Number.POSITI
  * 草稿差量（buildMetadataPatch）决定提交内容——只发变化的字段（exclude_unset 语义），
  * 没有变化时 Save 禁用。与创建页共用 metadataPatch 的差量语义。
  */
-export function useCollectionEdit(options: {
-  /** 当前详情（useCollectionDetail 的 detail），编辑基线来自它 */
-  detail: Ref<CollectionDetail | null>
-  /** 保存成功后回写详情（通常是 applyDetail） */
-  onSaved: (detail: CollectionDetail) => void
-}) {
+export function useCollectionEdit(detail: Ref<CollectionDetail | null>) {
   const { showToast } = useToast()
 
   const editing = ref(false)
@@ -38,7 +33,7 @@ export function useCollectionEdit(options: {
    * 顶层字段是权威值（metadata.name 可能是旧值），与只读面板展示的同源。
    */
   function baseline(): CollectionMetadata | null {
-    const d = options.detail.value
+    const d = detail.value
     if (!d) return null
     return { ...d.metadata, name: d.name, description: d.description ?? '' }
   }
@@ -95,12 +90,11 @@ export function useCollectionEdit(options: {
     saving.value = true
     validationError.value = ''
     try {
-      const next = await updateCollection(options.detail.value!.publicId, patch)
+      detail.value = await updateCollection(detail.value!.publicId, patch)
       showToast(t('common.feedback.updated'), 'success')
-      options.onSaved(next)
       editing.value = false
       draft.value = null
-    } catch (err: any) {
+    } catch (err) {
       // 留在编辑态，草稿不丢，用户改完可直接重试
       showToast(collectionErrorMessage(err, t('common.feedback.updateFailed')), 'error')
     } finally {

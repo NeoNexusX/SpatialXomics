@@ -1,16 +1,10 @@
-import { Context } from '@deepseek-ai/cordis'
 import { afterEach, expect, it, vi } from 'vitest'
-import { searchExa, searchExaResults } from '../exa'
+import { searchExa } from '../exa'
 import * as plugin from '../index'
-import { ToolRuntime } from '../../tools'
-import { SystemPrompt } from '../../system-prompt'
+import { runTool, toolContext } from '../../../__tests__/toolContext'
 
 const signal = () => new AbortController().signal
-const contexts: Context[] = []
-afterEach(async () => {
-  vi.unstubAllGlobals()
-  for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
-})
+afterEach(() => vi.unstubAllGlobals())
 
 function mockReply(result: unknown, sse = false) {
   const fetcher = vi.fn(async (_url: string, init?: RequestInit) => {
@@ -185,21 +179,12 @@ it('rejects malformed and oversized provider responses', async () => {
 })
 
 it('registers a callable tool with only query and result-count parameters and unloads it', async () => {
-  const ctx = new Context()
-  contexts.push(ctx)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  const fiber = ctx.plugin(plugin)
-  await fiber
+  const ctx = await toolContext()
+  const fiber = await ctx.plugin(plugin)
   const tool = () => ctx.tools.list().find((item) => item.name === 'exa_web_search')
   expect(Object.keys(tool()!.parameters.properties)).toEqual(['query', 'maxResults'])
   mockReply({ content: [{ type: 'text', text: 'URL: https://example.org' }] })
-  const result = await ctx.tools.execute({
-    name: 'exa_web_search',
-    callId: 'a',
-    arguments: { query: 'official MSI methods' },
-    signal: signal(),
-  })
+  const result = await runTool(ctx, 'exa_web_search', { query: 'official MSI methods' })
   expect(result).toMatchObject({
     isError: false,
     content: expect.stringContaining('https://example.org'),
@@ -235,60 +220,11 @@ it('preserves provider notices when rendering structured source evidence', async
   expect(await searchExa('q', 3, signal())).toContain('Note: Query restriction was relaxed')
 })
 
-it('searchExaResults parses text-block replies when structuredContent is absent (anonymous endpoint)', async () => {
-  // Live shape of the anonymous mcp.exa.ai endpoint (verified 2026-11-10):
-  // no structuredContent at all; results live as rendered text blocks with
-  // "Title:/URL:/Published:/Highlights:" lines.
-  mockReply({
-    content: [
-      {
-        type: 'text',
-        text: [
-          'Title: Human Metabolome Database: Caffeine (HMDB0001847)',
-          'URL: https://www.hmdb.ca/metabolites/HMDB0001847',
-          'Published: N/A',
-          'Author: N/A',
-          'Highlights:',
-          'Caffeine is a methyl xanthine alkaloid.',
-        ].join('\n'),
-      },
-      {
-        type: 'text',
-        text: [
-          'Title: Duplicate view',
-          'URL: https://www.hmdb.ca/metabolites/HMDB0001847?view=1',
-          'Published: N/A',
-        ].join('\n'),
-      },
-      {
-        type: 'text',
-        text: [
-          'Title: Unrelated',
-          'URL: https://example.org/other',
-          'Highlights: not HMDB',
-        ].join('\n'),
-      },
-    ],
-  })
-  const results = await searchExaResults('caffeine', 5, signal())
-  // Query-string duplicates collapse onto the canonical doc; first title wins.
-  expect(results).toEqual([
-    expect.objectContaining({
-      url: 'https://www.hmdb.ca/metabolites/HMDB0001847',
-      title: 'Human Metabolome Database: Caffeine (HMDB0001847)',
-    }),
-    expect.objectContaining({ url: 'https://example.org/other', title: 'Unrelated' }),
-  ])
-  expect(results[0]!.excerpt).toContain('methyl xanthine')
-  // N/A publication dates are dropped rather than surfaced as data.
-  expect(results[0]!.publishedDate).toBeUndefined()
-})
-
-it('searchExaResults still throws when a non-empty structured branch yields no usable rows', async () => {
+it('throws when every structured result has an unusable URL', async () => {
   mockReply({
     structuredContent: { results: [{ url: 'javascript:alert(1)', title: 'unsafe' }] },
   })
-  await expect(searchExaResults('q', 3, signal())).rejects.toThrow('no usable HTTP(S)')
+  await expect(searchExa('q', 3, signal())).rejects.toThrow('no usable HTTP(S)')
 })
 
 it('feeds Exa results back to the model through the production agent tool loop', async () => {

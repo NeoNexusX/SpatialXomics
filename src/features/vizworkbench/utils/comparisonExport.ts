@@ -1,22 +1,18 @@
-/**
- * 区域比较结果的差异离子导出（临时功能）。
- *
- * 导出 A-only / B-only / A-enriched / B-enriched（即除 shared 外的全部差异
- * 类别）且已注释到的离子：比较行的 ionIndex 即平均谱轴下标，与
- * IonAnnotation.axisIndex 同空间，按轴下标精确匹配；processed 分箱模式下
- * ionIndex 是箱号，退回按 m/z 最近邻（20 ppm）匹配。一个峰上的多个注释
- * 解释（同量异位等）各占一行。
- */
+/** 区域比较的 CSV 导出：两组有差异（非 shared）且注释到的离子，一个峰有多个注释时各占一行。 */
 
-import type { IonComparison } from '@/features/vizworkbench/composables/useRegionComparison'
 import type { IonAnnotation, Molecule } from '@/features/vizworkbench/types/annotation'
+import { toCsv } from '@/features/vizworkbench/utils/annotation/csv'
 import {
   adductLabel,
   candidateCells,
-  csvCell,
   csvNumber,
   moleculeName,
 } from '@/features/vizworkbench/utils/annotation/format'
+import {
+  orientRatio,
+  type ComparisonCategory,
+  type IonComparison,
+} from '@/features/vizworkbench/utils/regionComparison'
 
 const CSV_HEADER = [
   'Category',
@@ -35,77 +31,52 @@ const CSV_HEADER = [
   'q',
 ]
 
-/** 比值列与界面同口径：富集方做分子，值 >= 1，方向用 A/B 或 B/A 标明。 */
-function orientedPair(
-  v: number,
-): { value: string; direction: 'A/B' | 'B/A' } {
-  if (v === Infinity || v === 0) return { value: 'inf', direction: v === Infinity ? 'A/B' : 'B/A' }
-  return { value: (v >= 1 ? v : 1 / v).toFixed(2), direction: v >= 1 ? 'A/B' : 'B/A' }
-}
-
-/** Category 列展示词，与结果表格 / i18n 完全同词。 */
-const CATEGORY_LABEL: Record<string, string> = {
+const CATEGORY_LABEL: Record<ComparisonCategory, string> = {
   'a-only': 'A only',
   'b-only': 'B only',
   'a-enriched': 'A enriched',
   'b-enriched': 'B enriched',
+  shared: 'Shared',
 }
 
+/** 比值和方向两列，与表格同口径：较大的一方做分子 */
+function ratioCells(ratio: number): [string, string] {
+  const { value, direction } = orientRatio(ratio)
+  return [Number.isFinite(value) ? value.toFixed(2) : 'inf', direction]
+}
+
+/** 离子与注释都用平均谱的轴下标，按下标对应 */
 export function buildComparisonCsv(
   results: IonComparison[],
-  ions: IonAnnotation[],
+  annotations: IonAnnotation[],
   molecules: Map<number, Molecule>,
 ): { csv: string; count: number } {
   const byAxis = new Map<number, IonAnnotation[]>()
-  for (const ion of ions) {
-    const list = byAxis.get(ion.axisIndex)
-    if (list) list.push(ion)
-    else byAxis.set(ion.axisIndex, [ion])
+  for (const annotation of annotations) {
+    const samePeak = byAxis.get(annotation.axisIndex)
+    if (samePeak) samePeak.push(annotation)
+    else byAxis.set(annotation.axisIndex, [annotation])
   }
 
-  /** processed 分箱模式的 m/z 兜底匹配：最近的注释峰，20 ppm 内 */
-  const nearestByMz = (mz: number): IonAnnotation[] => {
-    const tol = mz * 20e-6
-    let best: IonAnnotation | null = null
-    let bestErr = Infinity
-    for (const ion of ions) {
-      const err = Math.abs(ion.obsMz - mz)
-      if (err < bestErr) {
-        bestErr = err
-        best = ion
-      }
-    }
-    return best && bestErr <= tol ? [best] : []
-  }
-
-  const lines = [CSV_HEADER.join(',')]
-  let count = 0
-  for (const row of results) {
-    if (row.category === 'shared') continue
-    const matches = byAxis.get(row.ionIndex) ?? nearestByMz(row.mz)
-    if (!matches.length) continue
-    const det = orientedPair(row.detRatio)
-    const inten = orientedPair(row.ratio)
-    for (const ion of matches) {
-      const m = molecules.get(ion.moleculeId)
-      const cells = [
-        CATEGORY_LABEL[row.category] ?? row.category,
-        csvCell(moleculeName(m)),
-        ...candidateCells(m),
-        csvCell(m?.formula ?? ''),
-        csvCell(adductLabel(ion.adduct)),
-        csvNumber(row.mz, 6),
-        csvNumber(ion.errPpm, 3),
-        det.value,
-        det.direction,
-        inten.value,
-        inten.direction,
-        csvNumber(ion.scores.total, 4),
-        csvNumber(ion.q, 4),
-      ]
-      lines.push(cells.join(','))
-      count++
-    }
-  }
-  return { csv: lines.join('\r\n'), count }
+  const rows = results
+    .filter((ion) => ion.category !== 'shared')
+    .flatMap((ion) =>
+      (byAxis.get(ion.ionIndex) ?? []).map((annotation) => {
+        const molecule = molecules.get(annotation.moleculeId)
+        return [
+          CATEGORY_LABEL[ion.category],
+          moleculeName(molecule),
+          ...candidateCells(molecule),
+          molecule?.formula ?? '',
+          adductLabel(annotation.adduct),
+          csvNumber(ion.mz, 6),
+          csvNumber(annotation.errPpm, 3),
+          ...ratioCells(ion.detRatio),
+          ...ratioCells(ion.ratio),
+          csvNumber(annotation.scores.total, 4),
+          csvNumber(annotation.q, 4),
+        ]
+      }),
+    )
+  return { csv: toCsv([CSV_HEADER, ...rows]), count: rows.length }
 }

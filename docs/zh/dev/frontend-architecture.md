@@ -7,7 +7,7 @@
 - `src/app`：应用外壳和全局入口组件。
 - `src/views`：路由页面，组装 feature 能力；已有页面可能包含少量页面协调逻辑。
 - `src/shared`：不属于单一业务模块的 HTTP、认证、配置、通用组件、composable、类型和工具。
-- `src/features/<module>`：按业务拆分的模块，按需包含 `api`、`components`、`composables`、`constants`、`mappers`、`services`、`stores`、`types`、`utils`。当前模块：`agent`、`auth`、`collections`、`databases`、`datasets`、`home`、`upload`、`users`、`vizworkbench`、`workspace`。
+- `src/features/<module>`：按业务拆分的模块，按需包含 `api`、`components`、`composables`、`constants`、`mappers`、`services`、`stores`、`types`、`utils`。当前模块：`agent`、`auth`、`collections`、`databases`、`datasets`、`home`、`license`、`news`、`upload`、`users`、`vizworkbench`、`workspace`。
 - `src/i18n`：全站 vue-i18n 实例、类型定义和语言包。语言包按 `locales/{locale}/{namespace}.json` 组织，core 命名空间（`common`、`auth`）启动时加载，feature 命名空间随路由懒加载。
 - `src/services`：多个 feature 共同使用、且与基础设施紧密相关的读取与客户端能力——Zarr（含 HTTP 读取客户端 zarrFetch）、聚类和 PubChem。
 - `src/router`：路由声明和认证/权限守卫。
@@ -23,6 +23,34 @@
 
 这些是维护约定，不是全部由工具强制的规则。当前 ESLint 的架构规则只明确禁止旧根目录别名，如 `@/components/*`、`@/composables/*`、`@/utils/*`、`@/stores/*`、`@/types/*`、`@/constants/*`；它不会自动阻止所有跨 feature 引用。`src/features/agent` 另有一组插件边界规则，见下文。
 
+## 复用清单
+
+写新页面或新列表前先查这张表，不够用时扩展已有的，不要另写一份相近的实现。除注明外都在 `src/shared`。
+
+| 需要 | 使用 |
+| --- | --- |
+| 分页列表的请求、翻页、每页数量和过期响应 | `usePagedList`，页脚用 `PaginationFooter` |
+| 管理类表格（表头、骨架行、空态、分页） | `DataTable` |
+| 列表工具栏 | `ListToolbar`、`SearchInput`、`FilterMenu`、`SortSelect` |
+| 加载失败提示与重试、整块状态页 | `LoadErrorAlert`、`StateCard` |
+| 状态徽标 | `StatusBadge` |
+| 文件名、含 *m/z* 的文字 | `FileName`、`MzText` |
+| 列表里的一行数据集 | `features/datasets` 的 `DatasetRow` |
+| 是否手机或平板（与窗口宽度无关） | `useMobileDevice` |
+| 确认弹窗、删除流程 | `ConfirmDialog`、`useConfirmDelete` |
+| 表单控件 | `IconInput`、`IconSelect`、`SelectWithOther`、`TagInput` |
+| 表单校验和账号字段规则 | `features/auth` 的 `useFormValidation`、`validationRules.ts` |
+| 点按钮选择本地文件 | VueUse 的 `useFileDialog` |
+| 其他异步请求的先后顺序 | `useLatestRequest` |
+| 错误文字、HTTP 状态码、是否为主动取消 | `errorText`、`httpStatus`、`isAbortError` |
+| 数字、字节、日期、像素尺寸的显示 | `utils/format.ts` |
+| 下载、复制 | `utils/download.ts`、`useCopyToClipboard` |
+| 拖拽跟踪、弹层定位 | `usePointerDrag`、`useAnchoredPosition` |
+| `localStorage` 中的 JSON | `utils/jsonStorage.ts` |
+| 数据集元数据字段的名称和顺序 | `features/datasets/constants/fileMetadataFields.ts` |
+| 极性的不同写法归一 | `chem/polarity.ts` 的 `normalizePolarity` |
+| 多个功能都用到的界面文案 | `common.json`，例如 `common.action.*`、`common.state.*` |
+
 ## 状态边界
 
 - 临时 UI 状态放在组件内。
@@ -37,14 +65,14 @@
 
 - 上传 ZIP/MD5 在 `src/workers/zip-compress.worker.ts` 执行。
 - 注释（库 CSV 解析、特征峰匹配、打分、FDR、空间评分计算）和 KMeans 分别在 `vizworkbench` 的 Worker 中执行（`utils/annotation/annotation.worker.ts`、`kmeans.worker.ts`）；注释用到的离子图由主线程从 Zarr 读取后交给 Worker。
-- Zarr 由 `zarrFetch` 读取：`GET /processes/{run_id}/zarr` 返回 zarr 根目录的 CDN URL（`zarr_url`，域名取后端 `oss_cdn_domain`，与 RAW 下载共用，按环境配置），对象地址 = 根 URL + zarr 内相对路径，按元数据和 chunk 读取完整对象（普通 GET，不带凭证，没有发送 Range 请求）。`zarr.json` 每次回验（`cache: 'no-cache'`），chunk 走浏览器 HTTP 缓存；CDN 域名需配置 CORS（`Access-Control-Allow-Origin`）。
+- Zarr 由 `zarrFetch` 读取：`GET /processes/{public_id}/zarr` 返回 zarr 根目录的 CDN URL（`zarr_url`，域名取后端 `oss_cdn_domain`，与 RAW 下载共用，按环境配置），对象地址 = 根 URL + zarr 内相对路径 + `?sxauth={access_token}`。同一个 Run 的元数据和 chunk 共用目录凭证，按 `refresh_at` 合并续签请求。`zarr.json` 每次回验（`cache: 'no-cache'`），chunk 走浏览器 HTTP 缓存；CDN 域名需配置 CORS（`Access-Control-Allow-Origin`）。
 - 首图同时读取根信息、坐标和数据布局。processed 只需 TIC 和坐标，continuous 使用共享 m/z 轴、当前离子切片和坐标。若 `spectra` 元数据等待超过 300 ms，开始并行检查 `ion_image`。首图就绪后再加载描述信息和平均谱。像素谱、连续数据的 TIC 归一化和 UMAP 由用户操作触发。
 - 连续数据的选峰和已显示图像分开管理。谱图选择线和注释高亮跟随 `selectedMzIndex`。图像成功后，`loadedIonImage` 一次更新索引、轴上 m/z、实际积分半窗（Da）和矩阵。换峰失败会保留上张图。ROI 和助手的当前离子统计使用同一份显示矩阵，TIC 归一化只在因子就绪后生效。
 - 主数据和 UMAP 在当前工作台按根 URL 共用 `ZarrReader`。zarrita 解析 Zarr v3，稀疏数据块缺失时使用 `fill_value`，索引、坐标、共享轴、统计和 UMAP 缺块时报错。重试可复用仍在内存中的已完成块。最后一个订阅者取消时中断共享请求。离开工作台会终止 Worker、取消任务并释放数据，不持久化 Run。
 - `public/config.json` 中的 `zarr` 默认限制全页 64 个并发请求，其中后台最多 32 个。超时配置以毫秒为单位，下限为 20 秒。首图总时限（`initialLoadTimeoutMs`）默认 120 秒，覆盖获取地址、读取数据和重试。首图就绪后独立加载的平均谱不受该时限约束。
 - 所有 `zarr.json`（包括平均谱和 UMAP 的元数据）使用 `metadataTimeoutMs`。它与交互块（`interactiveTimeoutMs`）、平均谱块（`meanSpectrumTimeoutMs`）和 UMAP 块（`umapTimeoutMs`）的单次空闲时限都默认为 35 秒。其余后台块（`backgroundTimeoutMs`）默认为 45 秒。空闲计时从发起请求开始，收到响应头或新数据后重置。每次尝试最长为空闲时限的 4 倍，临时故障最多重试两次，UMAP 最多一次。读取离子图的助手工具总时限为 120 秒。
 - 每个读取器的解码块 LRU 默认和上限均为 512 MiB，按需占用。整数组、索引、图像和 Worker 的临时内存另计。最多两个 Worker 分担解压、坐标映射、离子累加和区域统计。离子累加每批最多 8 个切片，区域扫描默认同时读取 16 个位置，按所选像素的 offsets 定位谱，预计下载量超过 2 GiB 时等待用户确认。
-- RAW 下载由 `downloadHelper` 完成：`GET /files/{public_id}/download_raw`（必须登录，只走 `auth_api`）返回 imzML + ibd 的免签 CDN 直链，每个链接在独立的隐藏 iframe 里打开，避免后一个下载打断前一个。下载靠 CDN 返回的 `Content-Disposition: attachment` 触发；CDN 返回错误页时 iframe 内静默失败，页面无法感知。
+- RAW 下载由 `downloadHelper` 完成：`GET /files/{public_id}/download_raw`（必须登录，只走 `auth_api`）返回 imzML + ibd 的限时签名 CDN 直链，每个链接在独立的隐藏 iframe 里打开，避免后一个下载打断前一个。下载靠 CDN 返回的 `Content-Disposition: attachment` 触发；CDN 返回错误页时 iframe 内静默失败，页面无法感知。
 - UMAP 由后端生成；KMeans 是基于 UMAP embedding 的本地计算。不要把两者描述为同一个后端任务。
 
 <ArchDiagram name="upload-architecture" title="上传与续传" />
@@ -60,6 +88,14 @@
 字号从 `--kawaru-fs` 基准出发，分为 `kawaru-text-*` 数字档位和具名曲线；界面语言通过 `html lang` 影响中文字体合成。
 
 <ArchDiagram name="text-size-architecture" title="字号与语言适配" />
+
+## 窄屏排版
+
+放不下时换排版，不缩小图片：从上到下依次是名称、图片、文字、操作。
+
+- 卡片按自身宽度换，用 `@container` 和 `@lg:` 这类容器断点，如 `DatasetCard`。平板上列表是两列，每张卡片和手机上一样窄，按窗口宽度判断会选错排版。
+- 占满整页宽度的列表按窗口断点换，如 `DatasetRow` 的 `stack`。
+- 限制名称行数用 `line-clamp-*`，不用 `truncate`：`FileName` 里的 `<wbr>` 在 `truncate` 下仍会换行。
 
 ## SXO-Harness 的插件结构
 

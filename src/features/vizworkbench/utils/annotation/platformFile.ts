@@ -6,19 +6,17 @@
  * 或大小与后端探测值不一致时才重新拉取。
  *
  * 注意两个「必须发生在用户点击手势内」的调用：showSaveFilePicker 与
- * requestPermission（浏览器只认 transient activation）。调用方应在点击后的第一时间
- * 调用 {@link prepare} 一类的入口，不要先 await 网络。
+ * requestPermission（浏览器只认 transient activation），调用前不要先 await 网络。
  *
  * TS 的 lib.dom 只声明了 handle/createWritable，picker 与权限方法在此补声明。
  */
 
-/** 「另存为」对话框的起始位置：系统常见目录的知名名称（Chromium 支持） */
-export type SaveStartIn = 'downloads' | 'desktop' | 'documents' | 'pictures'
+import { isAbortError } from '@/shared/utils/abortError'
 
 interface SaveFilePickerOptions {
   suggestedName?: string
-  /** 对话框默认定位到的目录；不填则用浏览器上次记住的位置 */
-  startIn?: SaveStartIn
+  /** 对话框默认定位到的系统目录；不填则用浏览器上次记住的位置 */
+  startIn?: 'downloads'
   types?: { description?: string; accept: Record<string, string[]> }[]
 }
 
@@ -42,33 +40,18 @@ export function supportsFileHandles(): boolean {
   return typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function'
 }
 
-/** 用户取消对话框时的异常（各浏览器可能抛 DOMException 或普通对象） */
-function isAbortError(e: unknown): boolean {
-  return (
-    (e instanceof DOMException && e.name === 'AbortError') ||
-    (e as { name?: string })?.name === 'AbortError'
-  )
-}
-
 /**
  * 弹「另存为」对话框拿文件句柄；用户取消返回 null。
  * 必须在点击手势内调用（浏览器要求 transient activation）。
  *
- * startIn 默认 'downloads'：对话框直接定位到系统下载文件夹，用户点一次「保存」
- * 即可。浏览器不允许网页静默写入下载目录，这一步确认无法绕过（确认过一次后
- * 句柄被记住，后续复用文件时不再弹）。
- *
- * 旧版 Chromium 不认识 startIn 的目录名字符串（会在弹窗前抛 TypeError），
- * 此时去掉 startIn 重试一次，保证对话框照常弹出（只是回到浏览器默认位置）。
+ * 对话框直接定位到系统下载文件夹。旧版 Chromium 不认识 startIn 的目录名（会在弹窗前
+ * 抛 TypeError），此时去掉它重试一次，对话框回到浏览器默认位置。
  */
-export async function pickSaveHandle(
-  suggestedName: string,
-  startIn: SaveStartIn = 'downloads',
-): Promise<FileSystemFileHandle | null> {
+export async function pickSaveHandle(suggestedName: string): Promise<FileSystemFileHandle | null> {
   if (!supportsFileHandles()) return null
   const types = [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }]
   try {
-    return await window.showSaveFilePicker!({ suggestedName, startIn, types })
+    return await window.showSaveFilePicker!({ suggestedName, startIn: 'downloads', types })
   } catch (e) {
     if (isAbortError(e)) return null
     console.warn('showSaveFilePicker with startIn failed, retrying without it:', e)

@@ -17,7 +17,6 @@ import { api, auth_api } from '@/shared/api/httpClient'
 import {
   createProcess,
   deleteFile,
-  getDownloadMetadata,
   getDownloadRaw,
   getFileMetadata,
   patchFileMetadata,
@@ -39,16 +38,12 @@ beforeEach(() => {
   getTokenMock.mockReset()
 })
 
-// 文件域对外只用 16 位 public_id；数字 file_id 仅存在于旧分享链接的 legacy 分支
 describe('datasetApi file paths (public_id)', () => {
   it('builds every auth path from the public id as-is', async () => {
     getTokenMock.mockReturnValue('token')
     authGet.mockResolvedValue({ data: {} })
-    await getDownloadMetadata(PID)
-    expect(authGet).toHaveBeenCalledWith(`/files/${PID}/download`)
-
     await getFileMetadata(PID)
-    expect(authGet).toHaveBeenCalledWith(`/files/${PID}/metadata`)
+    expect(authGet).toHaveBeenCalledWith(`/files/${PID}/metadata`, {})
 
     await getDownloadRaw(PID)
     expect(authGet).toHaveBeenCalledWith(`/files/${PID}/download_raw`)
@@ -71,7 +66,7 @@ describe('datasetApi file paths (public_id)', () => {
     getTokenMock.mockReturnValue('token')
     authGet.mockResolvedValue({ data: {} })
     await getFileMetadata(PID)
-    expect(authGet).toHaveBeenCalledWith(`/files/${PID}/metadata`)
+    expect(authGet).toHaveBeenCalledWith(`/files/${PID}/metadata`, {})
 
     // 匿名 → api + skipAuthRedirect：401 不触发全局跳登录，由页面就地引导
     getTokenMock.mockReturnValue(undefined)
@@ -82,7 +77,7 @@ describe('datasetApi file paths (public_id)', () => {
   })
 
   it('patches numeric and text metadata and returns the updated file body', async () => {
-    const patch = { mz: 300.5, pixel_size_horizontal: 0, organism: '', analyzer: 'timsTOF fleX' }
+    const patch = { mz: 300.5, pixel_size_horizontal: 0, organism: '', instrument_model: 'timsTOF fleX', analyzer: 'Q-TOF' }
     const updated = { public_id: PID, filename: 'brain.imzML', ...patch }
     authPatch.mockResolvedValue({ data: updated })
 
@@ -92,7 +87,7 @@ describe('datasetApi file paths (public_id)', () => {
   })
 
   it('creates processes with file_public_id and no numeric conversion', async () => {
-    authPost.mockResolvedValue({ data: {} })
+    authPost.mockResolvedValue({ data: { public_id: '0AbC12345678XyZ9', status: 'processing' } })
 
     await createProcess({ file_public_id: PID, algorithms: { noise_reduction: {} } })
     expect(authPost).toHaveBeenCalledWith('/processes', {

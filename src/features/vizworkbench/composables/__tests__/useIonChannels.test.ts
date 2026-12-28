@@ -1,5 +1,5 @@
-import { beforeAll, describe, expect, it } from 'vitest'
-import { nextTick, ref } from 'vue'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { effectScope, nextTick, ref, type EffectScope } from 'vue'
 import { loadCoreMessages, loadFeatureMessages } from '@/i18n'
 import { useToast } from '@/shared/composables/useToast'
 import { useIonChannels, type IonChannelDeps } from '../useIonChannels'
@@ -38,6 +38,14 @@ function makeDeps(overrides: Partial<IonChannelDeps> = {}) {
   return { deps, calls, pending }
 }
 
+let scope: EffectScope
+
+/** The channel state as a page holds it; `scope.stop()` is leaving that page. */
+function setup(deps: IonChannelDeps) {
+  scope = effectScope()
+  return scope.run(() => useIonChannels(deps))!
+}
+
 const m = (v = 1) => new Float32Array([v, v, v, v])
 
 /** Let the loader's .then/.catch callbacks run. */
@@ -48,14 +56,15 @@ const flush = async () => {
 }
 
 describe('useIonChannels', () => {
+  afterEach(() => scope.stop())
+
   it('assigns channel colors in order', () => {
     const { deps, pending } = makeDeps()
-    const c = useIonChannels(deps)
+    const c = setup(deps)
 
     for (let i = 0; i < 3; i++) {
       deps.currentMzIndex.value = 100 + i
-      const res = c.addCurrentMz()
-      expect(res.ok).toBe(true)
+      expect(c.addCurrentMz()).toBe(true)
       pending[i]!.resolve(m())
     }
 
@@ -65,31 +74,32 @@ describe('useIonChannels', () => {
 
   it('rejects more than the maximum number of channels', () => {
     const { deps, pending } = makeDeps()
-    const c = useIonChannels(deps)
+    const c = setup(deps)
 
     for (let i = 0; i < MAX_ION_CHANNELS; i++) {
       deps.currentMzIndex.value = i
-      expect(c.addCurrentMz().ok).toBe(true)
+      expect(c.addCurrentMz()).toBe(true)
       pending[i]!.resolve(m())
     }
     deps.currentMzIndex.value = 999
-    expect(c.addCurrentMz()).toEqual({ ok: false, reason: 'full' })
+    expect(c.addCurrentMz()).toBe(false)
+    expect(c.canAdd).toBe(false)
     expect(c.channels).toHaveLength(MAX_ION_CHANNELS)
   })
 
   it('rejects a duplicate m/z index', () => {
     const { deps, pending, calls } = makeDeps()
-    const c = useIonChannels(deps)
+    const c = setup(deps)
 
-    expect(c.addCurrentMz().ok).toBe(true)
+    expect(c.addCurrentMz()).toBe(true)
     pending[0]!.resolve(m())
-    expect(c.addCurrentMz()).toEqual({ ok: false, reason: 'duplicate' })
+    expect(c.addCurrentMz()).toBe(false)
     expect(calls).toEqual([100])
   })
 
   it('reuses a freed color slot after removal', async () => {
     const { deps, pending } = makeDeps()
-    const c = useIonChannels(deps)
+    const c = setup(deps)
 
     for (let i = 0; i < 3; i++) {
       deps.currentMzIndex.value = 100 + i
@@ -105,7 +115,7 @@ describe('useIonChannels', () => {
 
   it('marks a failed load on the channel row instead of dropping it', async () => {
     const { deps, pending } = makeDeps()
-    const c = useIonChannels(deps)
+    const c = setup(deps)
 
     c.addCurrentMz()
     pending[0]!.reject(new Error('boom'))
@@ -126,7 +136,7 @@ describe('useIonChannels', () => {
       calls.push({ tolerance, signal: options.signal })
       return load(idx, tolerance, options)
     }
-    const c = useIonChannels(deps)
+    const c = setup(deps)
     c.addCurrentMz()
     pending[0]!.reject(new Error('offline'))
     await flush()
@@ -143,7 +153,7 @@ describe('useIonChannels', () => {
 
   it('drops a load that resolves after the channel was removed', async () => {
     const { deps, pending } = makeDeps()
-    const c = useIonChannels(deps)
+    const c = setup(deps)
 
     c.addCurrentMz()
     const id = c.channels[0]!.id
@@ -154,36 +164,32 @@ describe('useIonChannels', () => {
     expect(c.channels).toHaveLength(0)
   })
 
-  it('clears channels on reset and leaves the mode', async () => {
-    const { deps, pending } = makeDeps()
-    const c = useIonChannels(deps)
+  it.each(['cleared', 'left behind with its page'])(
+    'drops in-flight loads when %s',
+    async (how) => {
+      const { deps, pending } = makeDeps()
+      let signal!: AbortSignal
+      const load = deps.loadMatrix
+      deps.loadMatrix = (idx, tolerance, options) => {
+        signal = options.signal
+        return load(idx, tolerance, options)
+      }
+      const c = setup(deps)
 
-    c.setEnabled(true)
-    c.addCurrentMz()
-    pending[0]!.resolve(m())
-    await flush()
+      c.addCurrentMz()
+      if (how === 'cleared') c.clearChannels()
+      else scope.stop()
+      expect(signal.aborted).toBe(true)
+      pending[0]!.resolve(m())
+      await flush()
 
-    c.reset()
-    expect(c.channels).toEqual([])
-    expect(c.enabled).toBe(false)
-    expect(c.overlayActive).toBe(false)
-  })
-
-  it('drops in-flight loads after reset', async () => {
-    const { deps, pending } = makeDeps()
-    const c = useIonChannels(deps)
-
-    c.addCurrentMz()
-    c.reset()
-    pending[0]!.resolve(m())
-    await flush()
-
-    expect(c.channels).toEqual([])
-  })
+      expect(c.channels).toEqual([])
+    },
+  )
 
   it('only shows visible, loaded channels', async () => {
     const { deps, pending } = makeDeps()
-    const c = useIonChannels(deps)
+    const c = setup(deps)
 
     deps.currentMzIndex.value = 1
     c.addCurrentMz()
@@ -192,19 +198,19 @@ describe('useIonChannels', () => {
     deps.currentMzIndex.value = 2
     c.addCurrentMz()
     // second channel still loading → not shown yet
-    expect(c.hoverChannels).toHaveLength(1)
+    expect(c.shownChannels).toHaveLength(1)
 
     pending[1]!.resolve(m())
     await flush()
-    expect(c.hoverChannels).toHaveLength(2)
+    expect(c.shownChannels).toHaveLength(2)
 
     c.toggleChannelVisible(c.channels[0]!.id)
-    expect(c.hoverChannels).toHaveLength(1)
+    expect(c.shownChannels).toHaveLength(1)
   })
 
   it('updates a channel color and clamps its opacity', () => {
     const { deps } = makeDeps()
-    const c = useIonChannels(deps)
+    const c = setup(deps)
     c.addCurrentMz()
     const id = c.channels[0]!.id
 
@@ -217,7 +223,7 @@ describe('useIonChannels', () => {
 
   it('reports overlayActive only when enabled with a loaded channel', async () => {
     const { deps, pending } = makeDeps()
-    const c = useIonChannels(deps)
+    const c = setup(deps)
 
     c.addCurrentMz()
     pending[0]!.resolve(m())
@@ -227,19 +233,16 @@ describe('useIonChannels', () => {
     expect(c.overlayActive).toBe(true)
   })
 
-  it('refuses to add for non-continuous or non-ready data', () => {
-    const { deps } = makeDeps({ isContinuous: ref(false) })
-    const c = useIonChannels(deps)
-    expect(c.addCurrentMz()).toEqual({ ok: false, reason: 'not-continuous' })
-
-    const { deps: deps2 } = makeDeps({ ready: ref(false) })
-    const c2 = useIonChannels(deps2)
-    expect(c2.addCurrentMz()).toEqual({ ok: false, reason: 'not-ready' })
+  it.each(['isContinuous', 'ready'] as const)('adds nothing while %s is false', (flag) => {
+    const { deps } = makeDeps({ [flag]: ref(false) })
+    const c = setup(deps)
+    expect(c.canAdd).toBe(false)
+    expect(c.addCurrentMz()).toBe(false)
   })
 
   it('adds every picked m/z in batch mode until nothing more can be added', async () => {
     const { deps } = makeDeps()
-    const c = useIonChannels(deps)
+    const c = setup(deps)
     const { toasts } = useToast()
     const shown = toasts.value.length
 
@@ -265,7 +268,7 @@ describe('useIonChannels', () => {
 
   it('leaves batch mode when the overlay is turned off', () => {
     const { deps } = makeDeps()
-    const c = useIonChannels(deps)
+    const c = setup(deps)
     c.setEnabled(true)
     c.toggleBatchAdd()
     c.setEnabled(false)
@@ -274,9 +277,9 @@ describe('useIonChannels', () => {
     expect(c.channels).toHaveLength(0)
   })
 
-  it('says why the Add button could not add the current m/z', () => {
+  it('says so when the Add button gets an m/z that already is a channel', () => {
     const { deps } = makeDeps()
-    const c = useIonChannels(deps)
+    const c = setup(deps)
     const { toasts } = useToast()
 
     c.addCurrentChannel()

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { initialCamera } from '@/features/vizworkbench/utils/fitTransform'
 import { acquiredBounds } from '@/features/vizworkbench/utils/ionBounds'
 import {
   frameBounds,
@@ -7,7 +8,6 @@ import {
   visibleFrame,
   moveView,
   viewTransform,
-  initialCamera,
   type Geometry,
 } from '../geometry'
 

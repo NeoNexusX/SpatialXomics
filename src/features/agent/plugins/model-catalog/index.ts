@@ -14,6 +14,7 @@ import type { ResolvedConnection, ResolvedEndpoint } from '../connection'
 import { endpointKey } from '../connection'
 import { describeFailure, normalizeLlmFailure } from '../llm'
 import { STORAGE_KEYS } from '@/shared/config/storageKeys'
+import { readJson, writeJson } from '@/shared/utils/jsonStorage'
 
 /** 一次测试的模型数：超过这个数量要用户允许才继续 */
 export const PROBE_BATCH_SIZE = 10
@@ -63,13 +64,8 @@ declare module '@deepseek-ai/cordis' {
 }
 
 function readSaved(): SavedCatalogs {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.agentModelCatalog)
-    const parsed: unknown = raw ? JSON.parse(raw) : {}
-    return parsed && typeof parsed === 'object' ? (parsed as SavedCatalogs) : {}
-  } catch {
-    return {}
-  }
+  const saved = readJson<SavedCatalogs>(STORAGE_KEYS.agentModelCatalog)
+  return saved && typeof saved === 'object' ? saved : {}
 }
 
 export class ModelCatalog extends Service {
@@ -263,26 +259,19 @@ export class ModelCatalog extends Service {
 
   private persist(): void {
     if (!this.key) return
-    try {
-      const saved = readSaved()
-      delete saved[this.key]
-      if (this.models.length > 0) {
-        saved[this.key] = {
-          // 没有结论的存成待测，下次打开时接着测
-          models: this.models.map(({ id, status }) => ({
-            id,
-            status: isUnsettled(status) ? 'pending' : status,
-          })),
-          allowed: this.allowed,
-        }
+    const saved = readSaved()
+    delete saved[this.key]
+    if (this.models.length > 0) {
+      saved[this.key] = {
+        // 没有结论的存成待测，下次打开时接着测
+        models: this.models.map(({ id, status }) => ({
+          id,
+          status: isUnsettled(status) ? 'pending' : status,
+        })),
+        allowed: this.allowed,
       }
-      const entries = Object.entries(saved).slice(-MAX_SAVED_ENDPOINTS)
-      localStorage.setItem(
-        STORAGE_KEYS.agentModelCatalog,
-        JSON.stringify(Object.fromEntries(entries)),
-      )
-    } catch {
-      // localStorage 不可用时结果只留在内存里
     }
+    const entries = Object.entries(saved).slice(-MAX_SAVED_ENDPOINTS)
+    writeJson(STORAGE_KEYS.agentModelCatalog, Object.fromEntries(entries))
   }
 }

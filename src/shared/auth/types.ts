@@ -1,7 +1,9 @@
-// For user profile update (allows password field)
-export type UsrProfileUpdate = Omit<UsrProfile, 'username' | 'identity'> & {
-  username?: string
+/** POST /user_change 的请求体：username 必须是当前用户，其余只带要改的字段 */
+export type UsrProfileUpdate = Partial<Omit<UsrProfile, 'username' | 'identity'>> & {
+  username: string
   password?: string
+  /** 改邮箱时必填 */
+  verify_code?: string
 }
 export interface User {
   username: string

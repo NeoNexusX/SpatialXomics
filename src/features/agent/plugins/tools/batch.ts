@@ -1,8 +1,10 @@
-/** 批量查询工具的公共部分：分页参数、单值和数组参数合并、逐项拼接输出 */
+/** 批量查询工具的公共部分：分页参数、限并发处理、逐项拼接输出 */
 
+import PQueue from 'p-queue'
 import type { Session } from '../session'
 import { TOOL_RESULT_CHARS_DEFAULT, TOOL_RESULT_CHARS_EVIDENCE } from './limits'
 import type { ParameterSchemaSpec } from './schema'
+import { errorText } from '@/shared/utils/errorText'
 
 export const batchPageParameters = {
   offset: {
@@ -22,14 +24,31 @@ export const EVIDENCE_BATCH_BUDGET = {
   maxCharsPerItem: TOOL_RESULT_CHARS_EVIDENCE - 1000,
 }
 
-/** 批量参数优先，否则把单值参数变成一项 */
-export function batchInput<T>(many: T[] | undefined, one: T | undefined): T[] {
-  return many ?? (one != null ? [one] : [])
+/**
+ * 同时最多处理 limit 项，结果按输入顺序返回。
+ * signal 中止或有一项失败时，没开始的不再开始，进行中的收到中止信号。
+ */
+export async function mapLimit<T, R>(
+  items: T[],
+  limit: number,
+  signal: AbortSignal,
+  run: (item: T, signal: AbortSignal) => Promise<R>,
+): Promise<R[]> {
+  const stop = new AbortController()
+  const active = AbortSignal.any([signal, stop.signal])
+  try {
+    return await new PQueue({ concurrency: limit }).addAll(
+      items.map((item) => () => run(item, active)),
+      { signal: active },
+    )
+  } finally {
+    stop.abort()
+  }
 }
 
 /**
  * 批量工具的统一输出形态：单项时不加节标题，和单查的输出一样；多项时逐项加
- * `### <label>` 节标题拼接。
+ * `### <label>` 节标题拼接，label 缺省就是该项本身。
  *
  * 单项 render 抛错按原样上抛（索引未构建等全局错误应让整次调用失败）；
  * 多项时单项失败不拖垮整批——错误文本就地成为该节内容（批量 PubChem/ChEBI
@@ -37,9 +56,9 @@ export function batchInput<T>(many: T[] | undefined, one: T | undefined): T[] {
  */
 export async function renderBatch<T>(
   items: T[],
-  label: (item: T) => string,
   render: (item: T) => string | Promise<string>,
   options: {
+    label?: (item: T) => string
     offset?: number
     limit?: number
     maxChars?: number
@@ -57,13 +76,9 @@ export async function renderBatch<T>(
     signal?: AbortSignal
   } = {},
 ): Promise<string> {
-  const paginateInputs = options.paginateInputs ?? true
-  const offset = paginateInputs
-    ? Math.min(items.length, Math.max(0, Math.floor(options.offset ?? 0)))
-    : 0
-  const limit = paginateInputs
-    ? Math.min(8, Math.max(1, Math.floor(options.limit ?? 5)))
-    : items.length
+  const { label = String, paginateInputs = true } = options
+  const offset = paginateInputs ? Math.min(items.length, Math.max(0, options.offset ?? 0)) : 0
+  const limit = paginateInputs ? Math.min(8, Math.max(1, options.limit ?? 5)) : items.length
   const budget = options.maxChars ?? TOOL_RESULT_CHARS_DEFAULT - 300
   const itemBudget = options.maxCharsPerItem ?? 2500
   const sections: string[] = []
@@ -73,7 +88,7 @@ export async function renderBatch<T>(
   // offset 越过本次输入的末尾（常见于换了输入数组却沿用上一页的 nextOffset）：明确告知，
   // 空字符串会让模型以为工具出了问题。
   if (paginateInputs && items.length > 0 && offset >= items.length) {
-    return `[offset ${Math.floor(options.offset ?? 0)} is out of range for the ${items.length} inputs in this call (valid: 0–${items.length - 1}); nothing was queried. offset counts into the array passed in this call; to continue an earlier page, repeat that earlier array with its nextOffset.]`
+    return `[offset ${options.offset} is out of range for the ${items.length} inputs in this call (valid: 0–${items.length - 1}); nothing was queried. offset counts into the array passed in this call; to continue an earlier page, repeat that earlier array with its nextOffset.]`
   }
   for (let index = offset; index < Math.min(items.length, offset + limit); index++) {
     options.signal?.throwIfAborted()
@@ -93,7 +108,7 @@ export async function renderBatch<T>(
     } catch (error) {
       options.signal?.throwIfAborted()
       if (items.length === 1) throw error
-      body = `Error: ${error instanceof Error ? error.message : String(error)}`
+      body = `Error: ${errorText(error)}`
     }
     // Keep complete evidence items. Long single items remain available in the archive.
     const cap = Math.min(items.length === 1 ? budget : itemBudget, remaining)

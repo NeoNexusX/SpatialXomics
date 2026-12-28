@@ -9,13 +9,13 @@ const H = 2
 
 function setup() {
   const matrix = ref<Float32Array | null>(new Float32Array(W * H).fill(2))
-  const state = useROI(matrix, ref({ runId: '', shape: [H, W] as const }))
+  const state = useROI(matrix, ref({ runPublicId: '', shape: [H, W] as const }))
   return { state, matrix }
 }
 
 /** Export a raster of '0'/'1' rows to an .npz File, as the file input hands it over. */
 async function maskFile(rows: string[], name: string, datasetName = 'colon_2024') {
-  const raster = rows.map((row) => [...row].map((ch) => ch === '1'))
+  const raster = { data: Uint8Array.from(rows.join(''), Number), shape: [H, W] as const }
   const exported = await buildMaskExport(raster, 'npz', {
     datasetName,
     pixelSizeUm: { x: 10, y: 10 },

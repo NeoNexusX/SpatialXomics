@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch, onScopeDispose } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { t } from '@/i18n'
+import { formatNumber } from '@/shared/utils/format'
+import { useAgent } from '../../composables/useAgent'
 import { useModelCatalog } from '../../composables/useModelCatalog'
 import { endpointKey, type ResolvedEndpoint } from '../../plugins/connection'
 import {
@@ -17,12 +19,10 @@ import {
   type ReasoningEffort,
 } from '../../plugins/llm'
 import { whenAgentReady } from '../../bootstrap'
-import { readBlobText } from '../../plugins/attachments'
 import { Button } from '../ui/button'
 
 const props = defineProps<{ endpoint: ResolvedEndpoint | null; model: string }>()
 const error = shallowRef('')
-const instructionName = shallowRef('')
 const busy = shallowRef(false)
 const presets = [32_768, 65_536, 131_072, 262_144, MAX_OUTPUT_TOKENS]
 const info = shallowRef<LlmResolvedModelInfo>()
@@ -75,7 +75,7 @@ const effortLabels = computed(() => ({
 }))
 
 function tokens(count: number) {
-  const exact = count.toLocaleString('en-US')
+  const exact = formatNumber(count)
   if (count === DEFAULT_CONTEXT_WINDOW) return '1M · ' + exact
   return count >= 1024 && count % 1024 === 0 ? count / 1024 + 'K · ' + exact : exact
 }
@@ -133,54 +133,28 @@ function save(): boolean {
 }
 defineExpose({ valid, save })
 
+const { instructionName, setInstructions } = useAgent()
+
+/** 不传文件就是清除 */
+async function applyInstructions(file?: File): Promise<void> {
+  busy.value = true
+  try {
+    await setInstructions(file?.name ?? '', (await file?.text()) ?? '')
+    error.value = ''
+  } catch (failure) {
+    error.value = String(failure)
+  } finally {
+    busy.value = false
+  }
+}
+
 async function importInstructions(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
-  busy.value = true
-  try {
-    const { agent } = await whenAgentReady()
-    await agent.setInstructions(file.name, await readBlobText(file))
-    instructionName.value = file.name
-    error.value = ''
-  } catch (failure) {
-    error.value = String(failure)
-  } finally {
-    busy.value = false
-    input.value = ''
-  }
+  await applyInstructions(file)
+  input.value = ''
 }
-
-async function removeInstructions(): Promise<void> {
-  busy.value = true
-  try {
-    await (await whenAgentReady()).agent.setInstructions('', '')
-    instructionName.value = ''
-    error.value = ''
-  } catch (failure) {
-    error.value = String(failure)
-  } finally {
-    busy.value = false
-  }
-}
-
-let disposed = false
-let unsubscribe: (() => void) | undefined
-onScopeDispose(() => {
-  disposed = true
-  unsubscribe?.()
-})
-void whenAgentReady()
-  .then(async ({ agent }) => {
-    await agent.ready()
-    if (disposed) return
-    unsubscribe = agent.subscribe((snapshot) => {
-      instructionName.value = snapshot.instructions?.name ?? ''
-    })
-  })
-  .catch((failure) => {
-    if (!disposed) error.value = String(failure)
-  })
 </script>
 
 <template>
@@ -299,7 +273,7 @@ void whenAgentReady()
       />
       <div v-if="instructionName" class="flex items-center justify-between gap-2">
         <span class="kawaru-text-56 truncate">{{ instructionName }}</span>
-        <Button type="button" variant="ghost" size="xs" :disabled="busy" @click="removeInstructions">{{
+        <Button type="button" variant="ghost" size="xs" :disabled="busy" @click="applyInstructions()">{{
           $t('common.action.clear')
         }}</Button>
       </div>

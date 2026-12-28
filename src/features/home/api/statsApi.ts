@@ -52,6 +52,10 @@ export function getDatasetIonSourceStats(signal?: AbortSignal): Promise<DatasetC
   return getFilesClassification('ionisation_source', signal)
 }
 
+export function getInstrumentStats(signal?: AbortSignal): Promise<DatasetCategoryStats> {
+  return getFilesClassification('instrument_model', signal)
+}
+
 /** GET /stats/files/classification?field=analyzer -- 分析器类型分布 */
 export function getAnalyzerStats(signal?: AbortSignal): Promise<DatasetCategoryStats> {
   return getFilesClassification('analyzer', signal)

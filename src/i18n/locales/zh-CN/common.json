@@ -8,8 +8,7 @@
       "closeMenu": "关闭菜单",
       "closeSidebar": "关闭侧边栏",
       "toggleTheme": "切换主题",
-      "notSignedIn": "未登录",
-      "signIn": "登录"
+      "notSignedIn": "未登录"
     },
     "field": {
       "name": "名称",
@@ -19,7 +18,9 @@
       "position": "职位",
       "region": "国家 / 地区",
       "researchField": "研究领域",
-      "status": "状态"
+      "status": "状态",
+      "created": "创建时间",
+      "dataset": "数据集"
     },
     "action": {
       "save": "保存",
@@ -47,13 +48,18 @@
       "share": "分享",
       "copy": "复制",
       "signIn": "登录",
-      "register": "注册"
+      "register": "注册",
+      "continue": "继续",
+      "expand": "展开",
+      "collapse": "收起",
+      "zoomIn": "放大",
+      "zoomOut": "缩小"
     },
     "state": {
       "loading": "加载中…",
       "empty": "暂无数据",
       "error": "出错了",
-      "sessionLost": "页面状态已丢失"
+      "unknownError": "未知错误"
     },
     "feedback": {
       "updated": "已更新",
@@ -67,6 +73,8 @@
       "removeFailed": "移除失败",
       "copied": "已复制到剪贴板",
       "copyFailed": "复制失败",
+      "shareLink": "分享链接：{url}",
+      "privateDatasetAccess": "私有数据集不会出现在公开列表中。任何拿到分享链接的人登录后都可以下载原始文件。",
       "fileMissing": "文件不存在或正在删除",
       "exported": "已导出",
       "exportFailed": "导出失败",
@@ -82,6 +90,7 @@
       "inactive": "已停用"
     },
     "stat": {
+      "storage": "存储",
       "files": "文件数",
       "processing": "处理量",
       "downloads": "下载次数",
@@ -96,17 +105,27 @@
       "rawConvert": "直接转换（无预处理）",
       "title": "预处理"
     },
+    "analysisLimit": {
+      "title": "分析数量提醒",
+      "message": "当前分析任务数量已达 {limit} 个，请及时删除不需要的分析。确认后仍可继续新建。",
+      "continue": "继续新建",
+      "checkFailed": "无法获取分析数量，请稍后重试。"
+    },
     "meta": {
       "organism": "物种",
       "organismPart": "组织部位",
       "sampleStabilization": "样本稳定化处理",
       "growthConditions": "培养条件",
       "tissueModification": "组织前处理",
+      "ethicsApprovalNumber": "伦理审批号",
       "polarity": "极性",
       "ionisationSource": "离子源",
+      "instrumentModel": "仪器型号",
+      "instrumentHint": "选择型号后会预填质量分析器和电离源，请按实际采集配置核对或修改。",
       "analyzer": "质量分析器",
       "condition": "实验条件",
       "maldiMatrix": "MALDI 基质",
+      "matrixApplication": "基质涂布方式",
       "pixelSize": "像素尺寸",
       "resolvingPower": "分辨率",
       "solvent": "溶剂",
@@ -118,25 +137,26 @@
       "perPage": "每页"
     },
     "format": {
-      "labelColon": "{label}："
+      "labelColon": "{label}：",
+      "listSeparator": "、"
     },
     "input": {
-      "selectPlaceholder": "请选择",
+      "selectPlaceholder": "请选择...",
       "tagPlaceholder": "输入后按回车添加",
       "tagSelectPlaceholder": "从列表中选择，或输入自定义值后按回车",
       "addTag": "添加标签",
       "addNamedTag": "添加{name}",
       "removeTag": "移除 {tag}",
       "otherRequired": "请填写具体内容。",
-      "otherTooLong": "请控制在 {max} 个字符以内。",
-      "otherInvalidChars": "只能包含字母、数字、空格、连字符、下划线、斜杠、括号、逗号和句点。",
+      "englishOnly": "只能填英文，不支持：{chars}",
+      "symbolsNotAllowed": "不能包含这些符号：{chars}",
       "searchDatasets": "搜索数据集",
       "specifyOther": "请填写具体内容...",
-      "selectShort": "请选择...",
       "all": "全部",
       "other": "其他",
       "example": "例如 {value}",
-      "patternMismatch": "“{value}” 格式不正确"
+      "patternMismatch": "“{value}” 格式不正确",
+      "sortOrder": "排序方式"
     },
     "agent": {
       "citation": {
@@ -191,12 +211,9 @@
         "hideMarks": "隐藏标注",
         "showMarks": "显示标注",
         "failed": "操作失败",
-        "stopped": "已停止",
         "open": "打开大图",
         "previous": "上一张",
         "next": "下一张",
-        "zoomIn": "放大",
-        "zoomOut": "缩小",
         "fit": "适应窗口",
         "download": "下载图片",
         "close": "关闭大图"
@@ -226,7 +243,6 @@
         "http": "请求失败（HTTP {status}）",
         "network": "无法连接 {host}",
         "badResponse": "无法解析 {host} 返回的模型响应。请重试，若问题持续，请检查服务商的接口兼容性。",
-        "unknown": "未知错误",
         "refused": "模型拒绝了这次请求",
         "outputLimit": "回复达到长度上限",
         "pausedTooOften": "端点连续 {count} 次暂停服务端工具，本轮已停止",
@@ -317,12 +333,9 @@
         "custom": "输入你的答案",
         "other": "其他答案",
         "multipleHint": "可多选",
-        "separator": "、",
         "incomplete": "请回答或跳过这道题",
         "progress": "第 {current} / {total} 题",
         "autoSubmit": "{time} 后按推荐提交",
-        "collapse": "收起",
-        "expand": "展开",
         "waiting": "待回答",
         "unanswered": "未回答",
         "skipped": "已跳过",
@@ -335,6 +348,10 @@
       "myDatasets": "我的数据集",
       "publicDatasets": "公开数据集",
       "collections": "数据集合"
+    },
+    "filter": {
+      "add": "添加筛选",
+      "any": "不限"
     }
   }
 }

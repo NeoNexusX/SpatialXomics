@@ -1,18 +1,10 @@
 <script setup lang="ts">
 /** 端点执行的一次网页搜索：一行显示查询词和结果，展开看全部来源 */
 import { computed } from 'vue'
-import { CheckIcon, CircleSlashIcon, XIcon } from '@lucide/vue'
 import type { UiPart } from '../../plugins/session-transcript'
-import { Spinner } from '../ui/spinner'
-import {
-  TraceCollapsible,
-  TraceCollapsibleContent,
-  TraceCollapsibleTrigger,
-  TraceDescription,
-  TraceIcon,
-  TraceLine,
-  TraceTitle,
-} from '../ui/trace'
+import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger } from '../ui/trace'
+import { displayHost, parseHttpUrl } from './httpUrl'
+import StepLine from './StepLine.vue'
 import { t } from '@/i18n'
 
 const props = defineProps<{ part: Extract<UiPart, { type: 'search' }> }>()
@@ -30,25 +22,10 @@ const summary = computed(() =>
   [props.part.query && JSON.stringify(props.part.query), outcome.value].filter(Boolean).join(' · '),
 )
 
-const lineStatus = computed(() => {
-  if (props.part.state === 'running') return 'running'
-  return props.part.state === 'error' ? 'error' : undefined
-})
-
-/** 来源链接来自端点，只放行 http(s) */
-function parseHttpUrl(url: string): URL | undefined {
-  try {
-    const parsed = new URL(url)
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed : undefined
-  } catch {
-    return undefined
-  }
-}
-
 const sources = computed(() =>
   props.part.sources.map((source) => {
     const parsed = parseHttpUrl(source.url)
-    const host = parsed ? parsed.hostname.replace(/^www\./, '') : source.url
+    const host = parsed ? displayHost(parsed) : source.url
     return {
       ...source,
       href: parsed?.href,
@@ -61,18 +38,7 @@ const sources = computed(() =>
 <template>
   <TraceCollapsible :disabled="!sources.length">
     <TraceCollapsibleTrigger class="w-full">
-      <TraceLine :status="lineStatus">
-        <TraceIcon>
-          <Spinner v-if="part.state === 'running'" />
-          <XIcon v-else-if="part.state === 'error'" />
-          <CircleSlashIcon v-else-if="part.state === 'stopped'" />
-          <CheckIcon v-else />
-        </TraceIcon>
-        <TraceTitle class="shrink-0">{{ part.name }}</TraceTitle>
-        <TraceDescription v-if="summary" class="min-w-0 shrink truncate">{{
-          summary
-        }}</TraceDescription>
-      </TraceLine>
+      <StepLine :state="part.state" :title="part.name" :summary="summary" />
     </TraceCollapsibleTrigger>
     <TraceCollapsibleContent>
       <ol class="m-0 flex list-none flex-col gap-2 p-0">

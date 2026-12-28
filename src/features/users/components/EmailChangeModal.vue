@@ -1,72 +1,86 @@
 <script setup lang="ts">
-defineProps<{
-  isOpen: boolean
-  newEmail: string
-  emailCode: string
-  sendingCode: boolean
-  codeCooldown: number
-  isCooldownActive: boolean
-  isExhausted: boolean
-  loading: boolean
-}>()
+import { reactive, ref, watch } from 'vue'
+import VerificationCodeInput from '@/features/auth/components/VerificationCodeInput.vue'
+import { useFormValidation } from '@/features/auth/composables/useFormValidation'
+import { CODE_RULE, PROFILE_EMAIL_RULE } from '@/features/auth/constants/validationRules'
+import { t } from '@/i18n'
+import { updateUserProfile } from '@/shared/auth/authApi'
+import ConfirmDialog from '@/shared/components/ConfirmDialog.vue'
+import IconInput from '@/shared/components/IconInput.vue'
+import { useSendEmailCode } from '@/shared/composables/useSendEmailCode'
+import { useToast } from '@/shared/composables/useToast'
+import { SESSION_KEYS } from '@/shared/config'
+import { errorText } from '@/shared/utils/errorText'
+
+/** 修改邮箱。弹窗关闭后组件仍挂载，重发倒计时才不会因为重新打开而清零 */
+const props = defineProps<{ open: boolean; username: string }>()
 
 const emit = defineEmits<{
-  (e: 'update:newEmail', value: string): void
-  (e: 'update:emailCode', value: string): void
-  (e: 'send-code'): void
-  (e: 'confirm'): void
   (e: 'close'): void
+  (e: 'changed', email: string): void
 }>()
+
+const { showToast } = useToast()
+const codeSender = useSendEmailCode({
+  sessionKey: SESSION_KEYS.profileEmailCode,
+  purpose: 'update',
+  successMessage: () => t('auth.code.sentCheckEmail'),
+})
+const form = reactive({ email: '', verify_code: '' })
+const { field, validate, reset } = useFormValidation(form, {
+  email: PROFILE_EMAIL_RULE,
+  verify_code: CODE_RULE,
+})
+const saving = ref(false)
+
+watch(() => props.open, reset)
+
+function sendCode() {
+  if (validate(['email'])) codeSender.send(form.email)
+}
+
+async function submit() {
+  if (!validate()) return
+  saving.value = true
+  try {
+    await updateUserProfile({ username: props.username, ...form })
+    showToast(t('common.feedback.updated'), 'success')
+    emit('changed', form.email)
+    emit('close')
+  } catch (error) {
+    showToast(errorText(error), 'error')
+  } finally {
+    saving.value = false
+  }
+}
 </script>
 
 <template>
-  <div v-if="isOpen" class="modal modal-open" @click.self="emit('close')">
-    <div class="modal-box max-w-md" @click.stop>
-      <h3 class="font-bold kawaru-text-112">{{ $t('users.changeEmail.title') }}</h3>
-      <p class="py-2">{{ $t('users.changeEmail.hint') }}</p>
-
-      <div class="form-control">
-        <label class="label"><span class="label-text">{{ $t('users.changeEmail.newEmail') }}</span></label>
-        <input
-          type="email"
-          :value="newEmail"
-          @input="emit('update:newEmail', ($event.target as HTMLInputElement).value)"
-          placeholder="you@example.com"
-          class="input input-bordered w-full kawaru-text-87"
-        />
-      </div>
-
-      <div class="form-control mt-3">
-        <label class="label"><span class="label-text">{{ $t('auth.field.verificationCode') }}</span></label>
-        <div class="flex gap-2">
-          <input
-            type="text"
-            :value="emailCode"
-            @input="emit('update:emailCode', ($event.target as HTMLInputElement).value)"
-            placeholder="123456"
-            class="input input-bordered flex-1 kawaru-text-87"
-          />
-          <button
-            class="btn btn-outline btn-neutral border-base-300 shadow-none kawaru-text-87"
-            :disabled="sendingCode || isCooldownActive || isExhausted"
-            :title="isExhausted ? $t('users.changeEmail.exhausted') : ''"
-            @click="emit('send-code')"
-          >
-            <span v-if="isExhausted">{{ $t('auth.code.limitReached') }}</span>
-            <span v-else-if="isCooldownActive">{{
-              $t('users.changeEmail.resend', { seconds: codeCooldown })
-            }}</span>
-            <span v-else>{{ $t('auth.code.send') }}</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="modal-action">
-        <button class="btn kawaru-text-87" type="button" @click="emit('close')">{{ $t('common.action.cancel') }}</button>
-        <button class="btn btn-primary kawaru-text-87" type="button" @click="emit('confirm')" :disabled="loading">
-          {{ $t('common.action.confirm') }}
-        </button>
-      </div>
+  <ConfirmDialog
+    v-if="open"
+    open
+    :title="$t('users.changeEmail.title')"
+    :loading="saving"
+    @confirm="submit"
+    @cancel="emit('close')"
+  >
+    <p class="mb-4">{{ $t('users.changeEmail.hint') }}</p>
+    <div class="flex flex-col gap-4">
+      <IconInput
+        v-bind="field('email')"
+        icon-type="email"
+        type="email"
+        required
+        validator
+        :placeholder="$t('users.changeEmail.newEmail')"
+      />
+      <VerificationCodeInput
+        v-bind="field('verify_code')"
+        required
+        validator
+        :sender="codeSender"
+        @send="sendCode"
+      />
     </div>
-  </div>
+  </ConfirmDialog>
 </template>

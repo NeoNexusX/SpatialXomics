@@ -12,21 +12,14 @@
       "deleteTitle": "删除结果",
       "deleteMessage": "确定要删除这条结果吗？此操作无法撤销。",
       "failedTitle": "任务失败",
-      "errorDetails": "错误详情：",
-      "analysisLimitTitle": "分析数量提醒",
-      "analysisLimitMessage": "当前分析任务数量已达 {limit} 个，请及时删除不需要的分析。确认后仍可继续新建。",
-      "analysisLimitContinue": "继续新建",
-      "analysisCheckFailed": "无法获取分析数量，请稍后重试。"
+      "errorDetails": "错误详情："
     },
     "table": {
       "process": "任务",
-      "dataset": "数据集",
       "methods": "方法",
-      "created": "创建时间",
       "finished": "完成时间",
       "processName": "任务 #{id}",
-      "unknownFile": "未知",
-      "unknownError": "未知错误"
+      "unknownFile": "未知"
     },
     "analysis": {
       "title": "新建分析",

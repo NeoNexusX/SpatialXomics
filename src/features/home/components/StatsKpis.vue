@@ -71,7 +71,7 @@ const failures = computed(
           :aria-label="$t('home.actions.datasets')"
           :title="$t('home.actions.datasets')"
         >
-          <SvgIcon type="chevron_right" class="size-4" />
+          <SvgIcon type="chevron_right" />
         </RouterLink>
       </li>
     </ul>

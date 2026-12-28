@@ -27,9 +27,10 @@ The detail page is organized into three sections.
 | **Organism** | Mouse (mus musculus) | Species |
 | **Organism Part** | Brain | Tissue or organ |
 | **Condition** | Control | Experimental condition (e.g., untreated vs. disease) |
+| **Sample Stabilization** | FFPE | Preservation method (formalin-fixed paraffin-embedded) |
 | **Growth Conditions** | — | How the sample was grown (often blank) |
-| **Stabilization** | FFPE | Preservation method (formalin-fixed paraffin-embedded) |
 | **Tissue Modification** | — | Pre-processing applied to the tissue (often blank) |
+| **Ethics Approval Number** | — | Approval number from the ethics committee (may be blank for non-human samples and older datasets) |
 
 ### MSI Analysis Settings
 
@@ -39,10 +40,11 @@ The detail page is organized into three sections.
 |---|---|---|
 | **Polarity** | Positive | Ion polarity mode |
 | **Ionisation Source** | MALDI | Ionization method (Matrix-Assisted Laser Desorption/Ionization) |
+| **Instrument Model** | LTQ Orbitrap XL | Instrument model |
 | **Analyzer** | Orbitrap | Mass analyzer type |
 | **Pixel Size** | 30 × 30 μm | Spatial resolution |
 | **Resolving Power** | at m/z 300.2, 30000 | Resolving power reported at a reference m/z. Shows `at m/z 0, 0` when neither value was provided — the fields default to 0, this is normal. |
-| **Matrix** | DHB | Matrix compound (2,5-Dihydroxybenzoic acid) |
+| **MALDI Matrix** | DHB | Matrix compound (2,5-Dihydroxybenzoic acid) |
 | **Matrix Application** | Spraying | How the matrix was applied |
 | **Solvent** | 100% Water | Solvent composition |
 
@@ -85,7 +87,9 @@ Both public and private datasets can be shared. Sharing does not change the data
 1. Open the detail page and click **Share**.
 2. The link is copied to your clipboard automatically.
 
-The link uses the short `/s/` form built from the dataset's 16-character public id. Recipients must sign in to see the content; signed-out visitors see sign-in and registration options instead.
+The link has the form `/s/{public_id}`. Anyone with the link can sign in to view the details and download the original files, even for a private dataset. Signed-out visitors see sign-in and registration options.
+
+Downloads count toward the recipient's own quota. Downloading does not add the dataset to **My Datasets** or grant permission to edit or delete it.
 
 ![Share button](https://cdn.neonexus.top/docs/20260914195044165.jpg_view)
 

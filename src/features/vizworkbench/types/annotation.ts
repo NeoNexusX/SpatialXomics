@@ -6,13 +6,14 @@
  * 通过 Molecule 关联。
  */
 
+import type { SourceFamily } from '@/features/datasets/utils/ionSourceRules'
 import type { AdductDef, AdductId } from '@/shared/chem/adducts'
+import type { Polarity } from '@/shared/chem/polarity'
 
 export type { AdductId }
 
 // ---- 采集条件 -------------------------------------------------------------
 
-export type SourceFamily = 'maldi' | 'ldi' | 'esi' | 'sims' | 'other'
 export type AnalyzerFamily = 'orbitrap' | 'fticr' | 'qtof' | 'tof' | 'other'
 export type MatrixKey =
   | 'dhb'
@@ -38,7 +39,7 @@ export type AdditiveKey =
 
 /** 规则引擎的输入：采集元数据（types/acquisition.ts）归一化后的离散条件 */
 export interface AcquisitionContext {
-  polarity: 'positive' | 'negative' | null
+  polarity: Polarity | null
   source: SourceFamily
   analyzer: AnalyzerFamily
   matrix: MatrixKey | null
@@ -82,9 +83,7 @@ export interface Candidate {
  * 按单同位素中性质量升序
  */
 export interface AnnotationDb {
-  id: string
   label: string
-  version: string
   mass: Float64Array
   formula: string[]
   /** 每个分子式的候选化合物 */
@@ -158,15 +157,6 @@ export interface Molecule {
   candidates: Candidate[]
   /** 本次检出的该分子的所有加合离子（行 id） */
   ionIds: number[]
-  /** 已启用但没检出的加合物 */
-  missing: MissingAdduct[]
-}
-
-interface MissingAdduct {
-  adduct: AdductId
-  theoMz: number
-  /** 理论 m/z 超出参与匹配的峰的 m/z 范围 */
-  outOfRange: boolean
 }
 
 type SpatialState = 'queued' | 'done' | 'na' | 'error'

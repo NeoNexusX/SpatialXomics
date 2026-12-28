@@ -67,7 +67,7 @@ const initials = computed(() =>
           <SvgIcon
             v-if="member.homepage"
             type="share"
-            class="h-[1em] w-[1em] shrink-0 text-base-content/40"
+            class="shrink-0 text-base-content/40"
             aria-hidden="true"
           />
         </div>
@@ -78,7 +78,7 @@ const initials = computed(() =>
           v-if="member.school"
           class="member-sub flex items-center justify-center gap-[0.4em] text-base-content/60 "
         >
-          <SvgIcon type="institution" class="w-[1.5em] shrink-0" />
+          <SvgIcon type="institution" class="shrink-0" />
           <div class="truncate leading-tight">{{ localized(member.school) }}</div>
         </div>
         <!-- 学位 -->
@@ -86,7 +86,7 @@ const initials = computed(() =>
           v-if="member.degree"
           class="member-meta flex items-center justify-center gap-[0.4em] text-base-content/80"
         >
-          <SvgIcon type="research" class="w-[1.5em] shrink-0 text-primary" />
+          <SvgIcon type="research" class="shrink-0 text-primary" />
           <div class="truncate leading-tight">{{ localized(member.degree) }}</div>
         </div>
       </div>
@@ -135,11 +135,9 @@ const initials = computed(() =>
   font-size: calc(var(--fs) * 1.8); /* 18 / 14 */
 }
 .member-role,
+.member-sub,
 .member-meta {
   font-size: calc(var(--fs) * 1.4); /* 14（基准） */
-}
-.member-sub {
-  font-size: calc(var(--fs) * 1.4);
 }
 
 /* 无边卡片：纯 base 色填充，去掉金属边框 */

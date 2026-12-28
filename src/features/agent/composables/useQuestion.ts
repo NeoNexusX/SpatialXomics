@@ -10,26 +10,18 @@ import type {
   QuestionDraft,
   UserQuestionService,
 } from '../plugins/user-questions'
-import { whenAgentReady } from '../bootstrap'
+import { agentBinding } from './agentBinding'
 
 const pending = shallowRef<PendingQuestion | null>(null)
 let service: UserQuestionService | undefined
-let bound = false
 
-function bind(): void {
-  if (bound) return
-  bound = true
-  void whenAgentReady()
-    .then((ctx) => {
-      service = ctx.userQuestions
-      pending.value = service.current()
-      ctx.on('user-questions/changed', (next) => {
-        pending.value = next
-      })
-    })
-    // 启动失败由 useAgent 报告
-    .catch(() => {})
-}
+const bind = agentBinding((ctx) => {
+  service = ctx.userQuestions
+  pending.value = service.current()
+  ctx.on('user-questions/changed', (next) => {
+    pending.value = next
+  })
+})
 
 export function useQuestion() {
   bind()

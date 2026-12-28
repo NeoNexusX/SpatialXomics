@@ -68,24 +68,15 @@ export class ZarrIncompatibleError extends Error {
 
 /** 没有预计算的 TIC（stats/tic 缺失，或长度与像素数对不上）。前端不再自行计算 TIC */
 export class MissingTicError extends Error {
-  readonly reason: 'missing' | 'length'
-
-  constructor(reason: 'missing' | 'length', message: string) {
+  constructor(message: string) {
     super(message)
     this.name = 'MissingTicError'
-    this.reason = reason
   }
 }
 
-export {
-  RegionStatsUnavailableError,
-  RegionScanDeclinedError,
-  type ScanEstimate,
-} from './regionStats'
+export { RegionStatsUnavailableError, type ScanEstimate } from './regionStats'
 
 // ---------- options / results ----------
-
-export type ZarrStoreOptions = Partial<ZarrConfig>
 
 export interface RegionComparisonOptions extends Omit<RegionStatsOptions, 'binning' | 'window'> {
   /** processed 的 m/z 箱宽（Da）；continuous 按共享 m/z 轴的位置分箱，不用它 */
@@ -159,6 +150,23 @@ function asUint32(data: NumericData): Uint32Array {
   return data instanceof Uint32Array ? data : Uint32Array.from(data as ArrayLike<number>)
 }
 
+/** 点中的格子，然后是由近到远的相邻格 */
+const NEARBY_CELLS = [
+  [[0, 0]],
+  [
+    [0, -1],
+    [-1, 0],
+    [1, 0],
+    [0, 1],
+  ],
+  [
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1],
+  ],
+] as const
+
 // ---------- main store ----------
 
 export class ZarrStore {
@@ -169,10 +177,8 @@ export class ZarrStore {
   private _disposed = false
 
   private _dataMode: DataMode | null = null
-  private _rowAxis: 'pixel' | 'ion' | null = null
   private _spatialShape: [number, number] | null = null
   private coordinateBase = 1
-  private _metadataAttrs: MetadataAttrs | null = null
 
   /** continuous 首图用的 ion_image（离子主序） */
   private main: RowGroup | null = null
@@ -186,7 +192,7 @@ export class ZarrStore {
   private coordinates: Uint32Array | null = null
   private mzAxis: Float64Array | null = null
 
-  constructor(zarrUrl: string, options: ZarrStoreOptions = {}) {
+  constructor(zarrUrl: string, options: Partial<ZarrConfig> = {}) {
     this.settings = zarrSettings(options)
     setZarrConcurrency(this.settings.maxConcurrency, this.settings.backgroundConcurrency)
     this.reader = acquireZarrReader(zarrUrl, {
@@ -202,7 +208,6 @@ export class ZarrStore {
     this.pixelIndex.clear()
     this.mzAxis = null
     this.pixelRows.clear()
-    this._metadataAttrs = null
     this.initialIndex = undefined
     this.main = null
     this.coordinatesArray = this.axesMzArray = this.ticArray = null
@@ -216,39 +221,20 @@ export class ZarrStore {
     return this._dataMode
   }
 
-  get rowAxis(): 'pixel' | 'ion' {
-    if (!this._rowAxis) throw new Error('[ZarrStore] call init() first')
-    return this._rowAxis
-  }
-
   get spatialShape(): [number, number] {
     if (!this._spatialShape) throw new Error('[ZarrStore] call init() first')
     return this._spatialShape
   }
 
-  get metadataAttrs(): MetadataAttrs | null {
-    return this._metadataAttrs
-  }
-
-  /** 是否已确认存在 stats/tic（continuous 会在首次归一化时检查） */
-  get hasTIC(): boolean {
-    return !!this.ticArray
-  }
-
-  /** continuous 数据是否带像素主序的 spectra 组（像素谱、区域比较要用） */
-  get hasSpectra(): boolean {
-    return this._dataMode === 'continuous' && !!this.spectraAvailable
-  }
-
   // ========== lifecycle ==========
 
-  /** Only the current image gates the workbench. Each array starts its own
-   * data read when its metadata arrives, without a page-wide metadata barrier. */
-  init(options: ReadOptions = {}, initialImage = false): Promise<void> {
-    return withReadScope(options, (read) => this.openLayout(read, initialImage))
+  /** Open what the first image needs. Each array starts its own data read when its
+   * metadata arrives, without a page-wide metadata barrier. */
+  init(options: ReadOptions = {}): Promise<void> {
+    return withReadScope(options, (read) => this.openLayout(read))
   }
 
-  private async openLayout(options: ReadOptions, initialImage: boolean) {
+  private async openLayout(options: ReadOptions) {
     this.initialIndex = undefined
     const root = this.reader.group('', options).then((group) => {
       const attrs = group?.attrs as unknown as RootAttrs | undefined
@@ -272,38 +258,31 @@ export class ZarrStore {
     const layout = resolved.then(async (path) => {
       if (path === 'spectra') {
         this.ticArray = await this.reader.array('stats/tic', { ...options, strict: true })
-        if (initialImage) {
-          if (!this.ticArray) throw new MissingTicError('missing', '[ZarrStore] missing stats/tic')
-          await this.reader.readAll(this.ticArray, options)
-        }
+        if (!this.ticArray) throw new MissingTicError('[ZarrStore] missing stats/tic')
+        await this.reader.readAll(this.ticArray, options)
         return
       }
       await Promise.all([
         this.reader.requireArray('axes/mz', { ...options, strict: true }).then(async (arr) => {
           this.axesMzArray = arr
-          if (initialImage) await this.loadMzAxis(options)
+          await this.loadMzAxis(options)
         }),
         (this.main ? Promise.resolve(this.main) : this.openRows('ion_image', false, options)).then(
           async (rows) => {
             this.main = rows
             // The default selection is the middle ion. Only read its offsets.
-            if (initialImage && rows.rowCount)
-              await rows.bounds(Math.floor(rows.rowCount / 2), options)
+            if (rows.rowCount) await rows.bounds(Math.floor(rows.rowCount / 2), options)
           },
         ),
       ])
     })
     const spatial = Promise.all([root, coordinates])
     const ready = Promise.all([spatial, layout])
-    if (initialImage) {
-      // An index failure must surface even if TIC/axis is stalled. A successful
-      // index must not delay fetching ion slices: the raster joins it below.
-      const index = spatial.then(() => this.loadPixelIndex(options))
-      this.initialIndex = index
-      await Promise.race([ready, index.then(() => ready)])
-    } else {
-      await ready
-    }
+    // An index failure must surface even if TIC/axis is stalled. A successful
+    // index must not delay fetching ion slices: the raster joins it below.
+    const index = spatial.then(() => this.loadPixelIndex(options))
+    this.initialIndex = index
+    await Promise.race([ready, index.then(() => ready)])
     options.signal?.throwIfAborted()
     if (
       this.main &&
@@ -334,10 +313,9 @@ export class ZarrStore {
     )
   }
 
-  async loadMetadata() {
+  async loadMetadata(): Promise<MetadataAttrs | null> {
     const group = await this.reader.group('metadata', { priority: 'background' })
-    if (!this._disposed) this._metadataAttrs = (group?.attrs as MetadataAttrs | undefined) ?? null
-    return this._metadataAttrs
+    return (group?.attrs as MetadataAttrs | undefined) ?? null
   }
 
   private async resolveLayout(options: ReadOptions) {
@@ -381,7 +359,6 @@ export class ZarrStore {
         const attrs = dataGroupAttrs(path, group)
         if (path === 'ion_image' && (attrs.encoding !== 'continuous' || attrs.row_axis !== 'ion'))
           throw new Error('Invalid ion_image layout')
-        this._rowAxis = attrs.row_axis
         this._dataMode = attrs.encoding
         return path
       }
@@ -395,14 +372,18 @@ export class ZarrStore {
 
   // ========== common data ==========
 
-  /** Load pixel coordinates. Shape (n_pixels, 3), dtype uint32, one-based. */
-  async loadCoordinates(options: ReadOptions = {}): Promise<Uint32Array> {
-    options.signal?.throwIfAborted()
-    if (this.coordinates) return this.coordinates
-    if (!this.coordinatesArray) throw new Error('[ZarrStore] call init() first')
-    const { data } = await this.reader.readAll(this.coordinatesArray, options)
+  private async readWhole(arr: ZarrArray | null, options: ReadOptions): Promise<NumericData> {
+    if (!arr) throw new Error('[ZarrStore] call init() first')
+    const { data } = await this.reader.readAll(arr, options)
     options.signal?.throwIfAborted()
     if (this._disposed) throw new DOMException('Store disposed', 'AbortError')
+    return data
+  }
+
+  /** Pixel coordinates. Shape (n_pixels, 3), dtype uint32, one-based. */
+  private async loadCoordinates(options: ReadOptions): Promise<Uint32Array> {
+    if (this.coordinates) return this.coordinates
+    const data = await this.readWhole(this.coordinatesArray, options)
     return (this.coordinates ??= asUint32(data))
   }
 
@@ -440,55 +421,39 @@ export class ZarrStore {
     return (await this.loadPixelIndex()).acquired
   }
 
-  /**
-   * 点击的格子（0-based 列、行）→ 像素行号。点中的格子没有数据时，在
-   * tolerance 格以内找最近的像素（距离相同取行号小的）；都没有返回 -1。
-   */
-  async findPixelByPosition(col: number, row: number, tolerance: number = 1.5): Promise<number> {
-    const { table } = await this.loadPixelIndex()
+  /** 格子（0-based 列、行）→ 像素行号；网格外或没有采集返回 -1 */
+  private pixelAt({ table }: SpatialIndex, col: number, row: number): number {
     const [height, width] = this.spatialShape
-    const reach = Math.floor(tolerance)
-    let best = -1
-    let bestDist = Infinity
-    for (let dy = -reach; dy <= reach; dy++) {
-      for (let dx = -reach; dx <= reach; dx++) {
-        const r = row + dy
-        const c = col + dx
-        if (r < 0 || r >= height || c < 0 || c >= width) continue
-        const p = table[r * width + c]!
-        if (p < 0) continue
-        const dist = Math.sqrt(dx * dx + dy * dy)
-        if (dist > tolerance) continue
-        if (dist < bestDist || (dist === bestDist && p < best)) {
-          bestDist = dist
-          best = p
-        }
-      }
+    if (row < 0 || row >= height || col < 0 || col >= width) return -1
+    return table[row * width + col]!
+  }
+
+  /**
+   * 点击的格子（0-based 列、行）→ 像素行号。点中的格子没有数据时取相邻格里最近的像素
+   * （距离相同取行号小的）；都没有返回 -1。
+   */
+  async findPixelByPosition(col: number, row: number): Promise<number> {
+    const index = await this.loadPixelIndex()
+    for (const cells of NEARBY_CELLS) {
+      const pixels = cells.map(([dx, dy]) => this.pixelAt(index, col + dx, row + dy))
+      const found = pixels.filter((pixel) => pixel >= 0)
+      if (found.length) return Math.min(...found)
     }
-    return best
+    return -1
   }
 
   /** 1-based 采集坐标 (x, y) → 像素行号，没有采集返回 -1 */
   async findPixelByXY(x: number, y: number, options: ReadOptions = {}): Promise<number> {
+    const index = await this.loadPixelIndex(options)
     options.signal?.throwIfAborted()
-    const { table } = await this.loadPixelIndex(options)
-    options.signal?.throwIfAborted()
-    const [height, width] = this.spatialShape
-    const col = x - this.coordinateBase
-    const row = y - this.coordinateBase
-    if (row < 0 || row >= height || col < 0 || col >= width) return -1
-    return table[row * width + col]!
+    return this.pixelAt(index, x - this.coordinateBase, y - this.coordinateBase)
   }
 
   /** 共享 m/z 轴（仅 continuous）；processed 返回 null */
   async loadMzAxis(options: ReadOptions = {}): Promise<Float64Array | null> {
     if (this._dataMode === 'processed') return null
-    options.signal?.throwIfAborted()
     if (this.mzAxis) return this.mzAxis
-    if (!this.axesMzArray) throw new Error('[ZarrStore] axes/mz metadata not loaded')
-    const { data } = await this.reader.readAll(this.axesMzArray, options)
-    options.signal?.throwIfAborted()
-    if (this._disposed) throw new DOMException('Store disposed', 'AbortError')
+    const data = await this.readWhole(this.axesMzArray, options)
     return (this.mzAxis ??= toFloat64(data))
   }
 
@@ -496,7 +461,7 @@ export class ZarrStore {
     values: Float32Array | Float64Array,
     index: SpatialIndex,
     options: ReadOptions,
-    owned = false,
+    owned: boolean,
   ) {
     return this.reader.workers.run(
       { kind: 'map', values, cells: index.pixelToCell, size: index.table.length },
@@ -586,13 +551,13 @@ export class ZarrStore {
       if (!this.ticArray && this.dataMode === 'continuous') {
         this.ticArray = await this.reader.array('stats/tic', { ...options, strict: true })
       }
-      if (!this.ticArray) throw new MissingTicError('missing', '[ZarrStore] missing stats/tic')
+      if (!this.ticArray) throw new MissingTicError('[ZarrStore] missing stats/tic')
       const [whole, index] = await Promise.all([
         this.reader.readAll(this.ticArray, options),
         this.indexForImage(options),
       ])
       if (whole.data.length !== index.pixelToCell.length)
-        throw new MissingTicError('length', '[ZarrStore] stats/tic length mismatch')
+        throw new MissingTicError('[ZarrStore] stats/tic length mismatch')
       const values = whole.data instanceof Float32Array ? whole.data : toFloat64(whole.data)
       return this.mapPixels(values, index, options, values !== whole.data)
     })
@@ -610,8 +575,7 @@ export class ZarrStore {
     pixelIndex: number,
     options: ReadOptions = {},
   ): Promise<PixelSpectrum | null> {
-    if (!this._dataMode) throw new Error('[ZarrStore] call init() first')
-    const continuous = this._dataMode === 'continuous'
+    const continuous = this.dataMode === 'continuous'
     return withReadScope(options, async (options) => {
       const rows = await this.ensurePixels(options)
       if (!rows) {
@@ -661,8 +625,7 @@ export class ZarrStore {
     rasters: Uint8Array[],
     options: RegionComparisonOptions,
   ): Promise<RegionComparisonData> {
-    if (!this._dataMode) throw new Error('[ZarrStore] call init() first')
-    const continuous = this._dataMode === 'continuous'
+    const continuous = this.dataMode === 'continuous'
     return withReadScope({ signal: options.signal, priority: 'background' }, async (read) => {
       const rows = await this.ensurePixels(read)
       if (!rows) {

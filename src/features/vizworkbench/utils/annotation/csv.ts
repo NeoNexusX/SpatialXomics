@@ -1,13 +1,17 @@
-/**
- * CSV 读取的通用小工具：编码识别、分隔符识别、带引号字段的拆分、表头别名匹配。
- */
+/** CSV 读写的通用小工具：编码识别、分隔符识别、引号字段的拆分与写出、表头别名匹配。 */
+
+/** 写出 CSV：含逗号、引号或换行的单元格加引号 */
+export function toCsv(rows: string[][]): string {
+  const quote = (cell: string) => (/[",\n\r]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell)
+  return rows.map((row) => row.map(quote).join(',')).join('\r\n')
+}
 
 /** 先按 UTF-8 严格解码；失败（中文 Excel 导出的 GBK/GB18030）再按 gb18030 解码 */
-export function decodeCsvBytes(buf: ArrayBuffer): string {
+export function decodeCsvBytes(bytes: AllowSharedBufferSource): string {
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(buf)
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
-    return new TextDecoder('gb18030').decode(buf)
+    return new TextDecoder('gb18030').decode(bytes)
   }
 }
 

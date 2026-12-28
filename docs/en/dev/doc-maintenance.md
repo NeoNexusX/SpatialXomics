@@ -9,18 +9,20 @@ docs/
 ├── .vitepress/config.ts     # Site, locales, nav, sidebars, and build config
 ├── .vitepress/theme/        # Custom theme (includes the ArchDiagram component)
 ├── archit_image/            # Architecture diagrams (self-contained HTML, embedded in articles)
-├── en/                      # Default English sources
+├── zh/                      # Default-language (Chinese) sources
 │   ├── guide/
 │   └── dev/
-└── zh/
+└── en/
     ├── guide/
     └── dev/
 ```
 
-The `rewrites` setting removes the source `/en` segment from English URLs, while Chinese keeps `/zh`. For example:
+The `rewrites` setting removes the source `/zh` segment from Chinese URLs, while English keeps `/en`. For example:
 
-- `docs/en/guide/dataset-overview.md` → `/docs/guide/dataset-overview`
-- `docs/zh/guide/dataset-overview.md` → `/docs/zh/guide/dataset-overview`
+- `docs/zh/guide/dataset-overview.md` → `/docs/guide/dataset-overview`
+- `docs/en/guide/dataset-overview.md` → `/docs/en/guide/dataset-overview`
+
+Nginx redirects the former `/docs/zh/...` URLs to the new addresses.
 
 Both locales must use **identical basenames** (no numbering prefixes on the Chinese side). The language switcher maps the current path 1:1 between locales, so mismatched basenames make the switched-to page 404.
 
@@ -45,13 +47,13 @@ outline: [2, 3]
 ## Links and Assets
 
 - Prefer relative links in the same section, such as `[Dataset Overview](./dataset-overview)`.
-- Absolute English site paths omit `/en`; Chinese paths include `/zh`.
+- Absolute Chinese site paths omit `/zh`; English paths include `/en`.
 - `ignoreDeadLinks` currently exempts only SPA paths beginning with `/mydatasets` and `/datasets`. Other dead links still fail the build; dead-link checking is not globally disabled.
 - Put documentation-only screenshots in a clearly named asset directory under `docs/` and reference them relatively, or use a stable external host. Do not place them in root `public/`, where they ship as unlisted SPA assets.
 - Architecture diagrams live in `docs/archit_image/` as self-contained HTML. Each node label is repeated in the `data-node-label` attribute, the `aria-label`, the `<title>` element, and the rendered SVG `<text>`; change all four together, and keep the info-card notes in step with the code. Embed one in an article with `<ArchDiagram name="agent.architecture" title="Agent architecture" />`, where `name` is the file name without `.html`; a wrong name fails the build. The diagram displays in the article like an image and opens the full view on click. `npm run docs:build` emits the files unchanged into `dist-docs/assets/`.
 - Do not copy obsolete API behavior or speculate about future behavior. Use current code, runtime configuration, and the current API contract.
 
-VitePress also supports containers, math, emoji, `[[toc]]`, and code imports. Example:
+VitePress also supports containers, emoji, `[[toc]]`, and code imports. Example:
 
 ```markdown
 ::: warning Caution

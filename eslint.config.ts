@@ -6,11 +6,6 @@ import pluginPlaywright from 'eslint-plugin-playwright'
 import pluginVueI18n from '@intlify/eslint-plugin-vue-i18n'
 import skipFormatting from '@vue/eslint-config-prettier/skip-formatting'
 
-// To allow more languages other than `ts` in `.vue` files, uncomment the following lines:
-// import { configureVueProject } from '@vue/eslint-config-typescript'
-// configureVueProject({ scriptLangs: ['ts', 'tsx'] })
-// More info at https://github.com/vuejs/eslint-config-typescript/#advanced-setup
-
 const ROOT_LEVEL_FOLDERS = {
   group: [
     '@/components/*',
@@ -51,13 +46,9 @@ export default defineConfigWithVueTs(
 
   globalIgnores([
     '**/dist/**',
-    '**/dist-ssr/**',
     '**/coverage/**',
     'docs/.vitepress/cache/**',
-    'docs/.vitepress/dist/**',
     'dist-docs/**',
-    // 宣传动效子项目：浏览器 <script> 之间共享全局函数，有自己的依赖和约定
-    'motion/**',
   ]),
 
   pluginVue.configs['flat/essential'],
@@ -79,8 +70,13 @@ export default defineConfigWithVueTs(
     files: ['e2e/**/*.{test,spec}.{js,ts,jsx,tsx}'],
     rules: {
       ...pluginPlaywright.configs['flat/recommended'].rules,
-      // 断言封装在 expectXxx 辅助函数里时（如 i18n-zh.spec.ts 的 expectLocalizedPage），同上放行
-      'playwright/expect-expect': ['warn', { assertFunctionPatterns: ['^expect'] }],
+      // 断言封装在辅助函数里时（如 i18n-zh.spec.ts 的 expectLocalizedPage），同上放行
+      'playwright/expect-expect': [
+        'warn',
+        { assertFunctionPatterns: ['^expect', '^openAgent$', '^sendImage$', '^runUploadCase$'] },
+      ],
+      // 实网用例按后端现有的数据和账号决定跑不跑，带条件和原因的 skip 是正常写法
+      'playwright/no-skipped-test': ['warn', { allowConditional: true }],
     },
   },
 
@@ -100,7 +96,7 @@ export default defineConfigWithVueTs(
       ],
       'no-restricted-imports': ['error', { paths: [HTTP_CLIENT], patterns: [ROOT_LEVEL_FOLDERS] }],
       'vue/block-lang': 'warn',
-      'vue/multi-word-component-names': 'warn',
+      'vue/multi-word-component-names': ['warn', { ignores: ['Navbar'] }],
       'vue/no-mutating-props': 'warn',
     },
   },
@@ -209,15 +205,19 @@ export default defineConfigWithVueTs(
     // 品牌字标内部「X 比其余字母大 1.2 倍」是排版比例，父级已是绝对档位，
     // 整条链确定、只有一级，不属于要消灭的叠乘。
     name: 'app/typography-scale-exceptions',
-    files: [
-      'src/app/components/PageNavbar.vue',
-      'src/app/components/NavDrawer.vue',
-      // 助手面板的 ui / ai-elements 组件：text-sm 等已在 agent-scope 内
-      // 接到全局档位（见 features/agent/assets/shadcn-bridge.css）。
-      'src/features/agent/components/ui/**/*.vue',
-      'src/features/agent/components/ai-elements/**/*.vue',
-    ],
+    files: ['src/app/components/BrandName.vue'],
     rules: {
+      'vue/no-restricted-class': 'off',
+    },
+  },
+
+  {
+    // 助手面板的基础组件：沿用 shadcn 的单词组件名；text-sm 等已在 agent-scope 内
+    // 接到全局档位（见 features/agent/assets/shadcn-bridge.css）。
+    name: 'app/agent-base-components',
+    files: ['src/features/agent/components/{ui,ai-elements}/**/*.vue'],
+    rules: {
+      'vue/multi-word-component-names': 'off',
       'vue/no-restricted-class': 'off',
     },
   },

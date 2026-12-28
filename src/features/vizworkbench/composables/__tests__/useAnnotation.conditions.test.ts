@@ -3,24 +3,23 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, provide, ref } from 'vue'
 import { ANNOTATION_KEY, useAnnotation, type AnnotationController } from '../useAnnotation'
 import AnnotationConditions from '../../components/annotation/AnnotationConditions.vue'
-import type { Acquisition } from '../../types/acquisition'
-import type { AnnotationResult, ScoreWeights } from '../../types/annotation'
+import type { AnnotationResult, IonAnnotation, ScoreWeights } from '../../types/annotation'
+import { ACQUISITION, ionRow } from '../../utils/annotation/__tests__/annotationFixture'
 import type { EngineHandlers } from '../../utils/annotation/engineClient'
 import { i18n, loadCoreMessages, loadFeatureMessages } from '@/i18n'
+import {
+  dataModeRef,
+  meanSpectrumRef,
+  mzAxisRef,
+  resetZarrSharedState,
+  setZarrSource,
+} from '@/services/zarr/zarrSharedState'
+import { fnv1a } from '@/shared/utils/fnv1a'
 import { STORAGE_KEYS } from '@/shared/config/storageKeys'
 
 const engineRun = vi.hoisted(() => vi.fn())
 const engineHandlers = vi.hoisted(() => ({ current: null as EngineHandlers | null }))
 
-vi.mock('../useZarrIonImage', async () => {
-  const { ref } = await import('vue')
-  return {
-    dataModeRef: ref('continuous'),
-    meanSpectrumRef: ref(new Float32Array([1])),
-    mzAxisRef: ref(new Float64Array([181.071762])),
-    spectrumError: ref(null),
-  }
-})
 vi.mock('../useAnnotationSpatial', () => ({
   useAnnotationSpatial: () => ({ start: vi.fn(), cancel: vi.fn(), bump: vi.fn() }),
 }))
@@ -45,19 +44,6 @@ vi.mock('@/features/agent/bridge/analysisContext', () => ({
   unregisterContextProviders: vi.fn(),
 }))
 
-const acquisition: Acquisition = {
-  polarity: 'negative',
-  ionSource: 'MALDI',
-  analyzer: 'Orbitrap',
-  resolvingPower: '',
-  resolvingPowerMz: '',
-  maldiMatrix: '',
-  maldiMatrixApplication: '',
-  solvent: '',
-  spectrumMode: 'centroid',
-  storageMode: 'continuous',
-}
-
 const RUN_ID = 'conditions-test'
 const MASS = 'input[aria-label="Mass weight"]'
 const ADDUCT = 'input[aria-label="Adduct fit weight"]'
@@ -69,13 +55,12 @@ let wrappers: VueWrapper[] = []
 
 function setupAnnotation(id = RUN_ID) {
   let ann!: AnnotationController
-  const runId = ref(id)
   const wrapper = mount(
     defineComponent({
       setup() {
         ann = useAnnotation({
-          runId,
-          acquisition: ref(acquisition),
+          runPublicId: id,
+          acquisition: ref(ACQUISITION),
           selectedMzIndex: ref(-1),
           selectMzIndex: vi.fn(),
         })
@@ -86,7 +71,7 @@ function setupAnnotation(id = RUN_ID) {
     { global: { plugins: [i18n], stubs: { SvgIcon: true } } },
   )
   wrappers.push(wrapper)
-  return { ann, wrapper, runId }
+  return { ann, wrapper }
 }
 
 function values(wrapper: VueWrapper): string[] {
@@ -122,12 +107,16 @@ beforeAll(async () => {
 beforeEach(() => {
   localStorage.clear()
   engineRun.mockClear()
+  dataModeRef.value = 'continuous'
+  mzAxisRef.value = new Float64Array([181.071762])
+  meanSpectrumRef.value = new Float32Array([1])
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 })
 
 afterEach(() => {
   for (const wrapper of wrappers) wrapper.unmount()
   wrappers = []
+  resetZarrSharedState()
   vi.useRealTimers()
 })
 
@@ -201,7 +190,7 @@ describe('annotation score weights', () => {
     first.wrapper.unmount()
     wrappers = []
 
-    const { wrapper, runId } = setupAnnotation()
+    const { wrapper } = setupAnnotation()
     await flushPromises()
     expect(values(wrapper)).toEqual(['5', '2', '3'])
     await wrapper.get(RESET).trigger('click')
@@ -209,10 +198,27 @@ describe('annotation score weights', () => {
     expect(values(wrapper)).toEqual(['4', '2', '4'])
     expect(wrapper.find(RESET).exists()).toBe(false)
     expect(
-      JSON.parse(localStorage.getItem(STORAGE_KEYS.annotationSettings + runId.value)!),
+      JSON.parse(localStorage.getItem(STORAGE_KEYS.annotationSettings + RUN_ID)!),
     ).toMatchObject({ weights: { mass: 4, adduct: 2, spatial: 4 } })
 
-    runId.value = 'another-result'
+  })
+
+  it('keeps the decoy seed of old results, taken from the saved Zarr path', async () => {
+    const runPublicId = '0AbC12345678XyZ9'
+    const { wrapper } = setupAnnotation(runPublicId)
+    await flushPromises()
+    // 面板先于 Zarr 出现，地址在开始注释时才取
+    setZarrSource({ runPublicId, url: 'https://cdn.example.com/processed/run_12ab34_45.zarr/' })
+    await wrapper.get(START).trigger('click')
+    expect(engineRun.mock.lastCall![0].config.seed).toBe(fnv1a('45'))
+  })
+
+  it('keeps the weights of other result pages apart', async () => {
+    const first = setupAnnotation()
+    await flushPromises()
+    await first.wrapper.get(MASS).setValue('5')
+    await first.wrapper.get(SPATIAL).setValue('3')
+    const { wrapper } = setupAnnotation('another-result')
     await flushPromises()
     expect(values(wrapper)).toEqual(['4', '2', '4'])
   })
@@ -290,7 +296,7 @@ describe('annotation spatial calculation setting', () => {
     wrappers = []
 
     engineRun.mockClear()
-    const { wrapper, runId } = setupAnnotation()
+    const { wrapper } = setupAnnotation()
     await flushPromises()
     const input = wrapper.get('input[aria-label="Spatial scoring"]')
     expect((input.element as HTMLInputElement).value).toBe('80')
@@ -303,13 +309,8 @@ describe('annotation spatial calculation setting', () => {
       expect.objectContaining({ config: expect.objectContaining({ spatialPct: 100 }) }),
     )
     expect(
-      JSON.parse(localStorage.getItem(STORAGE_KEYS.annotationSettings + runId.value)!),
+      JSON.parse(localStorage.getItem(STORAGE_KEYS.annotationSettings + RUN_ID)!),
     ).toMatchObject({ spatialPct: 100 })
-
-    runId.value = 'another-result'
-    await flushPromises()
-    expect((input.element as HTMLInputElement).value).toBe('100')
-    expect(engineRun).toHaveBeenCalledTimes(1)
   })
 
   it.each(['-1', '100.1', '20.55'])(
@@ -381,22 +382,8 @@ describe('annotation spatial calculation setting', () => {
     await flushPromises()
     await wrapper.get(START).trigger('click')
     const firstKey = engineRun.mock.calls[0]![0].runKey as number
-    const result: AnnotationResult = {
-      ions: [],
-      molecules: [],
-      jobs: [],
-      summary: {
-        peaks: 1,
-        ions: 0,
-        molecules: 0,
-        qCounts: { q05: 0, q10: 0, q20: 0 },
-        decoy: { replicates: 10, ions: 0 },
-        spatial: { total: 0, done: 0 },
-        timingMs: 0,
-      },
-    }
     await wrapper.get('input[aria-label="Spatial scoring"]').setValue('20')
-    engineHandlers.current!.onResult(firstKey, result)
+    engineHandlers.current!.onResult(firstKey, emptyResult)
     await vi.advanceTimersByTimeAsync(500)
     expect(ann.summary.value).toBeNull()
     expect(ann.runState.value).toBe('idle')
@@ -405,9 +392,50 @@ describe('annotation spatial calculation setting', () => {
     await wrapper.get(START).trigger('click')
     const secondKey = engineRun.mock.calls[1]![0].runKey as number
     expect(secondKey).not.toBe(firstKey)
-    engineHandlers.current!.onResult(secondKey, result)
+    engineHandlers.current!.onResult(secondKey, emptyResult)
     expect(ann.runState.value).toBe('done')
-    expect(ann.summary.value).toEqual(result.summary)
+    expect(ann.summary.value).toEqual(emptyResult.summary)
+  })
+
+  it('drops row ids and adduct filters that only fit the previous result', async () => {
+    const { ann, wrapper } = setupAnnotation()
+    await flushPromises()
+    function run(ions: IonAnnotation[]) {
+      ann.start()
+      const { runKey } = engineRun.mock.lastCall![0] as { runKey: number }
+      engineHandlers.current!.onResult(runKey, { ...emptyResult, ions })
+    }
+    run([ionRow(1), ionRow(2, { adduct: 'M+Cl' })])
+    ann.selectIon(ann.rows.value[1]!)
+    ann.hoverMoleculeId.value = 2
+    ann.adductFilter.value = ['M-H', 'M+Cl']
+    ann.moleculeFilter.value = 2
+    ann.jumpToIon(1)
+    expect(ann.hiddenJumpId.value).toBe(1)
+
+    await wrapper.get('input[aria-label="Spatial scoring"]').setValue('20')
+    run([ionRow(1)])
+    expect(ann.selectedIonId.value).toBeNull()
+    expect(ann.hiddenJumpId.value).toBeNull()
+    expect(ann.hoverMoleculeId.value).toBeNull()
+    expect(ann.moleculeFilter.value).toBeNull()
+    expect(ann.adductFilter.value).toEqual(['M-H'])
+    expect(ann.rows.value.map((row) => row.id)).toEqual([1])
+  })
+})
+
+describe('annotation m/z tolerance', () => {
+  it.each(['-5', '0'])('shows the default again when %s is typed', async (value) => {
+    const { ann, wrapper } = setupAnnotation()
+    await flushPromises()
+    const input = wrapper.get('input[step="0.1"][placeholder]')
+    await input.setValue('2.55')
+    expect(ann.tolerance.value).toEqual({ value: 2.55, unit: 'ppm', origin: 'user' })
+    for (let i = 0; i < 2; i++) {
+      await input.setValue(value)
+      expect(ann.tolerance.value.origin).toBe('analyzer')
+      expect((input.element as HTMLInputElement).value).toBe('')
+    }
   })
 })
 
