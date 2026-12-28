@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
 import { useAuthStore } from '@/shared/auth/authStore'
+import { landingPath, loginRoute } from '@/shared/auth/loginRedirect'
 import { loadContent } from '@/features/home/config/contentConfig'
 import { loadFeatureMessages, type FeatureNs } from '@/i18n'
 
@@ -22,6 +23,14 @@ function view<T>(loader: () => Promise<T>, ...namespaces: FeatureNs[]): () => Pr
   }
 }
 
+// 切换列表时重建页面，避免沿用上一页的卡片、筛选和弹窗。仅修改 query 时保留状态。
+function datasetPage(source: 'my' | 'public') {
+  return {
+    component: view(() => import('../views/DatasetsView.vue'), 'datasets', 'upload'),
+    props: { source, key: source },
+  }
+}
+
 const routes = [
   {
     // 首页内容（团队/时间线/Hero 文案）来自 public/content.json，只有这个路由用得到。
@@ -40,17 +49,16 @@ const routes = [
   {
     path: '/datasets',
     name: 'PublicDatasets',
-    // 列表页内嵌上传入口与元数据对话框，故一并带上 upload
-    component: view(() => import('../views/PublicDatasets.vue'), 'datasets', 'upload'),
+    ...datasetPage('public'),
   },
   {
     path: '/mydatasets',
     name: 'MyDatasets',
-    component: view(() => import('../views/MyDatasets.vue'), 'datasets', 'upload'),
+    ...datasetPage('my'),
     meta: { requiresAuth: true },
   },
   {
-    // 数据集合：把相关 dataset 组织成策展集合。设计阶段数据为前端 mock。
+    // 数据集合：把相关 dataset 组织成策展集合
     path: '/collections',
     name: 'Collections',
     component: view(() => import('../views/CollectionsView.vue'), 'collections'),
@@ -94,9 +102,9 @@ const routes = [
     component: view(() => import('../views/DatasetOverviewView.vue'), 'datasets'),
   },
   {
-    // 数据集分享页。token 是 16 位 public_id，其余按无效链接处理。路由本身
+    // 数据集分享页。token 就是 public_id，写错的由后端拒绝。路由本身
     // 不加登录守卫：分享内容需登录浏览，匿名落地后由页面就地引导登录
-    // （见 getShareOverviewMetadata）。
+    // （见 useDatasetDetail.requiresAuth）。
     path: '/s/:shareToken',
     name: 'SharedDatasetOverview',
     component: view(() => import('../views/DatasetOverviewView.vue'), 'datasets'),
@@ -110,6 +118,11 @@ const routes = [
     path: '/news/:id',
     name: 'NewsDetail',
     component: view(() => import('../views/NewsDetailView.vue'), 'news'),
+  },
+  {
+    path: '/license',
+    name: 'License',
+    component: () => import('../views/LicenseView.vue'),
   },
   {
     path: '/login',
@@ -162,7 +175,6 @@ const routes = [
       if (!result.overLimit) return true
       // 达到数量只提醒、不拦截：打开全局提醒框并中止本次导航，用户点「继续」后
       // 由提醒框带着放行标记重新导航，点「取消」就留在当前页面。
-      await quota.loadAnalysisQuotaMessages()
       quota.remindOverLimit(to.fullPath)
       // 直接打开或刷新本页时没有当前页面，落到工作台（可以在那里删除任务）。
       return from.matched.length > 0 ? false : { name: 'Workspace' }
@@ -208,41 +220,24 @@ const router = createRouter({
   routes,
 })
 
-router.beforeEach(async (to, from, next) => {
-  const authRequired = to.matched.some((record) => record.meta.requiresAuth)
-  const adminRequired = to.matched.some((record) => record.meta.requiresAdmin)
-  // Single source of truth: the auth store (cross-tab synced via storage event).
+const GUEST_PATHS = ['/login', '/register', '/forgotpassword']
+
+const hasMeta = (route: RouteLocationNormalized, key: 'requiresAuth' | 'requiresAdmin') =>
+  route.matched.some((record) => record.meta[key])
+
+router.beforeEach(async (to, from) => {
   const auth = useAuthStore()
-  const loggedIn = !!auth.token
 
-  // Redirect already-logged-in users away from login/register/forgot-password
-  const fromAuthRequired = from.matched.some((record) => record.meta.requiresAuth)
-  if (loggedIn && !fromAuthRequired && ['/login', '/register', '/forgotpassword'].includes(to.path)) {
-    // 与 useLoginForm 登录成功后的落地页保持一致：公开数据集列表
-    return next('/datasets')
+  // 已登录就不用再看登录、注册和找回密码页。从受保护页过来的放行，否则登录刚失效时会来回跳
+  if (auth.token && GUEST_PATHS.includes(to.path) && !hasMeta(from, 'requiresAuth')) {
+    return landingPath(to.query)
   }
+  if (!hasMeta(to, 'requiresAuth')) return
 
-  if (authRequired && !loggedIn) {
-    return next({ path: '/login', query: { redirect: to.fullPath } })
-  }
-
-  if (authRequired && loggedIn && !auth.user) {
-    await auth.fetchUser()
-    if (!auth.token) {
-      return next({ path: '/login', query: { redirect: to.fullPath } })
-    }
-  }
-
-  if (adminRequired) {
-    if (!auth.user) {
-      try { await auth.fetchUser() } catch { /* fetchUser handles 401 */ }
-    }
-    if (!auth.isAdmin) {
-      return next(auth.token ? '/profile' : { path: '/login', query: { redirect: to.fullPath } })
-    }
-  }
-
-  return next()
+  // 刷新页面后先取回用户信息；登录已失效时 fetchUser 会清掉 token
+  if (auth.token && !auth.user) await auth.fetchUser()
+  if (!auth.token) return loginRoute(to.fullPath)
+  if (hasMeta(to, 'requiresAdmin') && !auth.isAdmin) return '/profile'
 })
 
 export default router

@@ -1,93 +1,73 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import {
-  passwordScore as scorePassword,
-  passwordProgressClass,
-  passwordStrengthLabel,
-} from '@/features/auth/utils/passwordStrength'
+import { reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import NewPasswordFields from '@/features/auth/components/NewPasswordFields.vue'
+import { useFormValidation } from '@/features/auth/composables/useFormValidation'
+import { CONFIRM_PASSWORD_RULE, PASSWORD_RULE } from '@/features/auth/constants/validationRules'
+import { t } from '@/i18n'
+import { updateUserProfile } from '@/shared/auth/authApi'
+import { useAuthStore } from '@/shared/auth/authStore'
+import ConfirmDialog from '@/shared/components/ConfirmDialog.vue'
+import { useToast } from '@/shared/composables/useToast'
+import { errorText } from '@/shared/utils/errorText'
 
-const props = defineProps<{
-  isOpen: boolean
-  newPassword: string
-  confirmPassword: string
-  loading: boolean
-}>()
+/** 修改密码，成功后退出登录 */
+const props = defineProps<{ open: boolean; username: string }>()
 
 const emit = defineEmits<{
-  (e: 'update:newPassword', value: string): void
-  (e: 'update:confirmPassword', value: string): void
-  (e: 'confirm'): void
   (e: 'close'): void
 }>()
 
-const mismatch = computed(() =>
-  props.confirmPassword !== '' && props.newPassword !== props.confirmPassword,
-)
+const router = useRouter()
+const authStore = useAuthStore()
+const { showToast } = useToast()
+const form = reactive({ password: '', confirm_password: '' })
+const { field, validate, reset } = useFormValidation(form, {
+  password: PASSWORD_RULE,
+  confirm_password: CONFIRM_PASSWORD_RULE,
+})
+const saving = ref(false)
 
-const passwordScore = computed(() => scorePassword(props.newPassword))
+watch(() => props.open, reset)
 
-const progressBarClass = computed(() => passwordProgressClass(passwordScore.value))
-
-const strengthLabel = computed(() => passwordStrengthLabel(passwordScore.value))
+async function submit() {
+  if (!validate()) return
+  saving.value = true
+  try {
+    await updateUserProfile({ username: props.username, password: form.password })
+    showToast(t('users.toast.passwordChanged'), 'success')
+    emit('close')
+    setTimeout(async () => {
+      await authStore.logout()
+      router.push('/login')
+    }, 1500)
+  } catch (error) {
+    // 不打印 error：它的 config 里带着新密码
+    showToast(errorText(error), 'error')
+  } finally {
+    saving.value = false
+  }
+}
 </script>
 
 <template>
-  <div v-if="isOpen" class="modal modal-open" @click.self="emit('close')">
-    <div class="modal-box max-w-md" @click.stop>
-      <h3 class="font-bold kawaru-text-112">{{ $t('users.changePassword.title') }}</h3>
-      <p class="py-2 kawaru-text-87 opacity-70">{{ $t('users.changePassword.hint') }}</p>
-
-      <div class="form-control mt-2">
-        <label class="label"><span class="label-text">{{ $t('auth.field.newPassword') }}</span></label>
-        <input
-          type="password"
-          :value="newPassword"
-          @input="emit('update:newPassword', ($event.target as HTMLInputElement).value)"
-          autocomplete="new-password"
-          :placeholder="$t('users.changePassword.newPlaceholder')"
-          class="input input-bordered w-full kawaru-text-87"
-        />
-        <progress
-          v-if="newPassword"
-          :value="passwordScore"
-          class="progress w-full h-1.5 mt-1"
-          :class="progressBarClass"
-          max="5"
-        ></progress>
-        <div v-if="newPassword" class="flex justify-between kawaru-text-75 opacity-60 mt-0.5">
-          <span>{{ $t('auth.strength.label') }}</span>
-          <span>{{ strengthLabel }}</span>
-        </div>
-      </div>
-
-      <div class="form-control mt-3">
-        <label class="label"><span class="label-text">{{ $t('auth.field.confirmNewPassword') }}</span></label>
-        <input
-          type="password"
-          :value="confirmPassword"
-          @input="emit('update:confirmPassword', ($event.target as HTMLInputElement).value)"
-          autocomplete="new-password"
-          :placeholder="$t('users.changePassword.confirmPlaceholder')"
-          class="input input-bordered w-full kawaru-text-87"
-          :class="{ 'input-error': mismatch }"
-        />
-        <label v-if="mismatch" class="label">
-          <span class="label-text-alt text-error">{{ $t('auth.validation.passwordMismatch') }}</span>
-        </label>
-      </div>
-
-      <div class="modal-action">
-        <button class="btn kawaru-text-87" type="button" @click="emit('close')">{{ $t('common.action.cancel') }}</button>
-        <button
-          class="btn btn-primary kawaru-text-87"
-          type="button"
-          @click="emit('confirm')"
-          :disabled="loading || !newPassword || !confirmPassword || mismatch"
-        >
-          <span v-if="loading" class="loading loading-spinner loading-sm"></span>
-          {{ $t('users.changePassword.submit') }}
-        </button>
-      </div>
+  <ConfirmDialog
+    v-if="open"
+    open
+    :title="$t('users.changePassword.title')"
+    :confirm-label="$t('users.changePassword.submit')"
+    :loading="saving"
+    @confirm="submit"
+    @cancel="emit('close')"
+  >
+    <p class="mb-4">{{ $t('users.changePassword.hint') }}</p>
+    <div class="flex flex-col gap-4">
+      <NewPasswordFields
+        :field="field"
+        :password="form.password"
+        :placeholder="$t('auth.field.newPassword')"
+        :confirm-placeholder="$t('auth.field.confirmNewPassword')"
+      />
     </div>
-  </div>
+  </ConfirmDialog>
 </template>

@@ -10,15 +10,15 @@
  * 不计入总分。
  */
 import { computed, inject, watch } from 'vue'
-import SvgIcon from '@/shared/components/SvgIcon.vue'
 import SectionHelp from '@/features/vizworkbench/components/SectionHelp.vue'
 import { useCopyToClipboard } from '@/shared/composables/useCopyToClipboard'
 import AnnotationScoreBreakdown from './AnnotationScoreBreakdown.vue'
+import IconButton from './IconButton.vue'
 import OriginBadge from './OriginBadge.vue'
 import { ANNOTATION_KEY } from '@/features/vizworkbench/composables/useAnnotation'
 import {
   adductDisplay,
-  compoundUrl,
+  correlationLevel,
   fmtMz,
   fmtPpm,
   fmtQ,
@@ -27,10 +27,12 @@ import {
   qLevelClass,
   samePeakIons,
   siblingIons,
+  type CorrelationLevel,
 } from '@/features/vizworkbench/utils/annotation/format'
 import { moleculeOrigin } from '@/features/vizworkbench/utils/annotation/origin'
 import { MIN_COLOC_CORRELATION } from '@/features/vizworkbench/utils/annotation/score'
 import type { IonAnnotation } from '@/features/vizworkbench/types/annotation'
+import { compoundUrl } from '@/shared/chem/compoundUrl'
 import { t } from '@/i18n'
 
 const props = defineProps<{ ion: IonAnnotation; pinned: boolean }>()
@@ -82,10 +84,11 @@ watch(
   { immediate: true },
 )
 
-function rClass(r: number | null | undefined): string {
-  if (r == null) return 'text-base-content/30'
-  if (r >= 0.7) return 'text-success'
-  return r < 0.4 ? 'text-base-content/40' : ''
+const R_CLASS: Record<CorrelationLevel, string> = {
+  none: 'text-base-content/30',
+  weak: 'text-base-content/40',
+  medium: '',
+  strong: 'text-success',
 }
 
 const { copy } = useCopyToClipboard()
@@ -108,7 +111,7 @@ const { copy } = useCopyToClipboard()
           <OriginBadge :origin="moleculeOrigin(molecule)" molecule />
         </div>
         <div class="mt-1 flex items-center gap-2 font-mono text-base-content/60">
-          <span class="annotation-adduct badge badge-sm shrink-0">{{
+          <span class="badge badge-sm shrink-0 kawaru-text-68">{{
             adductDisplay(ion.adduct)
           }}</span>
           <span
@@ -123,29 +126,23 @@ const { copy } = useCopyToClipboard()
           </span>
         </div>
       </div>
-      <button
-        class="btn btn-ghost btn-square size-9 shrink-0"
+      <IconButton
+        icon="duplicate"
         :title="$t('vizworkbench.annotation.copyName')"
         @click="copy(moleculeName(molecule))"
-      >
-        <SvgIcon type="duplicate" class="h-5! w-5!" />
-      </button>
-      <button
-        class="btn btn-ghost btn-square size-9 shrink-0"
+      />
+      <IconButton
+        icon="position"
         :class="{ 'text-primary': pinned }"
         :title="pinned ? $t('vizworkbench.annotation.unpin') : $t('vizworkbench.annotation.pin')"
         @click="emit('toggle-pin')"
-      >
-        <SvgIcon type="position" class="h-5! w-5!" />
-      </button>
-      <button
+      />
+      <IconButton
         v-if="pinned"
-        class="btn btn-ghost btn-square size-9 shrink-0"
-        :title="$t('vizworkbench.annotation.close')"
+        icon="close"
+        :title="$t('common.action.close')"
         @click="emit('close')"
-      >
-        <SvgIcon type="close" class="h-5! w-5!" />
-      </button>
+      />
     </div>
 
     <!-- 关键数：q / 总分 / 质量误差 -->
@@ -195,20 +192,18 @@ const { copy } = useCopyToClipboard()
           </div>
           <span
             class="inline-flex cursor-help items-center justify-end gap-1 whitespace-nowrap font-mono"
-            :class="rClass(r)"
+            :class="R_CLASS[correlationLevel(r)]"
             :title="colocTitle"
           >
             <span>{{ $t('vizworkbench.annotation.colocR') }}</span>
             <span v-if="r === undefined" class="loading loading-dots loading-xs"></span>
             <template v-else>{{ fmtScore(r) }}</template>
           </span>
-          <button
-            class="btn btn-ghost btn-square size-9 shrink-0"
+          <IconButton
+            icon="jump"
             :title="$t('vizworkbench.annotation.jump')"
             @click="emit('jump', sib.id)"
-          >
-            <SvgIcon type="jump" class="h-5! w-5!" />
-          </button>
+          />
         </template>
       </div>
     </div>
@@ -219,7 +214,7 @@ const { copy } = useCopyToClipboard()
         class="mb-2 flex cursor-help items-center gap-1 text-base-content/60"
         :title="$t('vizworkbench.annotation.samePeakNote')"
       >
-        <SvgIcon type="layers" class="h-4 w-4" />
+        <SvgIcon type="layers" />
         {{ $t('vizworkbench.annotation.samePeakTitle') }}
       </div>
       <ul class="space-y-1.5">
@@ -232,13 +227,11 @@ const { copy } = useCopyToClipboard()
           <span class="shrink-0 font-mono" :class="qLevelClass(other.q)">
             {{ $t('vizworkbench.annotation.qValue', { value: fmtQ(other.q) }) }}
           </span>
-          <button
-            class="btn btn-ghost btn-square size-9 shrink-0"
+          <IconButton
+            icon="jump"
             :title="$t('vizworkbench.annotation.jump')"
             @click="emit('jump', other.id)"
-          >
-            <SvgIcon type="jump" class="h-5! w-5!" />
-          </button>
+          />
         </li>
       </ul>
     </div>
@@ -268,30 +261,20 @@ const { copy } = useCopyToClipboard()
               <template v-else>{{ c.id }}</template>
             </div>
           </div>
-          <button
+          <IconButton
             v-if="c.inchi"
-            class="btn btn-ghost btn-square size-9 shrink-0"
+            icon="duplicate"
             :title="$t('vizworkbench.annotation.copyInchi')"
             @click="copy(c.inchi)"
-          >
-            <SvgIcon type="duplicate" class="h-5! w-5!" />
-          </button>
-          <button
-            class="btn btn-ghost btn-square size-9 shrink-0 text-primary"
+          />
+          <IconButton
+            icon="search"
+            class="text-primary"
             :title="$t('vizworkbench.annotation.searchPubchem')"
             @click="emit('pubchem', c.name)"
-          >
-            <SvgIcon type="search" class="h-5! w-5!" />
-          </button>
+          />
         </li>
       </ul>
     </div>
   </div>
 </template>
-
-<style scoped>
-/* badge-sm 与详情卡中的辅助文字保持同一字号。 */
-.annotation-adduct {
-  font-size: 0.6875rem;
-}
-</style>

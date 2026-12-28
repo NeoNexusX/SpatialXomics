@@ -64,11 +64,11 @@ const { pre: namePre, x: nameX, post: namePost } = getBrandParts()
           class="btn btn-primary hero-action kawaru-text-95 border-transparent"
         >
           {{ $t('home.actions.join') }}
-          <SvgIcon type="chevron_right" class="size-[1.1em] max-[360px]:hidden" />
+          <SvgIcon type="chevron_right" class="max-[360px]:hidden" />
         </RouterLink>
         <RouterLink to="/datasets" class="btn hero-action hero-action--datasets kawaru-text-95">
           {{ $t('home.actions.viewData') }}
-          <SvgIcon type="circle_stack" class="size-[1.1em] max-[360px]:hidden" />
+          <SvgIcon type="circle_stack" class="max-[360px]:hidden" />
         </RouterLink>
       </div>
     </div>

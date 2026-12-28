@@ -1,11 +1,16 @@
 import { buildLUT } from '@/shared/viz/colormapLut'
+import { canvas2d } from '@/shared/utils/canvas'
 import { computeFitTransform, type FitTransform } from './fitTransform'
 import {
-  CHANNEL_BACKGROUND,
   blendChannelImage,
+  computeChannelRange,
   createRangeCache,
   type BlendChannel,
 } from './ionChannelBlend'
+import { rgbCss, type RGB } from './regionPalette'
+
+/** Backdrop of the ion image: empty pixels and the space around the grid. */
+export const IMAGE_BACKGROUND: RGB = { r: 0x0a, g: 0x0a, b: 0x0f }
 
 // Use one transfer function for workbench pixels, screenshots and tool images.
 // Normalize in the raw display window, apply gamma, then the optional log curve.
@@ -27,9 +32,9 @@ export function paintIonPixels(
     const value = matrix[i]!
     const offset = i * 4
     if ((mask && !mask[i]) || value === 0 || !Number.isFinite(value)) {
-      pixels[offset] = 10
-      pixels[offset + 1] = 10
-      pixels[offset + 2] = 15
+      pixels[offset] = IMAGE_BACKGROUND.r
+      pixels[offset + 1] = IMAGE_BACKGROUND.g
+      pixels[offset + 2] = IMAGE_BACKGROUND.b
       pixels[offset + 3] = transparent ? 0 : 255
       continue
     }
@@ -55,9 +60,6 @@ export interface IonScene {
   /** Omitted for the automatic P1–P95 range. */
   displayMin?: number
   displayMax?: number
-  overlayData: Uint8ClampedArray | null
-  overlayWidth: number
-  overlayHeight: number
   /** Multi-ion overlay: visible, loaded channels. When `channelsMode` is on and
    *  this is non-empty, the base image is the additive channel composite
    *  instead of the single `matrix` + colormap path. */
@@ -66,10 +68,10 @@ export interface IonScene {
   channelsMode?: boolean
   /** Active view mask (1 = keep) of the ROI-only view. */
   roiMask?: Uint8Array | null
-  /** Selected-ROI highlight (RGBA, ion-grid sized). Drawn as a SECOND overlay
-   *  layer, independent of `overlayData` — that one is mutually exclusive
-   *  between UMAP/KMeans/comparison, whereas ROI highlighting must be able to
-   *  coexist with any of them. */
+  /** RGBA layers on the ion grid, drawn over the image in this order. UMAP and
+   *  KMeans exclude each other, so they share one; the ROI highlight can be on
+   *  top of either. */
+  overlayData?: Uint8ClampedArray | null
   roiHighlightData?: Uint8ClampedArray | null
 }
 
@@ -84,184 +86,88 @@ export interface IonViewport {
   panY: number
 }
 
-/** Each consumer owns its scratch canvases. No mounted component required. */
+/** Each consumer owns its scratch canvas. No mounted component required. */
 export function createIonRenderer() {
-  // State (module-internal cache, not exposed)
-  let cachedData: Float32Array | null = null
-  let cachedP1 = 0
-  let cachedP95 = 1
-  // Cached offscreen canvas — reused across renders
-  let offscreen: HTMLCanvasElement | null = null
-  // Cached 1:1 canvas for the overlay, so each overlay pixel composites once
-  let overlayCanvas: HTMLCanvasElement | null = null
-  // Cached canvas for the ROI highlight layer. Kept separate from overlayCanvas
-  // so the two layers' sizes never thrash one another.
-  let roiOverlayCanvas: HTMLCanvasElement | null = null
-  // Cached ImageData buffer for the offscreen canvas — reused while dims match
-  let imageData: ImageData | null = null
-  // Per-matrix P1–P95 cache for the multi-channel blend (keyed by Float32Array
-  // identity, so removed channels become GC-eligible).
-  const channelRangeCache = createRangeCache()
+  // One grid-sized canvas and pixel buffer serve every layer in turn: a layer is
+  // written 1:1 and then scaled into place by a single drawImage, so neighbouring
+  // semi-transparent cells never overlap at fractional scales.
+  let scratch: {
+    canvas: HTMLCanvasElement
+    ctx: CanvasRenderingContext2D
+    image: ImageData
+  } | null = null
+  const ranges = createRangeCache()
 
-  function updateCachedData(data: Float32Array) {
-    if (cachedData === data) return
-    cachedData = data
-    // Sort a Float32Array copy with the native typed-array numeric sort —
-    // identical ordering to (a, b) => a - b for the finite, non-negative
-    // intensity values handled here, without per-comparison JS callbacks.
-    const sorted = data.slice().sort()
-    cachedP1 = sorted[Math.floor(sorted.length * 0.01)] ?? sorted[0] ?? 0
-    cachedP95 = sorted[Math.floor(sorted.length * 0.95)] ?? sorted[sorted.length - 1] ?? 1
+  function gridCanvas(cols: number, rows: number) {
+    if (scratch?.canvas.width !== cols || scratch.canvas.height !== rows) {
+      const { canvas, ctx } = canvas2d(cols, rows)
+      scratch = { canvas, ctx, image: ctx.createImageData(cols, rows) }
+    }
+    return scratch
   }
 
   /**
-   * Draw the ion image (and overlay) into a context. With transparentBg the
-   * dark backdrop is skipped: zero-intensity pixels and the letterbox area
-   * stay transparent, for PNG export without a background color.
+   * Draw the ion image and its layers into a context. A transparent backdrop
+   * leaves empty pixels and the space around the grid clear, for PNG export.
    */
   function drawScene(
     ctx: CanvasRenderingContext2D,
-    opts: IonScene,
+    scene: IonScene,
     W: number,
     H: number,
-    transparentBg: boolean,
+    transparent: boolean,
     transform?: FitTransform,
   ) {
-    const cols = opts.matrixCols
-    const rows = opts.matrixRows
-    if (!cols || !rows) return
-
-    const channels = opts.channels ?? []
-    const useChannels = !!(opts.channelsMode && channels.length)
-    const viewMask = opts.roiMask ?? null
-    const data = opts.matrix
-    if (!useChannels && (!data || !data.length)) return
-
-    if (!useChannels && (opts.displayMin == null || opts.displayMax == null))
-      updateCachedData(data!)
+    const { matrix, matrixCols: cols, matrixRows: rows, roiMask: mask } = scene
+    const channels = scene.channelsMode ? (scene.channels ?? []) : []
+    if (!cols || !rows || !(channels.length || matrix?.length)) return
 
     ctx.imageSmoothingEnabled = false
     ctx.clearRect(0, 0, W, H)
-    if (!transparentBg) {
-      ctx.fillStyle = '#0a0a0f'
+    if (!transparent) {
+      ctx.fillStyle = rgbCss(IMAGE_BACKGROUND)
       ctx.fillRect(0, 0, W, H)
     }
 
-    // Fit image into container with shared geometry (padding, scale, origin)
-    const { scaleVal, drawW, drawH, ox, oy } = transform ?? computeFitTransform(W, H, cols, rows)
-
-    // Render to 1:1 offscreen canvas — no anti-alias gaps, no cell expansion.
-    if (!offscreen || offscreen.width !== cols || offscreen.height !== rows) {
-      offscreen = document.createElement('canvas')
-      offscreen.width = cols
-      offscreen.height = rows
-      imageData = null
+    const { drawW, drawH, ox, oy } = transform ?? computeFitTransform(W, H, cols, rows)
+    const grid = gridCanvas(cols, rows)
+    const pixels = grid.image.data
+    const blit = () => {
+      grid.ctx.putImageData(grid.image, 0, 0)
+      ctx.drawImage(grid.canvas, ox, oy, drawW, drawH)
     }
-    const offCtx = offscreen.getContext('2d')!
-    // Reuse the ImageData buffer while dimensions are unchanged; every pixel
-    // is rewritten below (background pre-fill + value pass) before putImageData.
-    if (!imageData) imageData = offCtx.createImageData(cols, rows)
-    const buf = imageData.data
 
-    if (useChannels) {
-      // Multi-ion overlay: one additive composite of every visible channel,
-      // each normalized by its own P1–P95 (see ionChannelBlend). Colormap,
-      // gamma and the display-range controls deliberately do NOT apply here —
-      // they are greyed out while the overlay is active.
-      const blended = blendChannelImage(channels, cols, rows, {
-        background: transparentBg ? null : CHANNEL_BACKGROUND,
-        mask: viewMask,
-        rangeCache: channelRangeCache,
-      })
-      buf.set(blended)
-    } else {
-      const dispMin = opts.displayMin ?? cachedP1
-      const dispMax = opts.displayMax ?? cachedP95
-      paintIonPixels(buf, data!, opts, dispMin, dispMax, viewMask, transparentBg)
-    }
-    offCtx.putImageData(imageData, 0, 0)
-    // Blit offscreen → main canvas: drawImage handles DPR, centering, scaling.
-    ctx.drawImage(offscreen, ox, oy, drawW, drawH)
-
-    // Overlay: paint the RGBA buffer into its own 1:1 canvas, then blit once.
-    // The old per-pixel fillRect used ceil(scaleVal)-sized rects at
-    // floor(c*scaleVal) origins, so with a fractional scale adjacent rects
-    // overlapped and semi-transparent pixels were composited TWICE in the
-    // overlap - visible as darker stripes / uneven opacity. putImageData keeps
-    // every pixel independent, and the single drawImage composites each
-    // overlay pixel over the ion image exactly once.
-    const blitCtx = { ctx, cols, rows, viewMask, ox, oy, scaleVal, drawW, drawH }
-    overlayCanvas = blitOverlay(overlayCanvas, blitCtx, {
-      data: opts.overlayData,
-      ow: opts.overlayWidth,
-      oh: opts.overlayHeight,
-    })
-
-    // ROI highlight: a second, independent layer so it coexists with the
-    // UMAP/KMeans/comparison overlay above. Its grid always matches the ion
-    // image, so cols/rows double as its dimensions.
-    roiOverlayCanvas = blitOverlay(roiOverlayCanvas, blitCtx, {
-      data: opts.roiHighlightData ?? null,
-      ow: cols,
-      oh: rows,
-    })
-  }
-
-  /**
-   * Blit one RGBA overlay buffer onto the main context through a dedicated
-   * 1:1 canvas. Each layer passes its own cached canvas (`cached`) so two
-   * layers of different sizes never thrash a shared one. Returns the canvas to
-   * cache back, or the previous value when there is nothing to draw.
-   */
-  function blitOverlay(
-    cached: HTMLCanvasElement | null,
-    scene: {
-      ctx: CanvasRenderingContext2D
-      cols: number
-      rows: number
-      viewMask: Uint8Array | null
-      ox: number
-      oy: number
-      drawW: number
-      drawH: number
-      scaleVal: number
-    },
-    layer: { data: Uint8ClampedArray | null; ow: number; oh: number },
-  ): HTMLCanvasElement | null {
-    const { ctx, cols, rows, viewMask, ox, oy, drawW, drawH, scaleVal } = scene
-    const { data, ow, oh } = layer
-    if (!data || !ow || !oh || data.length !== ow * oh * 4) return cached
-    let target = cached
-    if (!target || target.width !== ow || target.height !== oh) {
-      target = document.createElement('canvas')
-      target.width = ow
-      target.height = oh
-    }
-    const oCtx = target.getContext('2d')!
-    const oData = oCtx.createImageData(ow, oh)
-    oData.data.set(data)
-    if (viewMask && ow === cols && oh === rows) {
-      for (let i = 0; i < viewMask.length; i++) {
-        if (!viewMask[i]) oData.data[i * 4 + 3] = 0
+    if (channels.length) {
+      // Each channel is normalized by its own P1–P95. Colormap, gamma and the
+      // display range do not apply; their controls are disabled meanwhile.
+      pixels.set(
+        blendChannelImage(channels, cols, rows, {
+          background: transparent ? null : IMAGE_BACKGROUND,
+          mask,
+          rangeCache: ranges,
+        }),
+      )
+    } else if (matrix) {
+      let { displayMin: min, displayMax: max } = scene
+      if (min == null || max == null) {
+        const auto = computeChannelRange(matrix, ranges)
+        min ??= auto.p1
+        max ??= auto.p95
       }
+      paintIonPixels(pixels, matrix, scene, min, max, mask, transparent)
     }
-    oCtx.putImageData(oData, 0, 0)
-    ctx.drawImage(
-      target,
-      ox,
-      oy,
-      ow === cols ? drawW : Math.floor(ow * scaleVal),
-      oh === rows ? drawH : Math.floor(oh * scaleVal),
-    )
-    return target
+    blit()
+
+    for (const layer of [scene.overlayData, scene.roiHighlightData]) {
+      if (layer?.length !== pixels.length) continue
+      pixels.set(layer)
+      if (mask) for (let i = 0; i < mask.length; i++) if (!mask[i]) pixels[i * 4 + 3] = 0
+      blit()
+    }
   }
 
   function dispose() {
-    offscreen = null
-    overlayCanvas = null
-    roiOverlayCanvas = null
-    imageData = null
-    cachedData = null
+    scratch = null
   }
   return { drawScene, dispose }
 }

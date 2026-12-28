@@ -7,7 +7,7 @@ vi.mock('@/shared/api/httpClient', () => ({
 }))
 
 import { auth_api } from '@/shared/api/httpClient'
-import { countNonDirectProcesses, listMyProcesses } from '../datasetApi'
+import { countNonDirectProcesses, deleteProcess, listMyProcesses } from '../datasetApi'
 
 const post = vi.mocked(auth_api.post)
 
@@ -17,7 +17,7 @@ describe('countNonDirectProcesses', () => {
   })
 
   const page = (
-    data: Array<Partial<{ id: number; params_json: string; status: string }>>,
+    data: Array<Partial<{ public_id: string; params_json: string; status: string }>>,
     totalPages = 1,
     totalRecords = data.length,
   ) => ({
@@ -29,16 +29,18 @@ describe('countNonDirectProcesses', () => {
       .mockResolvedValueOnce(
         page(
           [
-            { id: 1, params_json: '__RAW_CONVERT__' },
-            { id: 2, params_json: '{"noise_reduction":{}}' },
-            { id: 3, params_json: '__RAW_CONVERT__' },
-            { id: 4, params_json: '{"peak_align":{}}' },
+            { public_id: 'TestPuBLicRun001', params_json: '__RAW_CONVERT__' },
+            { public_id: 'TestPuBLicRun002', params_json: '{"noise_reduction":{}}' },
+            { public_id: 'TestPuBLicRun003', params_json: '__RAW_CONVERT__' },
+            { public_id: 'TestPuBLicRun004', params_json: '{"peak_align":{}}' },
           ],
           2,
           6,
         ),
       )
-      .mockResolvedValueOnce(page([{ id: 5, params_json: '{"normalization":{}}' }], 2, 6))
+      .mockResolvedValueOnce(
+        page([{ public_id: 'TestPuBLicRun005', params_json: '{"normalization":{}}' }], 2, 6),
+      )
 
     await expect(countNonDirectProcesses()).resolves.toBe(3)
     expect(post).toHaveBeenCalledTimes(2)
@@ -60,13 +62,13 @@ describe('countNonDirectProcesses', () => {
     post.mockResolvedValueOnce(
       page(
         [
-          { id: 1, params_json: '{"noise_reduction":{}}' },
-          { id: 2, params_json: '{"baseline_correction":{}}' },
-          { id: 3, params_json: '{"normalization":{}}' },
-          { id: 4, params_json: '{"peak_pick":{}}' },
-          { id: 5, params_json: '{"peak_align":{}}' },
-          { id: 6, params_json: '__RAW_CONVERT__' },
-          { id: 7, params_json: '__RAW_CONVERT__' },
+          { public_id: 'TestPuBLicRun001', params_json: '{"noise_reduction":{}}' },
+          { public_id: 'TestPuBLicRun002', params_json: '{"baseline_correction":{}}' },
+          { public_id: 'TestPuBLicRun003', params_json: '{"normalization":{}}' },
+          { public_id: 'TestPuBLicRun004', params_json: '{"peak_pick":{}}' },
+          { public_id: 'TestPuBLicRun005', params_json: '{"peak_align":{}}' },
+          { public_id: 'TestPuBLicRun006', params_json: '__RAW_CONVERT__' },
+          { public_id: 'TestPuBLicRun007', params_json: '__RAW_CONVERT__' },
         ],
         5,
         500,
@@ -80,8 +82,8 @@ describe('countNonDirectProcesses', () => {
   it('returns zero when every run is a direct conversion', async () => {
     post.mockResolvedValueOnce(
       page([
-        { id: 1, params_json: '__RAW_CONVERT__' },
-        { id: 2, params_json: '__RAW_CONVERT__' },
+        { public_id: 'TestPuBLicRun001', params_json: '__RAW_CONVERT__' },
+        { public_id: 'TestPuBLicRun002', params_json: '__RAW_CONVERT__' },
       ]),
     )
 
@@ -91,8 +93,12 @@ describe('countNonDirectProcesses', () => {
   it('counts processing runs returned by the list', async () => {
     post.mockResolvedValueOnce(
       page([
-        { id: 1, status: 'processing', params_json: '{"noise_reduction":{}}' },
-        { id: 2, status: 'completed', params_json: '{"normalization":{}}' },
+        {
+          public_id: 'TestPuBLicRun001',
+          status: 'processing',
+          params_json: '{"noise_reduction":{}}',
+        },
+        { public_id: 'TestPuBLicRun002', status: 'completed', params_json: '{"normalization":{}}' },
       ]),
     )
 
@@ -130,7 +136,7 @@ describe('listMyProcesses', () => {
   })
 
   it('normalizes a plain array response into { data, meta }', async () => {
-    const rows = [{ id: 1 }, { id: 2 }]
+    const rows = [{ public_id: 'TestPuBLicRun001' }, { public_id: 'TestPuBLicRun002' }]
     post.mockResolvedValue({ data: rows })
 
     const result = await listMyProcesses()
@@ -142,11 +148,22 @@ describe('listMyProcesses', () => {
   })
 
   it('keeps the { data, meta } envelope when present', async () => {
-    const body = { data: [{ id: 1 }], meta: { current_page: 2, total_pages: 3, total_records: 25 } }
+    const body = {
+      data: [{ public_id: 'TestPuBLicRun001' }],
+      meta: { current_page: 2, total_pages: 3, total_records: 25 },
+    }
     post.mockResolvedValue({ data: body })
 
     const result = await listMyProcesses()
 
     expect(result).toEqual(body)
   })
+})
+
+it('deletes by full, case-sensitive public_id', async () => {
+  const id = '0AbC12345678XyZ9'
+  const del = vi.mocked(auth_api.delete)
+  del.mockResolvedValue({ data: { public_id: id, status: 'deleted' } })
+  await deleteProcess(id)
+  expect(del).toHaveBeenCalledWith(`/processes/${id}`)
 })

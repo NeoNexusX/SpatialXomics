@@ -249,7 +249,6 @@ export interface LlmResolvedModelInfo {
  */
 export interface PreparedLlmCall {
   readonly connection: ResolvedConnection
-  readonly model: LlmResolvedModelInfo
   readonly contextWindow: number
   readonly effort: ReasoningEffort
   readonly maxTokens: number

@@ -42,11 +42,7 @@ export function buildSiDbFilters(
   return filters
 }
 
-/**
- * 后端「不在/不可用」：无响应（连接不上）、5xx、404。这些情形下后端给不出有
- * 意义的报错文本，统一换成本地化的一句话提示。401/403/400/422 属于「后端
- * 明确拒绝」，保留原始错误上抛。
- */
+/** 后端不可用：连不上、5xx、404。其余状态码是后端明确拒绝，保留原始错误 */
 function isServiceUnavailable(error: unknown): boolean {
   if (!isAxiosError(error)) return false
   const status = error.response?.status
@@ -63,15 +59,8 @@ export const listSiDbPage: DatabaseFetcher = async ({
   try {
     const res = await listSiDb(filters, page, size)
     return {
-      // entry_key → id：列定义（sources/hmdb.ts）的行字段形状
-      data: res.data.map((e) => ({
-        id: e.entry_key,
-        name: e.name,
-        formula: e.formula,
-        mass: e.mass,
-        origin: e.origin,
-        inchi: e.inchi,
-      })),
+      // 列定义（sources/hmdb.ts）里编号这一列叫 id
+      data: res.data.map(({ entry_key: id, ...entry }) => ({ id, ...entry })),
       meta: res.meta,
     }
   } catch (e) {

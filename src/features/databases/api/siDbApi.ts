@@ -7,9 +7,8 @@
  * 所有接口需登录态，未登录一律 401。
  */
 import { auth_api } from '@/shared/api/httpClient'
-import { unwrap, type Page } from '@/shared/api/response'
+import { toPage, unwrap, type Page } from '@/shared/api/response'
 import { ENV } from '@/shared/config'
-
 
 /** 列表行（后端 snake_case；entry_key 即 HMDB ID，如 HMDB0001234） */
 interface SiDbEntry {
@@ -31,24 +30,21 @@ export interface SiDbFilters {
   mass_max?: number
 }
 
-/** 服务端排序白名单（与后端一致，非法值 422） */
-export type SiDbSortBy = 'entry_key' | 'name' | 'mass' | 'origin'
-
-
 /**
- * POST /annotations/si-db/list?page&size&sort_by&order — 唯一查询接口。
- * body 必传（不筛选传空对象，与文件列表接口用法一致）；分页/排序走 query。
+ * POST /annotations/si-db/list — 唯一查询接口。body 必传（不筛选传空对象）；
+ * 分页和排序走 query，固定按编号升序。
  */
 export async function listSiDb(
   filters: SiDbFilters = {},
   page = 1,
   size = 10,
-  sort?: { sortBy: SiDbSortBy; order: 'asc' | 'desc' },
 ): Promise<Page<SiDbEntry>> {
-  return unwrap(
-    auth_api.post<Page<SiDbEntry>>('/annotations/si-db/list', filters, {
-      params: { page, size, sort_by: sort?.sortBy ?? 'entry_key', order: sort?.order ?? 'asc' },
-    }),
+  return toPage(
+    await unwrap(
+      auth_api.post('/annotations/si-db/list', filters, {
+        params: { page, size, sort_by: 'entry_key', order: 'asc' },
+      }),
+    ),
   )
 }
 
@@ -86,13 +82,9 @@ export function toProxiedRelayUrl(url: string): string {
   return `${apiBase}${route}${u.search}`
 }
 
-/**
- * 轻量探测整库文件元信息（文件名 / 字节数），不下载文件体。注释面板用它判断
- * 本地已保存的副本是否过期；也用作「另存为」默认文件名的来源之一。
- */
-export async function probeSiDbCsv(): Promise<{ fileName: string; size: number }> {
-  const info = await getSiDbDownload()
-  return { fileName: info.filename, size: info.size }
+/** 整库文件的字节数，不下载文件体。注释面板用它判断本地已保存的副本是否过期 */
+export async function probeSiDbSize(): Promise<number> {
+  return (await getSiDbDownload()).size
 }
 
 /**
@@ -101,34 +93,27 @@ export async function probeSiDbCsv(): Promise<{ fileName: string; size: number }
  * 显示下载百分比。
  */
 export async function fetchSiDbCsv(
-  onProgress?: (loaded: number, total: number) => void,
-): Promise<{ fileName: string; bytes: Uint8Array }> {
+  onProgress: (loaded: number, total: number) => void,
+): Promise<Uint8Array> {
   const info = await getSiDbDownload()
   const res = await fetch(toProxiedRelayUrl(info.url))
-  if (!res.ok) throw new Error(`HTTP ${res.status} for SI_DB csv`)
+  if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} for SI_DB csv`)
 
-  let bytes: Uint8Array
-  if (onProgress && res.body) {
-    const reader = res.body.getReader()
-    const chunks: Uint8Array[] = []
-    let loaded = 0
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (value) {
-        chunks.push(value)
-        loaded += value.byteLength
-        onProgress(loaded, info.size)
-      }
-    }
-    bytes = new Uint8Array(loaded)
-    let offset = 0
-    for (const c of chunks) {
-      bytes.set(c, offset)
-      offset += c.byteLength
-    }
-  } else {
-    bytes = new Uint8Array(await res.arrayBuffer())
+  const reader = res.body.getReader()
+  const chunks: Uint8Array[] = []
+  let loaded = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    chunks.push(value)
+    loaded += value.byteLength
+    onProgress(loaded, info.size)
   }
-  return { fileName: info.filename, bytes }
+  const bytes = new Uint8Array(loaded)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
 }

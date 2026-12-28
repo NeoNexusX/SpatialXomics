@@ -12,7 +12,7 @@ import AgentHeader, { type AgentViewName } from './AgentHeader.vue'
 import ChatView from './chat/ChatView.vue'
 import ConnectionView from './connection/ConnectionView.vue'
 
-const emit = defineEmits<{ dragStart: [event: MouseEvent]; close: [] }>()
+const emit = defineEmits<{ dragStart: [event: PointerEvent]; close: [] }>()
 
 const { messages, streaming, refreshContext } = useAgent()
 const { startNew } = useConversations()

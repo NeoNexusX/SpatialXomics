@@ -17,8 +17,9 @@ const rightPanelExpanded = shallowRef(false)
 
 <template>
   <div class="result-page flex flex-col bg-base-100 lg:h-[100dvh] lg:overflow-hidden">
+    <!-- 窄屏整页滚动，底部留白让最后一个面板的展开按钮不被悬浮按钮盖住 -->
     <div
-      class="flex min-h-0 flex-1 flex-col gap-1 px-1 pb-2 pt-2 lg:flex-row lg:gap-2 lg:overflow-hidden lg:px-2"
+      class="flex min-h-0 flex-1 flex-col gap-1 px-1 pb-20 pt-2 lg:flex-row lg:gap-2 lg:overflow-hidden lg:px-2 lg:pb-2"
     >
       <!-- 展开的左列至少 24rem：注释库的两个导入按钮（Choose CSV / 平台库）需要约
            210px 的控件宽度才能同排（实测 EN 210px、ZH 197px），低于此宽度标签列

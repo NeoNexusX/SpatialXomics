@@ -241,7 +241,7 @@ test.describe('Public Datasets', () => {
       page.waitForResponse((r) => r.url().includes('/files/list_files')),
       page.getByRole('button', { name: 'Apply' }).click(),
     ])
-    // 过滤条件在 POST body（分页/排序在 query string，见 datasetApi.listFiles）
+    // 过滤条件在 POST body（分页/排序在 query string，见 datasetApi.listFilePage）
     expect(applyResp.request().postDataJSON()).toMatchObject({ filename: fragment })
     await expect(page.locator('.animate-pulse')).toHaveCount(0, { timeout: 15_000 })
 

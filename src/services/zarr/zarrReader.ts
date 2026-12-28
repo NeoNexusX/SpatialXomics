@@ -32,6 +32,7 @@ import {
   type ZarrRequestOptions,
 } from './zarrFetch'
 import { LruCache } from '@/shared/utils/lruCache'
+import { sleep } from '@/shared/utils/sleep'
 
 export type ZarrArray = zarr.Array<zarr.DataType, zarr.Readable>
 export type ZarrGroup = zarr.Group<zarr.Readable>
@@ -69,8 +70,6 @@ export interface ScanOptions {
 
 export interface ZarrReaderOptions {
   config?: ZarrConfig
-  /** 解码后 chunk 缓存的容量（字节） */
-  chunkCacheBytes?: number
 }
 
 const MIB = 1024 * 1024
@@ -93,10 +92,6 @@ type NumericDtype = keyof typeof TYPED_ARRAYS
 
 function isNumericDtype(dtype: string): dtype is NumericDtype {
   return Object.prototype.hasOwnProperty.call(TYPED_ARRAYS, dtype)
-}
-
-export function isAbortError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'AbortError'
 }
 
 /** zarrita 找不到节点，或 strict 读取遇到 404 */
@@ -145,7 +140,7 @@ export class ZarrReader {
     this.workers = new ZarrWorkers(options.config?.workerCount ?? zarrDefaults.workerCount)
     this.chunkCache = new LruCache<string, DecodedChunk>({
       maxBytes: Math.min(
-        options.chunkCacheBytes ?? (options.config ?? zarrDefaults).chunkCacheMB * MIB,
+        (options.config ?? zarrDefaults).chunkCacheMB * MIB,
         zarrLimits.chunkCacheMB * MIB,
       ),
       sizeOf: (chunk) => (chunk.data as NumericData).buffer.byteLength,
@@ -394,7 +389,7 @@ export class ZarrReader {
         options.onProgress?.(i + 1, total)
         signal.throwIfAborted()
         if (next < total) ahead.push(fetchAt(next++))
-        if ((i + 1) % SCAN_YIELD_EVERY === 0) await new Promise((r) => setTimeout(r, 0))
+        if ((i + 1) % SCAN_YIELD_EVERY === 0) await sleep(0)
       }
       signal.throwIfAborted()
     } finally {

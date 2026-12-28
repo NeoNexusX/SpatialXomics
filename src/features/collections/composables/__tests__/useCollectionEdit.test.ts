@@ -9,7 +9,7 @@ vi.mock('@/shared/composables/useToast', () => ({
 
 vi.mock('../../api/collectionApi', () => ({
   updateCollection: vi.fn(),
-  collectionErrorMessage: (err: any, fallback: string) => err?.message || fallback,
+  collectionErrorMessage: (err: Error | undefined, fallback: string) => err?.message || fallback,
 }))
 
 import { updateCollection } from '../../api/collectionApi'
@@ -26,6 +26,7 @@ function makeDetail(): CollectionDetail {
     description: 'desc',
     memberCount: 0,
     totalSize: 0,
+    isOwner: true,
     ownerUsername: 'u',
     organism: [],
     createdAt: null,
@@ -48,15 +49,13 @@ beforeAll(() => Promise.all([loadCoreMessages('en'), loadFeatureMessages('collec
 
 describe('useCollectionEdit', () => {
   let detail: ShallowRef<CollectionDetail | null>
-  let saved: CollectionDetail[]
   let edit: ReturnType<typeof useCollectionEdit>
 
   beforeEach(() => {
     showToastMock.mockReset()
     updateMock.mockReset()
     detail = shallowRef(makeDetail())
-    saved = []
-    edit = useCollectionEdit({ detail, onSaved: (d) => saved.push(d) })
+    edit = useCollectionEdit(detail)
   })
 
   it('start 用顶层 name/description 初始化草稿，cancel 丢弃它', () => {
@@ -82,14 +81,14 @@ describe('useCollectionEdit', () => {
 
   it('save 只提交差量，成功后回写详情并退出编辑态', async () => {
     const updated = { ...makeDetail(), name: 'Renamed' }
-    updateMock.mockResolvedValue(updated as any)
+    updateMock.mockResolvedValue(updated)
 
     edit.start()
     edit.draft.value!.name = 'Renamed'
     await edit.save()
 
     expect(updateMock).toHaveBeenCalledWith('aB3xK9mQ2rT7wY1z', { name: 'Renamed' })
-    expect(saved).toEqual([updated])
+    expect(detail.value).toEqual(updated)
     expect(edit.editing.value).toBe(false)
     expect(edit.draft.value).toBeNull()
     expect(showToastMock).toHaveBeenCalledWith('Updated', 'success')

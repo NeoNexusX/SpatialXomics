@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { figureHandle, resolveFigureHandle, sessionFigures } from '../figures'
+import { figureHandle, resolveFigureIndex, sessionFigures } from '../figures'
 import type { ImageAttachment } from '../../llm'
 import type { Session } from '../session'
 
@@ -25,26 +25,26 @@ describe('session figure handles', () => {
 
   it('numbers handles from 1 in list order and resolves them back', () => {
     expect(figures.map((_, index) => figureHandle(index))).toEqual(['fig-1', 'fig-2', 'fig-3'])
-    expect(resolveFigureHandle('fig-1', figures)).toBe(A)
-    expect(resolveFigureHandle('FIG-3', figures)).toBe(C)
-    expect(resolveFigureHandle('fig-4', figures)).toBeUndefined()
-    expect(resolveFigureHandle('fig-0', figures)).toBeUndefined()
-    expect(resolveFigureHandle('fig-', figures)).toBeUndefined()
+    expect(resolveFigureIndex('fig-1', figures)).toBe(0)
+    expect(resolveFigureIndex('FIG-3', figures)).toBe(2)
+    expect(resolveFigureIndex('fig-4', figures)).toBeUndefined()
+    expect(resolveFigureIndex('fig-0', figures)).toBeUndefined()
+    expect(resolveFigureIndex('fig-', figures)).toBeUndefined()
   })
 
   it('still accepts an exact UUID but not one outside the conversation', () => {
-    expect(resolveFigureHandle(B, figures)).toBe(B)
-    expect(resolveFigureHandle('dddddddd-4444-4444-8444-444444444444', figures)).toBeUndefined()
+    expect(resolveFigureIndex(B, figures)).toBe(1)
+    expect(resolveFigureIndex('dddddddd-4444-4444-8444-444444444444', figures)).toBeUndefined()
   })
 
   it('resolves a truncated UUID prefix only when it is unambiguous', () => {
     // 模型抄长 id 截成前 8 位：A、B 共享前缀，不能猜
-    expect(resolveFigureHandle('aaaaaaaa', figures)).toBeUndefined()
-    expect(resolveFigureHandle('aaaaaaaa-1111', figures)).toBe(A)
-    expect(resolveFigureHandle('CCCCCCCC', figures)).toBe(C)
+    expect(resolveFigureIndex('aaaaaaaa', figures)).toBeUndefined()
+    expect(resolveFigureIndex('aaaaaaaa-1111', figures)).toBe(0)
+    expect(resolveFigureIndex('CCCCCCCC', figures)).toBe(2)
     // 7 位太短，不算引用
-    expect(resolveFigureHandle('ccccccc', figures)).toBeUndefined()
-    expect(resolveFigureHandle('not-a-handle', figures)).toBeUndefined()
-    expect(resolveFigureHandle('   cccccccc  ', figures)).toBe(C)
+    expect(resolveFigureIndex('ccccccc', figures)).toBeUndefined()
+    expect(resolveFigureIndex('not-a-handle', figures)).toBeUndefined()
+    expect(resolveFigureIndex('   cccccccc  ', figures)).toBe(2)
   })
 })

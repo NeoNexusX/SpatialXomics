@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ADDUCT_BY_ID, ADDUCT_DEFS, adductMz, adductShiftTable } from '../adducts'
+import { ADDUCT_BY_ID, ADDUCT_DEFS, adductShiftTable } from '../adducts'
 import { formulaMass } from '../elements'
 
 describe('adduct mass shifts', () => {
@@ -24,8 +24,8 @@ describe('adduct mass shifts', () => {
   it('gives the textbook [M+H]+ / [M+Na]+ of PC 34:1', () => {
     const m = formulaMass('C42H82NO8P')!
     expect(m).toBeCloseTo(759.577805, 5)
-    expect(adductMz(m, ADDUCT_BY_ID['M+H'])).toBeCloseTo(760.585082, 5)
-    expect(adductMz(m, ADDUCT_BY_ID['M+Na'])).toBeCloseTo(782.567026, 5)
+    expect(m + ADDUCT_BY_ID['M+H'].shift).toBeCloseTo(760.585082, 5)
+    expect(m + ADDUCT_BY_ID['M+Na'].shift).toBeCloseTo(782.567026, 5)
   })
 
   it('has one positive or negative charge per adduct and unique ids', () => {

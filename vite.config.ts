@@ -18,29 +18,31 @@ import { llmRelayPlugin } from './scripts/llmRelay'
 import { refdbProxyTarget } from './src/features/agent/plugins/tool-sxo-kegg/proxy'
 
 /**
- * 动态（/news）的 Markdown 在构建时解析，浏览器只拿结果，不用下载解析器。
- * 文件是 src/features/news/content/<语言>/<YYYY-MM-DD-标识>.md：
+ * 动态（/news）和数据许可协议（/license）的 Markdown 在构建时解析，浏览器只拿结果，不用下载解析器。
+ * 动态的文件是 src/features/news/content/<语言>/<YYYY-MM-DD-标识>.md：
  * - 带 ?meta 导入只得到 frontmatter 里的 title、summary，给列表页
  * - 直接导入得到整篇的 Comark 文档树，详情页用 MarkdownDocument 渲染
  * 插件和助手一样没开 components、attributes，原因见 markdownSyntax.ts。
  * 文件名或 frontmatter 不对时构建直接失败，并指出是哪个文件。
  */
-const NEWS_PARSER = {
+const CONTENT_PARSER = {
   registerDefaultPlugins: false,
   plugins: [frontmatter(), html(), taskList(), breaks(), { name: 'cjk-friendly', markdownItPlugins: [cjkFriendly] }],
 }
 
-function newsMarkdown(): Plugin {
+function contentMarkdown(): Plugin {
   return {
-    name: 'news-markdown',
+    name: 'content-markdown',
     async transform(code, id) {
-      const match = /\/features\/news\/content\/[^/]+\/([^/]+)\.md(\?meta)?$/.exec(id)
+      const match = /\/features\/(news|license)\/content\/(?:[^/]+\/)?([^/]+)\.md(\?meta)?$/.exec(id)
       if (!match) return
+      const [, feature, name, meta] = match
       const { title, summary } = parseFrontmatter(code).data
-      if (!/^\d{4}-\d{2}-\d{2}-/.test(match[1]!) || !title || !summary) {
-        this.error('动态的文件名要以 YYYY-MM-DD- 开头，frontmatter 要有 title 和 summary')
+      if (!title || !summary) this.error('frontmatter 要有 title 和 summary')
+      if (feature === 'news' && !/^\d{4}-\d{2}-\d{2}-/.test(name!)) {
+        this.error('动态的文件名要以 YYYY-MM-DD- 开头')
       }
-      const value = match[2] ? { title, summary } : await parseMarkdown(code, NEWS_PARSER)
+      const value = meta ? { title, summary } : await parseMarkdown(code, CONTENT_PARSER)
       return `export default ${JSON.stringify(value)}`
     },
   }
@@ -95,17 +97,16 @@ function precompressAssets(): Plugin {
 export default defineConfig(({ mode }) => {
   // envDir 指向 env/ 目录：所有模式共用 env/.env，本机覆盖放 *.local
   const envDir = fileURLToPath(new URL('./env', import.meta.url))
-  const env = loadEnv(mode, envDir, 'VITE_')
+  const env = loadEnv(mode, envDir)
   const backendUrl = env.VITE_BACKEND_URL || 'http://localhost:8000'
   const refdbProxy = refdbProxyTarget(env.VITE_REFDB_URL)
 
   return {
     envDir: envDir,
-    envPrefix: 'VITE_',
     plugins: [
       vue(),
       vueDevTools(),
-      newsMarkdown(),
+      contentMarkdown(),
       tailwindcss(),
       vueI18n({
         include: [fileURLToPath(new URL('./src/i18n/locales/**', import.meta.url))],
@@ -147,9 +148,7 @@ export default defineConfig(({ mode }) => {
         '@': fileURLToPath(new URL('./src', import.meta.url))
       },
     },
-    // ESM workers: csvAnnotation.worker uses `new Worker(url, { type: 'module' })`.
-    // Without this Vite defaults to iife workers, which fail to load an ESM
-    // entry and silently fall back to the main-thread sync path.
+    // worker 都以 { type: 'module' } 创建，产物格式与之一致（Vite 默认是 iife）
     worker: {
       format: 'es',
     },

@@ -1,13 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
-import { SystemPrompt } from '../../system-prompt'
-import { defineTool, ToolRuntime } from '..'
+import { defineTool } from '..'
+import { runTool, toolContext } from '../../../__tests__/toolContext'
 
 async function setup() {
-  const ctx = new Context()
-  ctx.plugin(SystemPrompt)
-  ctx.plugin(ToolRuntime)
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  const ctx = await toolContext()
   ctx.tools.register(
     defineTool({
       name: 'echo',
@@ -21,19 +17,15 @@ async function setup() {
   return ctx
 }
 
-function call(name: string, args: unknown, signal = new AbortController().signal) {
-  return { callId: 'c1', name, arguments: args, signal }
-}
-
 describe('ToolRuntime', () => {
   it('turns every failure into an Error: result the model can act on', async () => {
     const ctx = await setup()
-    expect(await ctx.tools.execute(call('missing', {}))).toEqual({
+    expect(await runTool(ctx, 'missing')).toEqual({
       isError: true,
       error: { message: 'unknown tool "missing"', code: 'UNKNOWN_TOOL' },
       content: 'Error: unknown tool "missing"',
     })
-    expect(await ctx.tools.execute(call('echo', { value: 1 }))).toEqual({
+    expect(await runTool(ctx, 'echo', { value: 1 })).toEqual({
       isError: true,
       error: { message: 'invalid arguments: "value" must be a string', code: 'INVALID_ARGS' },
       content: 'Error: invalid arguments: "value" must be a string',
@@ -48,7 +40,7 @@ describe('ToolRuntime', () => {
         },
       }),
     )
-    expect(await ctx.tools.execute(call('broken', {}))).toEqual({
+    expect(await runTool(ctx, 'broken')).toEqual({
       isError: true,
       error: { message: 'upstream refused', code: 'HTTP_403' },
       content: 'Error: upstream refused',
@@ -63,7 +55,7 @@ describe('ToolRuntime', () => {
       return { kind: 'deny', reason: 'blocked by policy' }
     })
     const args = { value: 1 }
-    expect(await ctx.tools.execute(call('echo', args))).toEqual({
+    expect(await runTool(ctx, 'echo', args)).toEqual({
       isError: true,
       error: { message: 'blocked by policy', code: 'DENIED' },
       content: 'Error: blocked by policy',
@@ -87,7 +79,7 @@ describe('ToolRuntime', () => {
       }),
     )
     const args = { items: ['a'] }
-    const result = await ctx.tools.execute(call('mutate', args))
+    const result = await runTool(ctx, 'mutate', args)
     expect(result.isError).toBe(true)
     expect(result.content).toMatch(/^Error: /)
     expect(args.items).toEqual(['a'])
@@ -117,7 +109,7 @@ describe('ToolRuntime', () => {
         },
       }),
     )
-    expect(await ctx.tools.execute(call('hang', {}))).toEqual({
+    expect(await runTool(ctx, 'hang')).toEqual({
       isError: true,
       error: { message: 'tool call timed out after 10ms', code: 'TOOL_TIMEOUT' },
       content: 'Error: tool call timed out after 10ms',
@@ -125,14 +117,14 @@ describe('ToolRuntime', () => {
 
     const cancelled = new AbortController()
     cancelled.abort()
-    expect(await ctx.tools.execute(call('hang', {}, cancelled.signal))).toEqual({
+    expect(await runTool(ctx, 'hang', {}, { signal: cancelled.signal })).toEqual({
       isError: true,
       error: { message: 'tool call aborted before dispatch', code: 'ABORTED_BEFORE_DISPATCH' },
       content: 'Error: tool call aborted before dispatch',
     })
 
     const controller = new AbortController()
-    const running = ctx.tools.execute(call('block', {}, controller.signal))
+    const running = runTool(ctx, 'block', {}, { signal: controller.signal })
     await started
     controller.abort()
     expect(await running).toEqual({
@@ -154,7 +146,7 @@ describe('ToolRuntime', () => {
         execute: () => new Promise<never>(() => {}),
       }),
     )
-    const result = await ctx.tools.execute(call('slow', {}))
+    const result = await runTool(ctx, 'slow')
     expect(result.error).toEqual({
       message: 'tool call timed out after 10ms. The load continues in the background; call again.',
       code: 'TOOL_TIMEOUT',
@@ -177,7 +169,7 @@ describe('ToolRuntime', () => {
         },
       }),
     )
-    const result = await ctx.tools.execute(call('long', {}))
+    const result = await runTool(ctx, 'long')
     expect(result.isError).toBe(false)
     expect(result.content.length).toBeLessThanOrEqual(500)
     expect(result.content.endsWith('…[truncated]')).toBe(true)

@@ -135,20 +135,6 @@ export class SxoKeggClient {
   }
 }
 
-export async function mapBounded<T, R>(items: T[], render: (item: T) => Promise<R>, signal?: AbortSignal): Promise<R[]> {
-  const result = new Array<R>(items.length)
-  let cursor = 0
-  const workers = Array.from({ length: Math.min(3, items.length) }, async () => {
-    while (cursor < items.length) {
-      signal?.throwIfAborted()
-      const index = cursor++
-      result[index] = await render(items[index]!)
-    }
-  })
-  await Promise.all(workers)
-  return result
-}
-
 export function sourceLink(collection: SxoCollection, id: string): string {
   return refdbUrl(`kegg/${collection}/${id}`)
 }

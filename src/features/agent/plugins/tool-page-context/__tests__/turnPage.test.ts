@@ -88,13 +88,21 @@ function showPage(n: number) {
       orderSignature: () => n,
       weights: { mass: n / 4, adduct: 0, spatial: 1 - n / 4 },
     }),
-    kmeans: () => ({ k: n + 1, clusterSizes: [1, 1, 1], selectedIds: [n] }),
+    kmeans: () => ({
+      k: n + 1,
+      clusters: [],
+      selectedIds: [n],
+      computing: false,
+      visible: true,
+      raster: null,
+    }),
     umap: () => ({
       ready: n === 1,
       computing: n !== 1,
       visible: true,
       error: null,
       grid: { width: 2, height: 1 },
+      raster: null,
     }),
     selectedIon: () => ({
       mz: n * 100,

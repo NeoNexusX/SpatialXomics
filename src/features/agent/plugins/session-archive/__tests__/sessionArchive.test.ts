@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import { setAgentDataset } from '../../../bridge/datasetBinding'
 import {
@@ -37,18 +37,6 @@ async function tampered(h: LockedAgent, change: (files: Zippable, lines: string[
   files['session.jsonl'] = strToU8(lines.map((line) => `${line}\n`).join(''))
   return asFile(zipSync(files))
 }
-
-// jsdom 的 Blob 没有 arrayBuffer，浏览器都有
-beforeAll(() => {
-  Blob.prototype.arrayBuffer ??= function (this: Blob) {
-    return new Promise<ArrayBuffer>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(reader.result as ArrayBuffer)
-      reader.onerror = () => reject(reader.error)
-      reader.readAsArrayBuffer(this)
-    })
-  }
-})
 
 beforeEach(() => {
   localStorage.clear()

@@ -19,6 +19,8 @@ import {
   searchCount,
   validateYearRange,
   type PaperIds,
+  type RetryOptions,
+  type SearchOptions,
 } from './shared'
 
 const EUTILS_BASE = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils'
@@ -35,16 +37,9 @@ export const PUBMED_PUB_TYPES = {
 export type PubmedPubType = keyof typeof PUBMED_PUB_TYPES
 export type PubmedSort = 'relevance' | 'date'
 
-export interface PubmedSearchOptions {
-  maxResults?: number
-  signal?: AbortSignal
-  excludeIds?: string[]
+export interface PubmedSearchOptions extends SearchOptions {
   sort?: PubmedSort
-  fromYear?: number
-  toYear?: number
   pubType?: PubmedPubType
-  attemptTimeoutMs?: number
-  retryDelayMs?: number
 }
 
 interface PubmedArticleDetails {
@@ -58,15 +53,10 @@ interface PubmedArticleDetails {
  */
 async function pubmedArticleDetails(
   ids: string[],
-  options: { signal?: AbortSignal; attemptTimeoutMs?: number; retryDelayMs?: number },
+  retry: RetryOptions,
 ): Promise<Map<string, PubmedArticleDetails>> {
   const url = `${EUTILS_BASE}/efetch.fcgi?db=pubmed&retmode=xml&id=${ids.join(',')}`
-  const xml = await fetchWithRetry((signal) => getText(url, { signal }), {
-    signal: options.signal,
-    attemptTimeoutMs: options.attemptTimeoutMs,
-    maxAttempts: 2,
-    retryDelayMs: options.retryDelayMs,
-  })
+  const xml = await fetchWithRetry((signal) => getText(url, { signal }), retry)
   const doc = new DOMParser().parseFromString(xml, 'application/xml')
   const out = new Map<string, PubmedArticleDetails>()
 
@@ -117,12 +107,15 @@ export async function pubmedSearch(
   query: string,
   options: PubmedSearchOptions = {},
 ): Promise<string> {
-  const n = resultCount(query, options.maxResults ?? 5)
+  const n = resultCount(query, options.maxResults)
   const { fromYear, toYear } = validateYearRange(options.fromYear, options.toYear)
   const excluded = parseExcludedIds(options.excludeIds)
   const retmax = searchCount(n, excluded)
-  const retryDelayMs = options.retryDelayMs ?? 1000
-  const attemptTimeoutMs = options.attemptTimeoutMs ?? 15000
+  const retry: RetryOptions = {
+    signal: options.signal,
+    timeoutMs: 15_000,
+    retryDelayMs: options.retryDelayMs ?? 1000,
+  }
 
   const baseQuery = query.trim()
   const pubTypeLabel = options.pubType ? PUBMED_PUB_TYPES[options.pubType] : undefined
@@ -138,14 +131,8 @@ export async function pubmedSearch(
     `${EUTILS_BASE}/esearch.fcgi?db=pubmed&retmode=json&sort=${sort}&retmax=${retmax}` +
     `${dateFilter}&term=${encodeURIComponent(term)}`
 
-  const search = (
-    await fetchWithRetry((signal) => getJson(searchUrl, { signal }), {
-      signal: options.signal,
-      attemptTimeoutMs,
-      maxAttempts: 2,
-      retryDelayMs,
-    })
-  )?.esearchresult
+  const search = (await fetchWithRetry((signal) => getJson(searchUrl, { signal }), retry))
+    ?.esearchresult
   if (!search || search.ERROR) throw new Error(search?.ERROR ?? 'Invalid PubMed search response')
 
   const ids: string[] = search.idlist ?? []
@@ -159,14 +146,7 @@ export async function pubmedSearch(
   if (summaryIds.length === 0) return noResultMessage()
 
   const sumUrl = `${EUTILS_BASE}/esummary.fcgi?db=pubmed&retmode=json&id=${summaryIds.join(',')}`
-  const result = (
-    await fetchWithRetry((signal) => getJson(sumUrl, { signal }), {
-      signal: options.signal,
-      attemptTimeoutMs,
-      maxAttempts: 2,
-      retryDelayMs,
-    })
-  )?.result
+  const result = (await fetchWithRetry((signal) => getJson(sumUrl, { signal }), retry))?.result
   if (!result) throw new Error('Invalid PubMed summary response')
 
   const eligibleEntries: Array<{
@@ -192,11 +172,7 @@ export async function pubmedSearch(
   let details = new Map<string, PubmedArticleDetails>()
   let efetchFailed = false
   try {
-    details = await pubmedArticleDetails(eligibleIds, {
-      signal: options.signal,
-      attemptTimeoutMs,
-      retryDelayMs,
-    })
+    details = await pubmedArticleDetails(eligibleIds, retry)
   } catch {
     options.signal?.throwIfAborted() // Cancellation must not become a successful partial result.
     efetchFailed = true

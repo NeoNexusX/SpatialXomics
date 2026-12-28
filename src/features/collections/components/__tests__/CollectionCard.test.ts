@@ -20,6 +20,7 @@ const collection = (over: Partial<CollectionSummary> = {}): CollectionSummary =>
     description: null,
     memberCount: 3,
     totalSize: 0,
+    isOwner: true,
     ownerUsername: 'lyk',
     organism: ['Human (Homo sapiens)'],
     createdAt: null,

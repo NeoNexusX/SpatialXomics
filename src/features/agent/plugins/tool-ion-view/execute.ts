@@ -1,7 +1,8 @@
-import { ZARR_STORE } from '@/shared/config/defaults'
+import { isAbortError } from '@/shared/utils/abortError'
 import { acquiredBounds } from '@/features/vizworkbench/utils/ionBounds'
-import { getAcquiredMask } from '../../bridge/analysisContext'
+import type { TurnPage } from '../../bridge/analysisContext'
 import type { ToolImage } from '../llm'
+import { turnTolerance } from '../tool-ion-image'
 import { IonViewArgumentError, type Action } from './actions'
 import {
   gridExtent,
@@ -85,7 +86,7 @@ function describeOutput(
 interface ViewRequest {
   steps: Action[]
   source: string
-  turnPage?: import('../../bridge/analysisContext').TurnPage
+  turnPage: TurnPage
   previous?: Recipe
   signal: AbortSignal
   check: () => void
@@ -101,12 +102,7 @@ export async function runIonView({
 }: ViewRequest) {
   check()
   const toleranceFor = (view: Recipe, requested?: number) =>
-    requested ??
-    (view.source.kind === 'ion'
-      ? view.source.tolerance
-      : turnPage
-        ? turnPage.target?.tolerance || ZARR_STORE.defaultMzTolerance
-        : undefined)
+    requested ?? (view.source.kind === 'ion' ? view.source.tolerance : turnTolerance(turnPage))
   const plan: PlannedOutput[] = []
   let renderer: ReturnType<typeof createViewRenderer> | undefined
   let index = -1
@@ -130,12 +126,7 @@ export async function runIonView({
           frame = { scene, view: { ...view, display: setDisplay(frame, action) } }
           break
         case 'trim': {
-          const bounds = acquiredBounds(
-            view.cols,
-            view.rows,
-            getAcquiredMask(turnPage),
-            scene.roiMask,
-          )
+          const bounds = acquiredBounds(view.cols, view.rows, turnPage.acquiredMask, scene.roiMask)
           frame = { scene, view: frameBounds(view, bounds, action.padding) }
           break
         }
@@ -208,7 +199,7 @@ export async function runIonView({
   } catch (error) {
     check()
     const action = steps[index]
-    if (!action || !(error instanceof Error) || error.name === 'AbortError') throw error
+    if (!action || !(error instanceof Error) || isAbortError(error)) throw error
     const reason = `actions[${index}] (${action.type}): ${error.message}`
     if (error instanceof IonViewArgumentError) throw new IonViewArgumentError(reason)
     throw new Error(reason)

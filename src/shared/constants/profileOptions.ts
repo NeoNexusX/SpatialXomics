@@ -68,8 +68,3 @@ const PROFILE_OPTION_LABELS: Record<string, () => string> = {
 export function profileOptionLabel(value: string): string {
   return PROFILE_OPTION_LABELS[value]?.() ?? value
 }
-
-/** 供 IconSelect 使用的 { 显示文字: 原值 } 映射 */
-export function profileOptionMap(values: readonly string[]): Record<string, string> {
-  return Object.fromEntries(values.map((v) => [profileOptionLabel(v), v]))
-}

@@ -1,5 +1,5 @@
-import type { File } from '@/features/datasets/types/dataset'
-import { toFilePublicId } from '../utils/publicId'
+import { readInstrument } from '../constants/instruments'
+import type { File, FilePublicResponse } from '@/features/datasets/types/dataset'
 
 const DISPLAY_EXTENSIONS = ['.zip', '.imzml', '.ibd', '.mzml', '.csv']
 
@@ -11,17 +11,14 @@ function stripKnownExtension(filename: string): string {
   return filename
 }
 
-/**
- * Convert backend file item into frontend `File` shape.
- * Provides fallbacks for common backend key variants and preserves raw object.
- */
-export function mapItemToDataset(item: any, index = 0): File {
+/** Convert a backend file record into the frontend `File` shape. */
+export function mapItemToDataset(item: FilePublicResponse): File {
   return {
-    publicId: toFilePublicId(item.public_id),
+    publicId: item.public_id,
     // 预览图目录：后端确认 OSS 目录非空才写入；空值 = 未生成，前端直接占位图
-    imagePath: typeof item.image_path === 'string' && item.image_path ? item.image_path : null,
+    imagePath: item.image_path || null,
     // Display name without extension
-    name: stripKnownExtension(item.filename || `dataset-${index}`),
+    name: stripKnownExtension(item.filename || item.public_id),
 
     // Raw / filename
     filename: item.filename || '',
@@ -36,6 +33,7 @@ export function mapItemToDataset(item: any, index = 0): File {
     sampleGrowthConditions: item.sample_growth_conditions || '',
     sampleStabilization: item.sample_stabilization || '',
     tissueModification: item.tissue_modification || '',
+    ethicsApprovalNumber: item.ethics_approval_number || '',
 
     // MALDI
     maldiMatrix: item.maldi_matrix || '',
@@ -44,45 +42,31 @@ export function mapItemToDataset(item: any, index = 0): File {
 
     // Experiment / instrument
     experimentType: item.experiment_type || '',
-    // Normalize instrumentTypes: prefer array from backend; if single string provided, wrap into array;
-    // keep `undefined` when not provided to allow templates to render '—'.
-    instrumentTypes: (() => {
-      const raw = item.instrument_types ?? item.instrumentTypes
-      if (Array.isArray(raw)) return raw
-      if (raw == null) return undefined
-      return [String(raw)]
-    })(),
 
     // MS Analysis
     polarity: item.polarity || '',
     ionSource: item.ionisation_source || '',
-    analyzer: item.analyzer || '',
-    pixelSizeHorizontal: item.pixel_size_horizontal,
-    pixelSizeVertical: item.pixel_size_vertical,
-    resolvingPower: item.resolving_power,
+    ...readInstrument(item.instrument_model, item.analyzer),
+    // 后端用 0 表示没填
+    pixelSizeHorizontal: item.pixel_size_horizontal || undefined,
+    pixelSizeVertical: item.pixel_size_vertical || undefined,
+    resolvingPower: item.resolving_power || undefined,
+    mz: item.mz || undefined,
 
     // Technical
     sizeBytes: item.size ?? undefined,
-    storageType: item.storage_type || '',
-    hashMd5: item.file_verify_code || '',
 
     // Submission info
     submitTime: item.uploaded_at || '',
     submitter: item.first_uploaded_by || '',
-    institution: item.institution || '',
 
     status: item.status || 'uploading',
     isPublic: !!item.is_public,
 
     // Visualization / Zarr
-    defaultRunId: item.default_run_id ?? null,
-    runStatus: item.run_status ?? null,
+    defaultRunPublicId: item.default_run_public_id ?? null,
 
     spectrumMode: item.spectrum_mode || '',
     storageMode: item.storage_mode || '',
-    mz: item.mz,
-
-    // preserve raw backend object for details/debugging
-    raw: item,
-  } as File
+  }
 }

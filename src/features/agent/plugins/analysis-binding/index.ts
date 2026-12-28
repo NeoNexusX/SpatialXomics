@@ -6,15 +6,10 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
-import {
-  buildAnalysisSelection,
-  buildPageState,
-  annotationSelection,
-  clusterSelection,
-  pixelSelection,
-} from '../../bridge/analysisContext'
+import { buildAnalysisSelection, buildPageState } from '../../bridge/analysisContext'
 import { datasetBinding, onAgentDatasetChange } from '../../bridge/datasetBinding'
 import { renderDataset } from '../../bridge/renderDataset'
+import type { GuardedCall } from '../agent'
 import type { AnalysisBinding } from '../session'
 
 declare module '@deepseek-ai/cordis' {
@@ -40,9 +35,7 @@ export class AnalysisBindingService extends Service {
         ctx.emit('analysis-binding/changed')
       }),
     )
-    ctx.on('agent/guard', (binding, toolName, selection) =>
-      this.assert(binding, toolName, selection),
-    )
+    ctx.on('agent/guard', (binding, call) => this.assert(binding, call))
     ctx.on('agent/pre-turn', ({ plan, turnId }, next) => {
       const events = next()
       const { binding } = plan
@@ -93,13 +86,11 @@ Page tools use the state captured for this question. Changes on screen apply to 
     return { ...binding, generation: current.generation }
   }
 
-  /** A running turn owns its selection. Only a replay or a call without a
-   * snapshot can need a comparison against a different selection. */
-  assert(
-    binding: AnalysisBinding,
-    toolName?: string,
-    captured?: AnalysisBinding['selection'],
-  ): void {
+  /**
+   * 数据集换了就不能继续。工具读的是本轮快照，重新生成时快照可能和原提问的选择不同，
+   * 依赖那项选择的工具要拦下。
+   */
+  assert(binding: AnalysisBinding, call?: GuardedCall): void {
     const current = datasetBinding()
     if (
       current.id !== binding.datasetId ||
@@ -109,44 +100,32 @@ Page tools use the state captured for this question. Changes on screen apply to 
       throw new Error(
         'The analysis dataset changed or is still loading. Submit the question again when ready.',
       )
-    if (!binding.selection || !toolName || captured === binding.selection) return
+    const asked = binding.selection
+    if (!asked || !call || call.selection === asked) return
+    const { tool, selection } = call
+    const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
     // get_page combines the cluster summary and the first annotation page.
-    if (toolName === 'get_kmeans' || toolName === 'get_page') {
-      const selection = captured ?? clusterSelection()
-      if (
-        JSON.stringify(selection.clusters) !== JSON.stringify(binding.selection.clusters) ||
-        (binding.selection.kmeansK != null && selection.kmeansK !== binding.selection.kmeansK)
-      )
-        throw new Error('The selected clusters changed. Submit the question again.')
-    }
     if (
-      toolName === 'get_pixel_spectrum' &&
-      JSON.stringify(captured ? captured.pixel : pixelSelection()) !==
-        JSON.stringify(binding.selection.pixel)
+      (tool === 'get_kmeans' || tool === 'get_page') &&
+      (!same(selection.clusters, asked.clusters) ||
+        (asked.kmeansK != null && selection.kmeansK !== asked.kmeansK))
     )
+      throw new Error('The selected clusters changed. Submit the question again.')
+    if (tool === 'get_pixel_spectrum' && !same(selection.pixel, asked.pixel))
       throw new Error('The selected pixel changed. Submit the question again.')
     if (
-      toolName === 'get_page' ||
-      toolName.startsWith('get_annotation') ||
-      toolName === 'get_ion_image_by_ranks' ||
-      toolName === 'kegg_pathway_annotations' ||
-      toolName === 'sxo_kegg_pathway_reverse_search'
+      tool === 'get_page' ||
+      tool.startsWith('get_annotation') ||
+      tool === 'get_ion_image_by_ranks' ||
+      tool === 'kegg_pathway_annotations' ||
+      tool === 'sxo_kegg_pathway_reverse_search'
     ) {
-      const selection = captured ?? annotationSelection()
-      if (
-        JSON.stringify(selection.annotationWeights) !==
-        JSON.stringify(binding.selection.annotationWeights)
-      ) {
+      if (!same(selection.annotationWeights, asked.annotationWeights))
         throw new Error('Annotation scoring settings changed. Submit the question again.')
-      }
-      if (
-        binding.selection.annotationOrder != null &&
-        selection.annotationOrder !== binding.selection.annotationOrder
-      ) {
+      if (asked.annotationOrder != null && selection.annotationOrder !== asked.annotationOrder)
         throw new Error(
           'Annotation ranks changed after this question was submitted. Submit the question again.',
         )
-      }
     }
   }
 }

@@ -111,7 +111,6 @@ describe('useDatabaseList', () => {
     await flushPromises()
     api.goToPage(99)
     await flushPromises()
-    expect(api.currentPage.value).toBe(3)
     expect(api.meta.current_page).toBe(3)
   })
 
@@ -124,7 +123,7 @@ describe('useDatabaseList', () => {
     await flushPromises()
     api.changeSize(6)
     await flushPromises()
-    expect(api.currentPage.value).toBe(1)
+    expect(api.meta.current_page).toBe(1)
     expect(api.meta.total_pages).toBe(5) // ceil(25/6)
   })
 })

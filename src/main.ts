@@ -6,9 +6,16 @@ import { createPinia } from 'pinia'
 
 import SvgIcon from './shared/components/SvgIcon.vue'
 import { loadConfig } from './shared/config/runtimeConfig'
-import { initTheme } from './shared/composables/useTheme'
+import { useTheme } from './shared/composables/useTheme'
 import { initLocale } from './shared/composables/useLocale'
 import { i18n, loadCoreMessages } from './i18n'
+
+// 全局注册的组件在模板里也要有 props 类型检查
+declare module 'vue' {
+  interface GlobalComponents {
+    SvgIcon: typeof SvgIcon
+  }
+}
 
 /**
  * 启动顺序很关键：必须先 await loadConfig() 拉到 config.json，再动态导入 App 与 router。
@@ -16,8 +23,8 @@ import { i18n, loadCoreMessages } from './i18n'
  * 下游模块无需关心加载时序。
  */
 async function bootstrap() {
-  // Apply theme before mounting to avoid a flash of the wrong theme (FOUC).
-  initTheme()
+  // 挂载前先应用主题，避免闪一下错误的主题
+  useTheme()
 
   // 语言同理要在挂载前定下来。initLocale 只读 localStorage / navigator（纯本地、同步），
   // 核心语言包的下载则与 config.json 并行——不给启动链增加任何串行往返。
@@ -37,7 +44,6 @@ async function bootstrap() {
   app.use(i18n)
   app.use(router)
 
-  // Register SvgIcon globally so templates can use <SvgIcon /> without local import
   app.component('SvgIcon', SvgIcon)
 
   app.mount('#app')

@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test'
  * ==============================
  * /workspace 任务列表页的纯 UI：summary 卡与 Recent Results，
  * 以及不带任务状态直接进入 /vizworkbench 的空态。
- * 入口导航与分析配额见 workspace.offline.spec.ts，使用固定任务数量覆盖放行和拦截。
+ * 入口导航见 workspace.offline.spec.ts，达到数量时的提醒见 useAnalysisQuota.test.ts。
  *
  * 涉及真实后端任务的链路不在本文件：
  *   - Peak Alignment 链路（submit → 查看 → 清理）见 new-analysis.spec.ts

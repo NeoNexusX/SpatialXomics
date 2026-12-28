@@ -1,4 +1,6 @@
 /** Same-origin access to the SXO reference snapshot, never the live KEGG API. */
+import { isPng, timeoutSignal } from '../tools'
+
 export const REFDB_SOURCE = 'SXO RefDB (Kawaru reference snapshot)'
 
 export function refdbUrl(path: string): string {
@@ -14,11 +16,9 @@ export class RefdbHttpError extends Error {
 
 export async function refdbFetch(path: string, accept: string, signal?: AbortSignal): Promise<Response> {
   signal?.throwIfAborted()
-  const timeout = AbortSignal.timeout(20_000)
-  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   let response: Response
   try {
-    response = await fetch(refdbUrl(path), { signal: requestSignal, headers: { Accept: accept } })
+    response = await fetch(refdbUrl(path), { signal: timeoutSignal(20_000, signal), headers: { Accept: accept } })
   } catch (error) {
     signal?.throwIfAborted()
     throw new Error(`SXO RefDB request failed (network/timeout): ${(error as Error).message}`)
@@ -56,5 +56,7 @@ export async function refdbXml(path: string, signal?: AbortSignal): Promise<stri
 
 export async function refdbPng(path: string, signal?: AbortSignal): Promise<Uint8Array> {
   const response = await refdbFetch(path, 'image/png', signal)
-  return new Uint8Array(await response.arrayBuffer())
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  if (!isPng(bytes)) throw new Error('SXO RefDB returned a non-PNG image; check the /sxo-refdb/ proxy')
+  return bytes
 }

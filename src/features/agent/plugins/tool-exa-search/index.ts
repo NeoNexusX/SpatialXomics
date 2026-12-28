@@ -4,9 +4,6 @@ import { ENV } from '@/shared/config/env'
 import { defineTool, TOOL_RESULT_CHARS_EVIDENCE } from '../tools'
 import { searchExa } from './exa'
 
-export { searchExa, searchExaResults } from './exa'
-export type { ExaSearchResult } from './exa'
-
 export const name = 'tool-exa-search'
 export const inject = ['tools']
 
@@ -23,10 +20,6 @@ export function apply(ctx: Context, config: Config = {}) {
    * web_search 不可用、失败、结果单薄或跑题，或需要第二个独立来源时都可以换它。文献检索里
    * 与 pubmed_search、europepmc_search 互补，结果不足时补充网页摘录，拿到的是网页摘录而非同行评议摘要，须声明。
    * 不得发送私有数据集内容或凭据。
-   *
-   * 参数：
-   * - query (string, 必填)：聚焦的查询，≤1000 字符
-   * - maxResults (integer, 可选)：结果数，默认 5、cap 10
    */
   ctx.tools.register(
     defineTool({

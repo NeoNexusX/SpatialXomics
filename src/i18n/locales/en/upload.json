@@ -44,33 +44,28 @@
       "retry": "Part {part} failed — retrying {attempt}/{max} in {seconds}s",
       "aborting": "Aborting…",
       "abort": "Abort Upload",
-      "stage": "Stage: {stage}",
       "initializing": "Initializing Pipeline...",
       "resuming": "Resuming upload...",
       "preparing": "Preparing upload...",
       "checkingServer": "Checking server for existing file...",
-      "reusedOnServer": "File already exists on server, reused.",
       "fetchingCredentials": "Fetching upload credentials...",
       "compressing": "Compressing and uploading... ({done}/{total} parts)",
-      "finalizing": "Finalizing upload...",
-      "complete": "Upload complete."
+      "finalizing": "Finalizing upload..."
     },
     "form": {
-      "makePublic": "Make dataset public (visible to others)",
+      "makePublic": "Make dataset public",
       "acquisitionInfo": "Acquisition Information",
       "readingMetadata": "Reading metadata from imzML...",
       "pixelSizeX": "Pixel Size X (μm)",
       "pixelSizeY": "Pixel Size Y (μm)",
       "detectorResolvingPower": "Detector resolving power",
       "sampleMetadata": "Sample Metadata",
-      "sampleGrowthConditions": "Sample Growth Conditions",
-      "maldiMatrixApplication": "MALDI Matrix Application",
+      "ethicsHint": "If no approval was needed, enter Exempt and the reason.",
+      "matrixSolvent": "Matrix Solvent",
       "pixelSizeError": "Pixel size must be an integer between 1 and 200",
       "modeChangeTitle": "Change {field}?",
       "modeChangeMessage": "The detected {field} is \"{detected}\". Are you sure you want to change it to \"{value}\"?",
-      "modeChangeConfirm": "Change",
-      "spectrumModeLower": "spectrum mode",
-      "storageModeLower": "storage mode"
+      "modeChangeConfirm": "Change"
     },
     "solvent": {
       "amount": "Amount",
@@ -85,10 +80,10 @@
     "validation": {
       "required": "{field} is required.",
       "specifyCustom": "Please specify custom value for {field}.",
-      "pixelRange": "{field} must be an integer between 1 and 200."
+      "pixelRange": "{field} must be an integer between 1 and 200.",
+      "fieldError": "{field}: {error}"
     },
     "toast": {
-      "parseFailed": "Failed to parse imzML metadata",
       "reused": "File already exists on server, reused without re-upload.",
       "completed": "Upload completed",
       "aborted": "Upload safely aborted",
@@ -103,7 +98,6 @@
       "noSession": "No pending upload session to resume",
       "mismatchedSource": "The selected files do not match the pending upload. Pick the same .imzML and .ibd pair, or discard the pending upload.",
       "notReproducible": "The archive could not be reproduced byte-for-byte (the browser or its compression implementation likely changed), so the partial upload was discarded. Please upload again.",
-      "invalidImzml": "File does not appear to be a valid imzML",
       "partFailed": "Part {part} failed after {attempts} attempts: {detail}"
     }
   }

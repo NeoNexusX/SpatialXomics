@@ -15,7 +15,7 @@ function setup(values: number[]) {
   const image = ref<number | 'TIC' | null>(100)
   const available = ref(true)
   const loading = ref(false)
-  const state = useROI(matrix, ref({ runId: '', shape: [2, 3] as const }))
+  const state = useROI(matrix, ref({ runPublicId: '', shape: [2, 3] as const }))
   const collect = useRoiCollect(state.editor, { matrix, acquired, image, available, loading })
   state.editor.selectTool('collect')
   return { state, editor: state.editor, collect, matrix, acquired, image, available, loading }

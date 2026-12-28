@@ -4,7 +4,8 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { nextRetryDelayMs, waitForRetry } from '../llm'
+import { sleep } from '@/shared/utils/sleep'
+import { nextRetryDelayMs } from '../llm'
 import type { Session } from '../session'
 
 export const name = 'llm-retry'
@@ -21,7 +22,7 @@ export function apply(ctx: Context) {
     const delay = nextRetryDelayMs(failed.retryPolicy, ++counter.retries, failed.failure)
     if (delay === undefined) return next()
     failed.showRetry(counter.retries, failed.retryPolicy.maxRetries)
-    if (!(await waitForRetry(delay, failed.signal))) failed.signal.throwIfAborted()
+    await sleep(delay, failed.signal)
     return { kind: 'retry' }
   })
 }

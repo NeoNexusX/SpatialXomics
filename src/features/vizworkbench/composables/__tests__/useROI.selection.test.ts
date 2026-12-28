@@ -12,7 +12,7 @@ const rect = (x0: number, y0: number, x1: number, y1: number): DraftROI => ({
 
 function setup(w = 4, h = 4) {
   const matrix = ref(new Float32Array(w * h).fill(1))
-  const roi = useROI(matrix, ref<RegionGrid>({ runId: '', shape: [h, w] }))
+  const roi = useROI(matrix, ref<RegionGrid>({ runPublicId: '', shape: [h, w] }))
   const add = (d: DraftROI) => {
     roi.editor.stageShape(d)
     roi.editor.confirmShape()

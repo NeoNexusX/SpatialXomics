@@ -2,7 +2,7 @@ import { BlobReader, ZipWriter, configure } from '@zip.js/zip.js'
 import { createMD5 } from 'hash-wasm'
 import { CreditGate } from '@/features/upload/utils/creditGate'
 import { ZipSizeEstimator } from '@/features/upload/utils/zipSizeEstimator'
-import { messageOf } from '@/features/upload/utils/uploadAbort'
+import { errorText } from '@/shared/utils/errorText'
 
 /**
  * ZIP 打包 Worker（流式）。
@@ -210,7 +210,7 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
         hashed = { imzml: msg.imzml, ibd: msg.ibd, readChunkSize: msg.readChunkSize }
         self.postMessage({ type: 'hash-ready', hash })
       } catch (err) {
-        self.postMessage({ type: 'error', message: messageOf(err) })
+        self.postMessage({ type: 'error', message: errorText(err) })
       }
       return
 
@@ -250,7 +250,7 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
         await compressToParts(hashed.imzml, hashed.ibd, hashed.readChunkSize, msg, gate)
         self.postMessage({ type: 'done' })
       } catch (err) {
-        self.postMessage({ type: 'error', message: messageOf(err) })
+        self.postMessage({ type: 'error', message: errorText(err) })
       }
       return
     }

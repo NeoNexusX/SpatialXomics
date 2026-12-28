@@ -57,9 +57,9 @@ export function apply(ctx: Context) {
       },
       async execute(args) {
         if (args.resourceId !== undefined) {
-          return await ctx.skills.loadResource(args.name!, args.resourceId)
+          return await ctx.skills.loadResource(args.name, args.resourceId)
         }
-        return await ctx.skills.load(args.name!)
+        return await ctx.skills.load(args.name)
       },
     }),
   )

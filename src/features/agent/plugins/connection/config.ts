@@ -9,6 +9,7 @@ import { ENV } from '@/shared/config/env'
 import { getConfig } from '@/shared/config/runtimeConfig'
 import { STORAGE_KEYS } from '@/shared/config/storageKeys'
 import { fnv1a } from '@/shared/utils/fnv1a'
+import { readJson } from '@/shared/utils/jsonStorage'
 import type { EndpointType, ResolvedConnection, ResolvedEndpoint } from './types'
 
 /** 用户保存的连接设置；空字符串表示没填 */
@@ -51,13 +52,7 @@ function normalizeConfig(config: Partial<ConnectionConfig>): ConnectionConfig {
 
 /** localStorage → 内存。损坏或缺失时回退全空 */
 export function loadConnectionConfig(): ConnectionConfig {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.agentConnection)
-    if (!raw) return emptyConnectionConfig()
-    return normalizeConfig(JSON.parse(raw) as Partial<ConnectionConfig>)
-  } catch {
-    return emptyConnectionConfig()
-  }
+  return normalizeConfig(readJson<Partial<ConnectionConfig>>(STORAGE_KEYS.agentConnection) ?? {})
 }
 
 /** 内存 → localStorage，返回去掉首尾空白后的值。全空时删除 key，回到部署默认 */

@@ -10,8 +10,9 @@ import type {
   AnnotationResult,
   SpatialPatch,
 } from '@/features/vizworkbench/types/annotation'
+import { errorText } from '@/shared/utils/errorText'
 import type { AnnotationWorkerRequest, AnnotationWorkerResponse } from './annotation.worker'
-import { AnnotationDbCsvError, dbInfoOf, parseUserDbCsv } from './annotationDb'
+import { AnnotationDbCsvError, dbInfoOf, parseAnnotationDbCsv } from './annotationDb'
 import { AnnotationSession, type SessionInput } from './pipeline'
 
 /** 一次运行的输入：会话输入（库另行设置）+ 运行编号 */
@@ -26,7 +27,7 @@ export interface EngineHandlers {
 export interface EngineClient {
   /**
    * 解析库 CSV 并设为当前库，返回库名与分子式数；多次调用按调用顺序生效。
-   * 解析失败时 reject（格式问题为 AnnotationDbCsvError），当前库不变。
+   * 解析失败时 reject（格式问题为 AnnotationDbCsvError），当前库不变。释放后不再有结果。
    */
   loadDb(fileName: string, text: string): Promise<AnnotationDbInfo>
   run(req: RunRequest): void
@@ -41,6 +42,7 @@ export interface EngineClient {
     width: number,
     height: number,
   ): Promise<number[]>
+  /** 释放 worker；之后的调用都不再起作用 */
   dispose(): void
 }
 
@@ -89,7 +91,7 @@ export function createEngineClient(
 
   /** 在主线程解析并设为当前库；失败时抛错，当前库不变 */
   function loadDbOnMain(csv: DbCsv): AnnotationDbInfo {
-    const parsed = parseUserDbCsv(csv.fileName, csv.text)
+    const parsed = parseAnnotationDbCsv(csv.fileName, csv.text)
     setCurrentDb(csv, parsed)
     return dbInfoOf(parsed)
   }
@@ -98,12 +100,12 @@ export function createEngineClient(
     try {
       if (!dbCsv) throw new Error('annotation database not set')
       // worker 解析的库主线程还没有，用到时再解析
-      mainDb ??= parseUserDbCsv(dbCsv.fileName, dbCsv.text)
+      mainDb ??= parseAnnotationDbCsv(dbCsv.fileName, dbCsv.text)
       session = new AnnotationSession({ db: mainDb, ...req })
       sessionKey = req.runKey
       handlers.onResult(req.runKey, session.run())
     } catch (e) {
-      handlers.onError(req.runKey, e instanceof Error ? e.message : String(e))
+      handlers.onError(req.runKey, errorText(e))
     }
   }
 
@@ -171,6 +173,8 @@ export function createEngineClient(
 
   return {
     async loadDb(fileName, text) {
+      // 读文件、下载期间页面可能已经离开：和没解析完的库一样不再回调，也不起新的 worker
+      if (disposed) return new Promise(() => {})
       const csv = { fileName, text }
       const w = ensureWorker()
       if (!w) return loadDbOnMain(csv)
@@ -181,6 +185,7 @@ export function createEngineClient(
       })
     },
     run(req) {
+      if (disposed) return
       lastRun = req
       const w = ensureWorker()
       if (!w) {
@@ -220,7 +225,7 @@ export function createEngineClient(
       worker?.terminate()
       worker = null
       session = null
-      // 页面已卸载：还没解析完的库不再回调，还没处理完的图按空结果收尾
+      // 还没解析完的库不再回调，还没处理完的图按空结果收尾
       pendingDb.clear()
       settleSpatial()
     },

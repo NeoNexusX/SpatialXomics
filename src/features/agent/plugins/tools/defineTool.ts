@@ -3,6 +3,7 @@
  * 发给模型的就是这份 schema，执行前也按它校验参数，不合法就作为普通工具错误回给模型。
  */
 
+import type { TurnPage } from '../../bridge/analysisContext'
 import type { ImageAttachment, ServerToolSpec, ToolSchema, ToolImage } from '../llm'
 import type { Session } from '../session'
 import { INLINE_CITATION_TOOL_HINT } from '../../citations'
@@ -14,7 +15,8 @@ import {
 import { compileParameters, type InferArgs, type ParameterSchemaSpec } from './schema'
 
 export interface ToolRunContext {
-  turnPage?: import('../../bridge/analysisContext').TurnPage
+  /** 提问时的页面状态，页面工具只读它 */
+  turnPage: TurnPage
   /** 发起调用的会话 */
   session?: Session
   signal: AbortSignal

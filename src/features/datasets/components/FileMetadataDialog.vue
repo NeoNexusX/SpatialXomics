@@ -1,32 +1,39 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue'
-import SelectWithOther from '@/shared/components/SelectWithOther.vue'
 import SolventPicker from '@/features/upload/components/SolventPicker.vue'
-import { SOLVENTS } from '@/features/datasets/constants/datasetMetadata'
-import {
-  getMetadataTextFields,
-  getMetadataInstrumentFields,
-  getMetadataNumberFields,
-} from '../constants/fileMetadataFields'
+import { patchFileMetadata } from '../api/datasetApi'
 import { useFileMetadataDraft } from '../composables/useFileMetadataDraft'
-import { vocabLabel } from '@/features/datasets/constants/vocabLabels'
-import { t } from '@/i18n'
-import { mapItemToDataset } from '@/features/datasets/mappers/datasetMapper'
-import { patchFileMetadata } from '@/features/datasets/api/datasetApi'
 import {
-  FILE_METADATA_MAX_STRING_LENGTH,
+  INSTRUMENT_FIELDS,
+  MATRIX_FIELDS,
+  PIXEL_FIELDS,
+  POLARITY_FIELD,
+  RESOLUTION_FIELDS,
+  SAMPLE_FIELDS,
+  withLabels,
+} from '../constants/fileMetadataFields'
+import { fillInstrumentDefaults } from '../constants/instruments'
+import { vocabLabel } from '../constants/vocabLabels'
+import { mapItemToDataset } from '../mappers/datasetMapper'
+import type { File } from '../types/dataset'
+import {
   findFileMetadataNumberAdjustments,
-  parseFileMetadataValidationIssues,
+  readFileMetadataIssues,
   type FileMetadataDraft,
   type FileMetadataKey,
-} from '@/features/datasets/utils/fileMetadataPatch'
-import type { File } from '@/features/datasets/types/dataset'
-import { extractBackendError, isPermissionDenied } from '@/shared/api/httpClient'
+} from '../utils/fileMetadataPatch'
+import { extractBackendError } from '@/shared/api/httpClient'
+import FileName from '@/shared/components/FileName.vue'
+import SelectWithOther from '@/shared/components/SelectWithOther.vue'
 import { useToast } from '@/shared/composables/useToast'
+import { httpStatus } from '@/shared/utils/httpStatus'
+import { t } from '@/i18n'
 
 const props = defineProps<{
   open: boolean
   dataset: File | null
+  /** 管理员在公开列表里改别人的数据：显示提示 */
+  asAdmin?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -36,9 +43,14 @@ const emit = defineEmits<{
 
 const { showToast } = useToast()
 
-const textFields = computed(getMetadataTextFields)
-const instrumentFields = computed(getMetadataInstrumentFields)
-const numberFields = computed(getMetadataNumberFields)
+const acquisitionFields = computed(() =>
+  withLabels([
+    { ...POLARITY_FIELD, options: [...POLARITY_FIELD.options, 'Other'] },
+    ...INSTRUMENT_FIELDS,
+  ]),
+)
+const numberFields = computed(() => withLabels([...PIXEL_FIELDS, ...RESOLUTION_FIELDS]))
+const sampleFields = computed(() => withLabels([...SAMPLE_FIELDS, ...MATRIX_FIELDS]))
 
 const titleId = useId()
 const fieldsElement = useTemplateRef<HTMLFieldSetElement>('fields')
@@ -53,10 +65,9 @@ const {
   hasFieldErrors,
   patchPayload,
   changeCount,
-  dirty,
   canReset,
   reset: resetDraft,
-  applyValidationIssues,
+  rejectFields,
 } = useFileMetadataDraft(baseline)
 
 // 支持初次挂载即打开、延迟收到数据和切换文件；同一文件的背景刷新不覆盖草稿。
@@ -71,59 +82,64 @@ watch(
 )
 
 function reset() {
-  if (saving.value) return
   resetDraft()
   saveNotice.value = ''
 }
 
-function fieldError(key: FileMetadataKey): string {
-  return fieldErrors.value[key] ?? ''
+/** 两组词表下拉共用的属性；长度由草稿校验，不让浏览器截断 */
+function selectProps(field: {
+  key: FileMetadataKey
+  label: string
+  options: readonly string[]
+  groupOf?: (value: string) => string | undefined
+}) {
+  return {
+    label: field.label,
+    options: field.options,
+    groupOf: field.groupOf,
+    labelOf: vocabLabel,
+    placeholder: t('datasets.metadata.notSpecified'),
+    optional: true,
+    maxLength: null,
+    error: fieldErrors.value[field.key],
+  }
 }
 
 async function handleSaveError(err: unknown, submitted: FileMetadataDraft) {
-  // 非持有者改别人的数据 → 后端 403 / "permission denied"。
-  // 原文对用户无信息量，换成能看懂的说法。
-  if (isPermissionDenied(err)) {
+  if (httpStatus(err) === 403) {
     showToast(t('datasets.metadata.notOwner'), 'error')
     return
   }
-
-  // 422：detail 是 FastAPI 标准数组，loc 形如 ["body", "mz"]，按字段就地显示
+  // 422 的 detail 是数组，能对上字段的就地显示
   const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
-  const issues = parseFileMetadataValidationIssues(detail)
-  if (issues.length) {
-    const { firstKey, messages } = applyValidationIssues(issues, submitted)
-    if (firstKey) {
-      await nextTick()
-      fieldsElement.value
-        ?.querySelector<HTMLElement>(
-          `[data-field="${firstKey}"] input:not(:disabled), [data-field="${firstKey}"] select`,
-        )
-        ?.focus()
-      showToast(t('datasets.metadata.invalidFields'), 'error')
-      if (messages.length) showToast(messages.join('; '), 'error')
-      return
-    }
-    showToast(messages.join('; '), 'error')
-    return
+  const { fields, others } = readFileMetadataIssues(detail)
+  const firstKey = rejectFields(fields, submitted)
+  if (firstKey) {
+    await nextTick()
+    fieldsElement.value
+      ?.querySelector<HTMLElement>(
+        `[data-field="${firstKey}"] input:not(:disabled), [data-field="${firstKey}"] select`,
+      )
+      ?.focus()
+    showToast(t('datasets.metadata.invalidFields'), 'error')
   }
-
-  showToast(extractBackendError(err, t('common.feedback.updateFailed')), 'error')
+  if (others.length) showToast(others.join('; '), 'error')
+  else if (!firstKey) {
+    showToast(extractBackendError(err, t('common.feedback.updateFailed')), 'error')
+  }
 }
 
 async function save() {
-  if (!baseline.value || !draft.value || saving.value || hasFieldErrors.value || !dirty.value)
+  if (!baseline.value || !draft.value || saving.value || hasFieldErrors.value || !changeCount.value)
     return
 
-  const publicId = baseline.value.publicId
   const session = editSession.value
   const submitted = { ...draft.value }
-  const patch = { ...patchPayload.value }
+  const patch = patchPayload.value
   saveNotice.value = ''
   saving.value = true
   try {
-    const raw = await patchFileMetadata(publicId, patch)
-    const saved = mapItemToDataset(raw)
+    const saved = mapItemToDataset(await patchFileMetadata(baseline.value.publicId, patch))
     const adjustments = findFileMetadataNumberAdjustments(patch, saved)
     emit('saved', saved)
     if (adjustments.length) {
@@ -144,7 +160,7 @@ async function save() {
       if (session === editSession.value) emit('close')
     }
   } catch (err) {
-    saving.value = false
+    saving.value = false // 先解锁输入框，422 处理才能聚焦出错字段
     if (session === editSession.value) await handleSaveError(err, submitted)
   } finally {
     saving.value = false
@@ -152,8 +168,7 @@ async function save() {
 }
 
 function close() {
-  if (saving.value) return
-  emit('close')
+  if (!saving.value) emit('close')
 }
 </script>
 
@@ -171,10 +186,16 @@ function close() {
       <h3 :id="titleId" class="kawaru-text-112 font-bold text-base-content mb-1">
         {{ $t('datasets.metadata.title') }}
       </h3>
-      <p class="kawaru-text-81 text-base-content/50 mb-4 truncate" :title="dataset?.filename">
-        {{ dataset?.filename || dataset?.name }}
+      <p class="kawaru-text-81 text-base-content/50 mb-4 wrap-anywhere">
+        <FileName :name="dataset?.filename || dataset?.name || ''" />
       </p>
 
+      <p
+        v-if="asAdmin && dataset"
+        class="alert alert-info alert-soft text-base-content kawaru-text-81 mb-3"
+      >
+        {{ $t('datasets.metadata.adminNotice', { user: dataset.submitter || '—' }) }}
+      </p>
       <p v-if="hasFieldErrors" role="alert" class="text-error kawaru-text-81 mb-3">
         {{ $t('datasets.metadata.invalidFields') }}
       </p>
@@ -193,26 +214,19 @@ function close() {
         >
           {{ $t('upload.form.acquisitionInfo') }}
         </h4>
+        <p class="kawaru-text-75 text-base-content/60 mb-2">{{ $t('common.meta.instrumentHint') }}</p>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
-          <div
-            v-for="field in instrumentFields"
+          <SelectWithOther
+            v-for="field in acquisitionFields"
             :key="field.key"
+            v-model="draft[field.key]"
+            v-bind="selectProps(field)"
             :data-field="field.key"
             class="min-w-0"
-          >
-            <SelectWithOther
-              v-model="draft[field.key]"
-              :label="field.label"
-              :options="field.suggestions"
-              :label-of="vocabLabel"
-              :placeholder="$t('datasets.metadata.notSpecified')"
-              placeholder-selectable
-              :other-placeholder="$t('common.input.specifyOther')"
-              :max-length="FILE_METADATA_MAX_STRING_LENGTH"
-              custom-input-mode="verbatim"
-              :error="fieldError(field.key)"
-            />
-          </div>
+            @change="
+              field.key === 'instrument_model' && draft && fillInstrumentDefaults(draft, $event)
+            "
+          />
         </div>
         <p class="kawaru-text-75 text-base-content/60 mt-4 mb-2">
           {{ $t('datasets.metadata.numberHint') }}
@@ -230,19 +244,19 @@ function close() {
               type="text"
               inputmode="decimal"
               class="input input-bordered w-full kawaru-text-100"
-              :class="{ 'input-error': fieldError(field.key) }"
-              :aria-invalid="!!fieldError(field.key)"
+              :class="{ 'input-error': fieldErrors[field.key] }"
+              :aria-invalid="!!fieldErrors[field.key]"
               :aria-describedby="
-                fieldError(field.key) ? `${titleId}-${field.key}-error` : undefined
+                fieldErrors[field.key] ? `${titleId}-${field.key}-error` : undefined
               "
               :placeholder="$t('common.input.example', { value: field.example })"
             />
             <span
-              v-if="fieldError(field.key)"
+              v-if="fieldErrors[field.key]"
               :id="`${titleId}-${field.key}-error`"
               class="kawaru-text-75 text-error mt-0.5"
             >
-              {{ fieldError(field.key) }}
+              {{ fieldErrors[field.key] }}
             </span>
           </label>
         </div>
@@ -253,32 +267,43 @@ function close() {
           {{ $t('upload.form.sampleMetadata') }}
         </h4>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
-          <div v-for="field in textFields" :key="field.key" :data-field="field.key" class="min-w-0">
-            <SelectWithOther
-              v-model="draft[field.key]"
-              :label="field.label"
-              :options="field.suggestions"
-              :label-of="vocabLabel"
+          <SelectWithOther
+            v-for="field in sampleFields"
+            :key="field.key"
+            v-model="draft[field.key]"
+            v-bind="selectProps(field)"
+            :data-field="field.key"
+            class="min-w-0"
+          />
+          <label
+            class="flex flex-col gap-1 min-w-0 col-span-full"
+            data-field="ethics_approval_number"
+          >
+            <span class="kawaru-text-81 font-medium text-base-content/70">{{
+              $t('common.meta.ethicsApprovalNumber')
+            }}</span>
+            <input
+              v-model="draft.ethics_approval_number"
+              type="text"
+              class="input input-bordered w-full kawaru-text-100"
+              :class="{ 'input-error': fieldErrors.ethics_approval_number }"
+              :aria-invalid="!!fieldErrors.ethics_approval_number"
               :placeholder="$t('datasets.metadata.notSpecified')"
-              placeholder-selectable
-              :other-placeholder="$t('common.input.specifyOther')"
-              :max-length="FILE_METADATA_MAX_STRING_LENGTH"
-              custom-input-mode="verbatim"
-              :error="fieldError(field.key)"
             />
-          </div>
+            <span
+              v-if="fieldErrors.ethics_approval_number"
+              class="kawaru-text-75 text-error mt-0.5"
+            >
+              {{ fieldErrors.ethics_approval_number }}
+            </span>
+          </label>
           <div class="flex flex-col gap-1 min-w-0 col-span-full" data-field="solvent">
             <span class="kawaru-text-81 font-medium text-base-content/70">{{
               $t('common.meta.solvent')
             }}</span>
-            <SolventPicker
-              v-model="draft.solvent"
-              :solvent-options="SOLVENTS"
-              :max-length="FILE_METADATA_MAX_STRING_LENGTH"
-              custom-input-mode="verbatim"
-            />
-            <span v-if="fieldError('solvent')" class="kawaru-text-75 text-error mt-0.5">
-              {{ fieldError('solvent') }}
+            <SolventPicker v-model="draft.solvent" :max-length="null" />
+            <span v-if="fieldErrors.solvent" class="kawaru-text-75 text-error mt-0.5">
+              {{ fieldErrors.solvent }}
             </span>
           </div>
         </div>
@@ -289,7 +314,11 @@ function close() {
           <span role="status" class="kawaru-text-75 text-base-content/60">
             {{ $t('datasets.metadata.changedCount', { count: changeCount }) }}
           </span>
-          <button class="btn btn-ghost btn-sm" :disabled="saving || !canReset" @click="reset">
+          <button
+            class="btn btn-ghost btn-sm kawaru-text-75"
+            :disabled="saving || !canReset"
+            @click="reset"
+          >
             {{ $t('common.action.reset') }}
           </button>
         </div>
@@ -303,7 +332,7 @@ function close() {
           </button>
           <button
             class="btn btn-primary min-w-0 whitespace-normal px-3 kawaru-text-87"
-            :disabled="saving || !dirty || hasFieldErrors"
+            :disabled="saving || !changeCount || hasFieldErrors"
             @click="save"
           >
             <span v-if="saving" class="loading loading-spinner loading-sm"></span>

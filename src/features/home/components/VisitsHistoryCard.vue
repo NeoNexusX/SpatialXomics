@@ -36,7 +36,7 @@ const visible = useChartVisibility(plot)
             ? $t('home.visitsHistory.unavailable')
             : $t('home.visitsHistory.loadFailed')
         }}</span>
-        <button type="button" class="btn btn-ghost btn-sm" @click="reload">
+        <button type="button" class="btn btn-ghost btn-sm kawaru-text-75" @click="reload">
           {{ $t('common.action.retry') }}
         </button>
       </div>

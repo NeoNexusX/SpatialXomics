@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ConfirmDialog from '@/shared/components/ConfirmDialog.vue'
 
-/** Explore / Raw-Convert 确认框（MyDatasets 与 PublicDatasets 共用） */
+/** Explore 前的直转确认框 */
 defineProps<{
   open: boolean
   loading: boolean
@@ -16,7 +16,7 @@ const emit = defineEmits<{
 <template>
   <ConfirmDialog
     :open="open"
-:title="$t('datasets.explore.title')"
+    :title="$t('datasets.explore.title')"
     :confirm-label="$t('datasets.explore.confirm')"
     :loading="loading"
     @confirm="emit('confirm')"
@@ -24,7 +24,7 @@ const emit = defineEmits<{
   >
     <span class="block mb-2">{{ $t('datasets.explore.body') }}</span>
     <a
-      href="/docs/guide/view-data"
+      href="/docs/guide/data-visualization"
       target="_blank"
       rel="noopener noreferrer"
       class="link link-primary kawaru-text-87"

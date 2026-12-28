@@ -25,7 +25,7 @@ it('matches full ranking on shallow and deep windows, including ties and missing
     .filter((p) => Number.isFinite(p.mz) && p.intensity > 0)
     .sort((a, b) => b.intensity - a.intensity || a.mz - b.mz)
   for (const offset of [0, 23, 103, 104, 130, 400, 600]) {
-    const result = buildPixelSpectrumPeakWindow(offset, 25, ps)!
+    const result = buildPixelSpectrumPeakWindow(offset, 25, ps, false)!
     expect(result.peaks).toEqual(expected.slice(offset, offset + 25))
     expect(result.window.total).toBe(expected.length)
     expect(result.all).toBeUndefined()

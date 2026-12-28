@@ -1,4 +1,4 @@
-import { formatSpeed, formatETA, type ImzmlMilestone } from './imzmlHelper'
+import { formatSpeed, formatETA, type ImzmlMilestone, type UploadProgress } from './imzmlHelper'
 import { BusyClock, averageRate } from './rateMeter'
 
 /**
@@ -79,23 +79,6 @@ function partsFromEstimate(estZipBytes: number, partSize: number): number {
   return Math.max(1, Math.ceil(estZipBytes / partSize))
 }
 
-export interface ProgressSnapshot {
-  percent: number
-  /** 已确认落到 OSS 的源字节。副行显示「已安全上传 X / Y」 */
-  doneSourceBytes: number
-  /** 端到端（源字节/s）—— 用户体感的速度，也是 ETA 的分母 */
-  speedStr: string
-  etaStr: string
-  /** 压缩（源字节/s），已扣掉被背压卡住的时间 */
-  compressSpeedStr: string
-  /** 上传（源字节/s），分母是「至少一片在飞」的时间 */
-  uploadSpeedStr: string
-  /** 谁让对方等得更久。样本不足时为 null */
-  bottleneck: 'upload' | 'compress' | null
-  /** imzML 段完成时的一次性结算，之后每次快照都原样带着（UI 常驻显示） */
-  imzmlMilestone: ImzmlMilestone | null
-}
-
 /**
  * ETA 所需的最少分片样本数。
  *
@@ -168,9 +151,9 @@ export class UploadProgressMeter {
   constructor(
     private readonly partSize: number,
     private readonly sourceBytes: number,
-    resumedPartNumbers: Iterable<number> = [],
+    resumedPartNumbers: Iterable<number>,
     /** imzML entry 的源字节数。`doneSource` 越过它即触发里程碑 */
-    private readonly imzmlBytes = 0,
+    private readonly imzmlBytes: number,
   ) {
     this.resumed = new Set(resumedPartNumbers)
     // 压缩还没开始，先用源文件总量兜着；worker 一进入压缩就会发来第一个估算
@@ -292,7 +275,7 @@ export class UploadProgressMeter {
     return compressWaiting > uploadWaiting ? 'upload' : 'compress'
   }
 
-  snapshot(): ProgressSnapshot {
+  snapshot(): Omit<UploadProgress, 'message' | 'retry'> {
     const elapsed = Date.now() - this.startedAt
     const e2e = averageRate(this.sessionSource, elapsed)
     const remaining = Math.max(0, this.sourceBytes - this.doneSource)
@@ -304,6 +287,7 @@ export class UploadProgressMeter {
           ? Math.min(100, Math.round((this.doneSource / this.sourceBytes) * 100))
           : 0,
       doneSourceBytes: this.doneSource,
+      totalSourceBytes: this.sourceBytes,
       speedStr: speedText(e2e),
       etaStr: this.ackedThisSession >= ETA_MIN_PARTS && e2e > 0 ? formatETA(remaining / e2e) : '',
       compressSpeedStr: speedText(this.compressRate(elapsed)),

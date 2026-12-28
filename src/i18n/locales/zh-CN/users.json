@@ -14,16 +14,12 @@
     "changePassword": {
       "title": "修改密码",
       "hint": "请输入新密码。修改后需要重新登录。",
-      "newPlaceholder": "输入新密码",
-      "confirmPlaceholder": "再次输入新密码",
       "submit": "修改密码"
     },
     "changeEmail": {
       "title": "修改邮箱",
       "hint": "请输入新邮箱，以及发送到该邮箱的验证码。",
-      "newEmail": "新邮箱",
-      "exhausted": "本次会话的发送次数已达上限",
-      "resend": "重新发送（{seconds} 秒）"
+      "newEmail": "新邮箱"
     },
     "drawer": {
       "title": "用户详情",
@@ -35,7 +31,6 @@
       "maxProcessing": "最大处理次数",
       "maxDownloads": "最大下载次数",
       "saveQuota": "保存配额",
-      "mustBeNumber": "须为 ≥ 1 的数字",
       "mustBeInteger": "须为 ≥ 1 的整数"
     },
     "table": {
@@ -62,7 +57,6 @@
     "profile": {
       "title": "个人资料",
       "quotaUsage": "配额使用",
-      "storageUpload": "上传存储",
       "academicProfile": "学术信息",
       "institutionPlaceholder": "大学名称",
       "positionPlaceholder": "选择职位",
@@ -71,9 +65,6 @@
       "saveAll": "保存全部修改"
     },
     "toast": {
-      "enterEmailAndCode": "请输入新邮箱和验证码",
-      "fillBothPasswords": "请填写两次密码",
-      "passwordRule": "密码须为 8-25 位，且至少包含一个字母和一个数字",
       "passwordChanged": "密码已修改，请重新登录。"
     }
   }

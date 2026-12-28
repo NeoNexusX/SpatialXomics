@@ -4,13 +4,13 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
-import { blobDataUrl, MAX_IMAGE_BYTES } from '../../utils/imageFile'
+import { MAX_IMAGE_BYTES } from '../../utils/imageFile'
+import { blobDataUrl } from '../../utils/readBlob'
 import type { ChatMessage, ImageAttachment, ToolImage } from '../llm'
 import type { ImageSlot } from './context'
 import type { SessionStorage } from '../session-persistence'
 
 export * from './context'
-export { blobDataUrl }
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -22,16 +22,6 @@ declare module '@deepseek-ai/cordis' {
 export const MAX_IMAGE_SIDE = 3000
 /** 请求用的 base64 缓存上限，够放下一次请求的全部图片 */
 const ENCODED_CACHE_CHARS = 48 * 1024 * 1024
-
-export function readBlobText(blob: Blob): Promise<string> {
-  if (typeof blob.text === 'function') return blob.text()
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error)
-    reader.readAsText(blob)
-  })
-}
 
 function dataUrlBytes(base64: string): Uint8Array<ArrayBuffer> {
   const data = atob(base64)

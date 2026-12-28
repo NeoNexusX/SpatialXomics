@@ -68,6 +68,8 @@ export interface ViewCamera {
 
 export const MAX_VIEW_ZOOM = 40
 
+export const initialCamera: ViewCamera = { zoom: 1, panX: 0, panY: 0 }
+
 /** The image is transformed around the top-left corner of the CSS viewport. */
 export function cameraTransform(fit: FitTransform, camera: ViewCamera): FitTransform {
   const { zoom, panX, panY } = camera
@@ -83,7 +85,7 @@ export function cameraTransform(fit: FitTransform, camera: ViewCamera): FitTrans
 export function zoomCamera(camera: ViewCamera, x: number, y: number, zoom: number): ViewCamera {
   const next = Math.max(1, Math.min(MAX_VIEW_ZOOM, zoom))
   if (next === camera.zoom) return camera
-  if (next === 1) return { zoom: 1, panX: 0, panY: 0 }
+  if (next === 1) return initialCamera
   const scale = next / camera.zoom
   return { zoom: next, panX: x - scale * (x - camera.panX), panY: y - scale * (y - camera.panY) }
 }

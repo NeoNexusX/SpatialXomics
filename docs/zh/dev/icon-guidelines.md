@@ -9,8 +9,19 @@
 常用业务图标优先使用全局组件 `SvgIcon`。`type` 是 `src/shared/components/svgIcons.ts` 中 `ICON_MAP` 的键，会经过 TypeScript 校验。
 
 ```vue
-<SvgIcon type="warning" class="h-5 w-5 text-warning" />
+<SvgIcon type="warning" class="text-warning" />
 ```
+
+图标跟随所在位置的字号，默认 1.125em（规则在 `src/style.css` 的 base 层）。需要别的大小时直接写 `size-*`，按场景统一取值：
+
+| 场景                                       | 写法              |
+| ------------------------------------------ | ----------------- |
+| 图标旁边有文字                             | 不写，用默认值    |
+| 只有图标的 24 px 按钮（`btn-xs`）          | `size-4`（16 px） |
+| 只有图标的 32 px 及以上按钮（`btn-sm` 起） | `size-5`（20 px） |
+| 空状态、加载失败的大图标                   | `size-[2em]` 左右 |
+
+daisyUI 的 `.btn-*` 和 `.alert` 自带固定字号，不随视口缩放。图标要跟着文字变大时，把 `kawaru-text-*` 写在图标或它的外层上。不要用 `✓`、`ℹ`、`✕` 这类文字字符代替图标，它们在各系统上的样子不同。
 
 如果一个图标在多处使用，或业务语义不应绑定具体图标名，就把它加入 `ICON_MAP`。
 
