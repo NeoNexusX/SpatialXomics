@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useData } from 'vitepress'
 
+// 由用到的页面自己引入，不要全局注册，否则只发布指南的正式服也会带上全部架构图。
 // 架构图是自包含 HTML。?url 让 Vite 把文件原样输出到 assets/（带哈希）并返回地址。
 const diagrams = import.meta.glob<string>('../../archit_image/*.html', {
   query: '?url',

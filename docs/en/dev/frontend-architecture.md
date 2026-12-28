@@ -1,3 +1,7 @@
+<script setup>
+import ArchDiagram from '../../.vitepress/theme/ArchDiagram.vue'
+</script>
+
 # Frontend Architecture
 
 <ArchDiagram name="spatialxomics.architecture" title="System overview" />

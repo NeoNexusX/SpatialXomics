@@ -10,10 +10,11 @@
 #   4. SSH 到 main 服务器 → 直接从 docker.io 拉取最新镜像 → 重启容器
 #      → 健康检查通过后，清理悬空（<none>）镜像
 #
-# 正式服与测试服的差异只写两处：
+# 正式服与测试服的差异只写三处：
 #   - 浏览器侧（OSS 预览图域名、上传加速域名）：env/config.prod.overrides.json，
 #     构建镜像前由 scripts/apply-prod-config.mjs 深合并进 public/config.json
 #   - 容器侧（nginx 转发目标，如 REFDB_URL）：下方 env 块
+#   - 文档站（只发布用户指南，不含开发文档）：docker build 的 DOCS_GUIDE_ONLY
 #
 # 需要的 GitHub Secrets（Settings → Secrets and variables → Actions → Secrets 标签页）：
 #   MAIN_SERVER_HOST     — 生产服务器 IP
@@ -76,6 +77,7 @@ jobs:
         run: |
           docker build \
             -f docker/Dockerfile \
+            --build-arg DOCS_GUIDE_ONLY=1 \
             -t $IMAGE_NAME:$IMAGE_TAG \
             .
 

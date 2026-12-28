@@ -214,11 +214,12 @@ HMDB 与 SXO KEGG 经 `/sxo-refdb/` 访问 Kawaru RefDB；HMDB 返回 XML，KEGG
 - `docker/entrypoint.sh` 用 `envsubst` 把模板里的 `BACKEND_HOST` / `BACKEND_PORT`（默认 `host.docker.internal:8000`）和 `REFDB_URL`（必填，没有默认值）替换为运行时值，校验配置后启动 nginx；缺少 brotli 模块时自动降级为 `gzip_static`。
 - nginx 同时负责：静态资源长缓存与预压缩产物（`.gz` / `.br`）、`/api/` 反向代理（10 GB 请求体、300 s 超时）、`/kegg-rest/` 与 `/sxo-refdb/` 中继、Vue Router history fallback，以及 `/docs/` 文档站独立 fallback。
 - 正式构建前执行 `node scripts/apply-prod-config.mjs` 合并正式配置覆盖（`deploy-main.yml` 已接入）。
+- 正式服的文档站只发布用户指南：`deploy-main.yml` 构建镜像时传入 `DOCS_GUIDE_ONLY=1`，不生成开发文档。
 - 分支流程：`test` 分支跑检查与测试；推送到 `dev` 构建镜像（tag 为 commit SHA）并部署开发服务器；推送到 `main` 构建并部署正式环境（tag 为 `latest`）。
 
 ## 文档
 
-- 用户与开发文档位于 `docs/`，本地地址 `http://localhost:5174/docs/`；线上由 nginx 在 `/docs/` 提供。
+- 用户与开发文档位于 `docs/`，本地地址 `http://localhost:5174/docs/`；线上由 nginx 在 `/docs/` 提供，正式服不含开发文档。
 - 维护流程见 [文档维护](docs/zh/dev/doc-maintenance.md)（[English](docs/en/dev/doc-maintenance.md)）。
 - 开发参考：[前端架构](docs/zh/dev/frontend-architecture.md)、[Agent 架构](docs/zh/dev/agent-architecture.md)、[测试与 E2E](docs/zh/dev/testing.md)（[English](docs/en/dev/frontend-architecture.md)）。
 - 用户指南从 [快速开始](docs/zh/guide/getting-started.md) 进入，包含数据上传、可视化、注释、参考数据库与助手的使用说明。

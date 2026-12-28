@@ -1,3 +1,7 @@
+<script setup>
+import ArchDiagram from '../../.vitepress/theme/ArchDiagram.vue'
+</script>
+
 # SXO-Harness Agent 架构
 
 SXO-Harness 是运行在浏览器内的分析助手。Vue 界面通过 `ctx.agent` 操作会话，Cordis 插件提供模型通信、工具、技能、上下文压缩和本地存储。后端仍负责认证、数据文件和计算任务；本仓库没有独立的服务端 agent 调度进程。

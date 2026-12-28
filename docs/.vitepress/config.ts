@@ -16,6 +16,8 @@ import { defineConfig } from 'vitepress'
 const REPO = 'https://github.com/NeoNexusX/SpatialXomics'
 const diagramFile = (file: string) => new URL(`../archit_image/${file}`, import.meta.url)
 const YEAR = new Date().getFullYear()
+// 正式服只发布用户指南（deploy-main.yml 传入）：不生成开发文档，导航、侧边栏和搜索里也没有
+const GUIDE_ONLY = process.env.DOCS_GUIDE_ONLY === '1'
 
 const en = {
   nav: [
@@ -125,6 +127,17 @@ const zh = {
   footer: { copyright: `版权所有 © ${YEAR} @Bionet Team` },
 }
 
+/** 只发布指南时，去掉指向开发文档的导航和侧边栏 */
+function published<T extends { nav: { link: string }[]; sidebar: object }>(theme: T) {
+  if (!GUIDE_ONLY) return theme
+  const keep = (path: string) => !path.includes('/dev/')
+  return {
+    ...theme,
+    nav: theme.nav.filter((item) => keep(item.link)),
+    sidebar: Object.fromEntries(Object.entries(theme.sidebar).filter(([path]) => keep(path))),
+  }
+}
+
 export default defineConfig({
   base: '/docs/',          // 部署在站点的 /docs/ 子路径下
   outDir: '../dist-docs',  // 输出到项目根 dist-docs（供 Dockerfile 拷贝）
@@ -132,6 +145,7 @@ export default defineConfig({
   description: 'SpatialXomics 项目文档',
   // 简体中文为默认语言：源文件放 zh/，URL 去掉 /zh 前缀（服务于 /docs/）
   rewrites: { 'zh/:rest*': ':rest*' },
+  srcExclude: GUIDE_ONLY ? ['*/dev/**'] : [],
   // ignoreDeadLinks 保持默认 false：死链即构建失败，靠修链接保证文档质量
   // 豁免 SPA 路由路径：/mydatasets 和 /datasets 是前端路由，非文档页面
   ignoreDeadLinks: [/^\/mydatasets/, /^\/datasets/],
@@ -192,7 +206,7 @@ export default defineConfig({
     socialLinks: [{ icon: 'github', link: REPO }],
   },
   locales: {
-    root: { label: '简体中文', lang: 'zh-CN', themeConfig: zh },
-    en: { label: 'English', lang: 'en', link: '/en/', themeConfig: en },
+    root: { label: '简体中文', lang: 'zh-CN', themeConfig: published(zh) },
+    en: { label: 'English', lang: 'en', link: '/en/', themeConfig: published(en) },
   },
 })

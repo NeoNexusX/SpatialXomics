@@ -1,6 +1,6 @@
 # 文档维护
 
-文档使用 VitePress，源码位于 `docs/`，生产站点部署到 `/docs/`。用户指南和开发文档都维护中英文版本。
+文档使用 VitePress，源码位于 `docs/`，生产站点部署到 `/docs/`。用户指南和开发文档都维护中英文版本。开发文档只在本地和测试服显示，正式服只发布用户指南。
 
 ## 目录与 URL
 
@@ -50,7 +50,8 @@ outline: [2, 3]
 - 中文绝对站内路径不带 `/zh`；英文路径需要 `/en`。
 - 当前 `ignoreDeadLinks` 只豁免以 `/mydatasets` 和 `/datasets` 开头的 SPA 路径；其他死链仍会让构建失败。它不是全局关闭死链检查。
 - 截图等文档专用资源应放在 `docs/` 下明确的资源目录并使用相对链接，或使用稳定的外部地址。不要放进根 `public/`，否则会作为 SPA 静态文件发布且不属于文档导航。
-- 架构图放在 `docs/archit_image/`，是自包含 HTML。每个节点标签在 `data-node-label`、`aria-label`、`<title>` 和 SVG `<text>` 里各存一份，改动时四处要一起改，信息卡备注也要同步对照代码。在文章里用 `<ArchDiagram name="agent.architecture" title="Agent 架构" />` 插入，`name` 是不含 `.html` 的文件名，写错时构建失败。图会像图片一样显示在正文里，点击打开完整视图；`npm run docs:build` 会把它们原样输出到 `dist-docs/assets/`。
+- 架构图放在 `docs/archit_image/`，是自包含 HTML。每个节点标签在 `data-node-label`、`aria-label`、`<title>` 和 SVG `<text>` 里各存一份，改动时四处要一起改，信息卡备注也要同步对照代码。文章开头先在 `<script setup>` 里写 `import ArchDiagram from '../../.vitepress/theme/ArchDiagram.vue'`，再用 `<ArchDiagram name="agent.architecture" title="Agent 架构" />` 插入，`name` 是不含 `.html` 的文件名，写错时构建失败。图会像图片一样显示在正文里，点击打开完整视图；`npm run docs:build` 会把它们原样输出到 `dist-docs/assets/`。
+- 用户指南不要链接到开发文档：正式服没有这些页面，构建会因死链失败。
 - 不要在文档中复制已失效接口或推测未来行为。以当前代码、运行时配置和接口契约为准。
 
 VitePress 还支持提示容器、emoji、`[[toc]]` 和代码导入。示例：
@@ -70,12 +71,12 @@ npm run docs:build       # 输出到 dist-docs/
 npm run docs:preview     # 预览生产构建
 ```
 
-`npm run dev` 会并行启动 SPA（5173）和文档（5174）。
+`npm run dev` 会并行启动 SPA（5173）和文档（5174）。命令前加 `DOCS_GUIDE_ONLY=1` 可以查看正式服版本，如 `DOCS_GUIDE_ONLY=1 npm run docs:dev`。
 
 ## CI 和部署
 
 - `test` 分支先运行 `npm run check` 和文档构建，随后运行 Chromium 和 Firefox 的 E2E：无需 secrets 的离线回归、需要账号的真实后端测试和中文冒烟；入口与覆盖边界见 [测试与 E2E](./testing)。
-- `docker/Dockerfile` 会在镜像构建中再次构建 SPA 和文档，并把 `dist-docs/` 复制到 Nginx 的 `/docs` 目录。
+- `docker/Dockerfile` 会在镜像构建中再次构建 SPA 和文档，并把 `dist-docs/` 复制到 Nginx 的 `/docs` 目录。正式服由 `deploy-main.yml` 传入 `DOCS_GUIDE_ONLY=1`，不生成开发文档；`test` 分支的 CI 会把两种版本各构建一次。
 - `base: '/docs/'` 必须和 `docker/nginx.conf.template` 的路由保持一致。
 - `.dockerignore` 默认排除根目录 `*.md`，但显式保留 `docs/**`，所以正式文档必须放在 `docs/` 内。
 

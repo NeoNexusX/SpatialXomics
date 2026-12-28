@@ -1,3 +1,7 @@
+<script setup>
+import ArchDiagram from '../../.vitepress/theme/ArchDiagram.vue'
+</script>
+
 # 前端架构边界
 
 <ArchDiagram name="spatialxomics.architecture" title="系统总览" />

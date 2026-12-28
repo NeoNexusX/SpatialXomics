@@ -214,11 +214,12 @@ Skills are prompt-level workflows, not separate processes; the model reads a ski
 - `docker/entrypoint.sh` substitutes the runtime `BACKEND_HOST` / `BACKEND_PORT` (default `host.docker.internal:8000`) and `REFDB_URL` (required, no default) with `envsubst`, validates the configuration, and starts nginx; without the brotli module it falls back to `gzip_static`.
 - nginx handles static-asset caching and precompressed `.gz` / `.br` files, the `/api/` reverse proxy (10 GB request body, 300 s timeouts), the `/kegg-rest/` and `/sxo-refdb/` relays, the Vue Router history fallback, and a separate fallback for the `/docs/` site.
 - Production builds run `node scripts/apply-prod-config.mjs` first to merge production config overrides (`deploy-main.yml` already does this).
+- The production docs site publishes only the user guide: `deploy-main.yml` builds the image with `DOCS_GUIDE_ONLY=1`, which leaves out the contributor docs.
 - Branch flow: `test` runs checks and tests; pushes to `dev` build an image tagged with the commit SHA and deploy to the development server; pushes to `main` build and deploy production with the `latest` tag.
 
 ## Documentation
 
-- User and contributor docs live under `docs/` and are served locally at `http://localhost:5174/docs/`; nginx serves them at `/docs/` online.
+- User and contributor docs live under `docs/` and are served locally at `http://localhost:5174/docs/`; nginx serves them at `/docs/` online, without the contributor docs in production.
 - Maintenance workflow: [documentation maintenance](docs/en/dev/doc-maintenance.md) ([中文](docs/zh/dev/doc-maintenance.md)).
 - Contributor references: [Frontend Architecture](docs/en/dev/frontend-architecture.md), [Agent Architecture](docs/en/dev/agent-architecture.md), [Testing and E2E](docs/en/dev/testing.md) ([中文](docs/zh/dev/frontend-architecture.md)).
 - The user guide starts at [Getting Started](docs/en/guide/getting-started.md) and covers uploads, visualization, annotations, reference databases, and the assistant.

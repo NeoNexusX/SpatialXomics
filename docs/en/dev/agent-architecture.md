@@ -1,3 +1,7 @@
+<script setup>
+import ArchDiagram from '../../.vitepress/theme/ArchDiagram.vue'
+</script>
+
 # SXO-Harness Agent Architecture
 
 SXO-Harness runs in the browser. Vue consumes the `ctx.agent` facade; Cordis plugins supply model transport, tools, skills, context compaction, and local persistence. The backend continues to own authentication, datasets, and processing jobs. This repository does not implement a separate server-side agent scheduler.
