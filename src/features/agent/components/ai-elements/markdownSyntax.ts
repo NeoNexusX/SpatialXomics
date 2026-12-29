@@ -20,6 +20,8 @@ import cjkFriendly from 'markdown-it-cjk-friendly'
 import MarkdownCodeBlock from './MarkdownCodeBlock.vue'
 import MarkdownLink from './MarkdownLink.vue'
 import MarkdownImage from './MarkdownImage.vue'
+import MzJump from './MzJump.vue'
+import { mzPost } from './mzJump'
 
 type MarkdownIt = Parameters<typeof tex>[0]
 
@@ -77,12 +79,15 @@ export const MARKDOWN_PLUGINS: ComarkPlugin[] = [
       (md: MarkdownIt) => void md.block.ruler.disable('reference'),
     ],
   },
+  // 回答里的 m/z 数值可点击跳到页面上最近的峰
+  { name: 'mz-jump', post: mzPost },
 ]
 
 export const MARKDOWN_COMPONENTS = {
   pre: MarkdownCodeBlock,
   a: MarkdownLink,
   img: MarkdownImage,
+  mz: MzJump,
   // 大部分回答用不到公式，KaTeX、化学式扩展（\ce）和样式都按需加载
   math: defineAsyncComponent(() =>
     Promise.all([

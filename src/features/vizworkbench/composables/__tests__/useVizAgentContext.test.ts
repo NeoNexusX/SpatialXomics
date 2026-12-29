@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, reactive } from 'vue'
 import { mount } from '@vue/test-utils'
 import {
@@ -7,12 +7,15 @@ import {
   registerContextProviders,
   unregisterContextProviders,
 } from '@/features/agent/bridge/analysisContext'
+import { pageActions } from '@/features/agent/bridge/pageActions'
 import {
   metadataAttrsRef,
+  mzAxisRef,
   pixelSpectrum,
   resetZarrSharedState,
   spectrumView,
 } from '@/services/zarr/zarrSharedState'
+import { useToast } from '@/shared/composables/useToast'
 import type { MetadataAttrs, PixelSpectrum } from '@/services/zarr/types/zarr'
 import {
   useVizAgentContext,
@@ -226,9 +229,41 @@ describe('useVizAgentContext', () => {
       }),
     )
     expect(buildPageState().selectedIon?.mz).toBe(445.05)
+    expect(pageActions()?.jumpToMz).toBeTypeOf('function')
 
     page.unmount()
     expect(buildPageState().selectedIon).toBeUndefined()
     expect(captureTurnPage(undefined).annotations).not.toBeNull()
+    expect(pageActions()).toBeNull()
+  })
+
+  it('jumps to the nearest peak and warns when it is outside the tolerance', async () => {
+    mzAxisRef.value = Float64Array.of(700, 760.5851, 800)
+    const selectMzIndex = vi.fn(async () => {})
+    const { toasts } = useToast()
+    const page = mount(
+      defineComponent({
+        setup() {
+          useVizAgentContext(sources({ zarr: { selectMzIndex } as never }))
+          return () => null
+        },
+      }),
+    )
+    const actions = pageActions()!
+
+    await expect(actions.jumpToMz(760.5851)).resolves.toBe(760.5851)
+    expect(selectMzIndex).toHaveBeenCalledWith(1)
+    expect(toasts.value).toHaveLength(0)
+
+    // 765 离 760.5851 有 4.4，超出 0.2 的容差：仍然切过去，但提示实际落点
+    await expect(actions.jumpToMz(765)).resolves.toBe(760.5851)
+    expect(selectMzIndex).toHaveBeenLastCalledWith(1)
+    expect(toasts.value).toHaveLength(1)
+    expect(toasts.value[0]?.type).toBe('warning')
+
+    // 轴没加载：抛错而不是静默
+    mzAxisRef.value = null
+    await expect(actions.jumpToMz(760)).rejects.toThrow('not loaded')
+    page.unmount()
   })
 })
