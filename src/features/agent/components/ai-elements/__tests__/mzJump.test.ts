@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createMarkdownParser } from 'comark'
-import { linkMzValues, MZ_NODE_TAG, type Node } from '../mzJump'
+import { createMarkdownParser, type Node } from 'comark'
+import { linkMzValues, MZ_NODE_TAG } from '../mzJump'
 import { MARKDOWN_PLUGINS } from '../markdownSyntax'
 
 function parse(markdown: string): Promise<Node[]> {
