@@ -162,6 +162,9 @@
       "citation": {
         "opensInNewTab": "(opens in a new tab)"
       },
+      "mzJump": {
+        "jumpTo": "Show m/z {mz} on the page (jumps to the nearest peak)"
+      },
       "search": {
         "sources": "{count} source | {count} sources",
         "noResults": "No results",

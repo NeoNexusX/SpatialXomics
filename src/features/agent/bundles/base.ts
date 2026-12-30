@@ -35,6 +35,7 @@ import * as toolExaSearch from '../plugins/tool-exa-search'
 import * as toolIonView from '../plugins/tool-ion-view'
 import * as toolIonImage from '../plugins/tool-ion-image'
 import * as toolPageContext from '../plugins/tool-page-context'
+import * as mzJumpPrompt from '../plugins/mz-jump'
 import { SkillsRegistry } from '../plugins/skill'
 import * as skillBundled from '../plugins/skill-bundled'
 import * as toolSkill from '../plugins/tool-skill'
@@ -74,6 +75,7 @@ export const baseBundle: BundleRow[] = [
   { id: 'persona', plugin: persona },
   { id: 'agent-instructions', plugin: agentInstructions },
   { id: 'analysis-binding', plugin: AnalysisBindingService },
+  { id: 'mz-jump-prompt', plugin: mzJumpPrompt },
 
   // 工具和技能
   { id: 'tools', plugin: ToolRuntime },

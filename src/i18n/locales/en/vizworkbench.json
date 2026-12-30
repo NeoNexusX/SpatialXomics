@@ -8,6 +8,7 @@
       "invalidMz": "Please enter a valid m/z value.",
       "mzAxisNotLoaded": "m/z axis is not loaded yet.",
       "noPeakInTolerance": "No peak within ±{tolerance} of {target}: nearest is {nearest} (Δ {delta}). Widen the tolerance or try another value.",
+      "jumpedToNearest": "Jumped to the nearest peak {nearest} (nothing near {target}, Δ {delta}).",
       "masksImported": "Imported {count} mask(s) as ROIs.",
       "maskImportFailed": "Mask import failed: {error}",
       "noPixelAtPosition": "No data was acquired at this position"
