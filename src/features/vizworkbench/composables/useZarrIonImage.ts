@@ -34,6 +34,7 @@ import { ZarrTasks } from '@/services/zarr/zarrTasks'
 import { getConfig } from '@/shared/config'
 import { clampMzTolerance, ZARR_STORE } from '@/shared/config/defaults'
 import { zarrSettings } from '@/shared/config/zarr'
+import { useToast } from '@/shared/composables/useToast'
 import { errorText } from '@/shared/utils/errorText'
 import { t } from '@/i18n'
 
@@ -219,6 +220,57 @@ export function useZarrIonImage() {
 
   // ---- Opening the run ----
 
+  // ---- TIC 图层（continuous 模式叠加在当前离子图上）----
+  // 与 TIC 归一化共用 cachedTic / stats/tic，但不写 normalizationFactors：
+  // 归一化一写就会把 m/z 图切成「除以 TIC」的显示，图层不该有这个副作用。
+
+  /** TIC 的网格栅格（continuous 下点击按钮时按需加载）。 */
+  const ticOverlayRaster = shallowRef<Float32Array | null>(null)
+  const ticOverlayVisible = ref(false)
+  const ticOverlayLoading = ref(false)
+  const { showToast } = useToast()
+
+  /**
+   * 开/关 TIC 图层。首次开启按需读取 stats/tic（秒级）；缺失时 toast 提示
+   * 并保持关闭，同时把 ticMissing 置位——归一化选项那边同步消失，
+   * 两处对「这个数据集有没有 TIC」的答案保持一致。
+   */
+  const toggleTicOverlay = async () => {
+    if (!ownsSession() || !isContinuous.value || ticOverlayLoading.value) return
+    if (ticOverlayVisible.value) {
+      ticOverlayVisible.value = false
+      return
+    }
+    if (ticOverlayRaster.value) {
+      ticOverlayVisible.value = true
+      return
+    }
+    const requestStore = store
+    if (!requestStore) return
+    const signal = tasks.start('tic-overlay')
+    ticOverlayLoading.value = true
+    try {
+      const raster = cachedTic ?? (await requestStore.loadTIC({ signal }))
+      if (signal.aborted || store !== requestStore) return
+      cachedTic = raster
+      ticOverlayRaster.value = raster
+      ticOverlayVisible.value = true
+    } catch (e) {
+      if (signal.aborted || store !== requestStore) return
+      if (e instanceof MissingTicError) {
+        ticMissing.value = true
+        showToast(t('vizworkbench.ionImage.noTic'), 'info')
+      } else {
+        console.error('[useZarrIonImage] TIC overlay load failed:', e)
+        showToast(zarrErrorMessage(e) ?? t('vizworkbench.ionImage.loadFailed'), 'error')
+      }
+    } finally {
+      if (!signal.aborted) ticOverlayLoading.value = false
+    }
+  }
+
+  // ---- Opening the run ----
+
   let run = ''
 
   /** Reads of the first image. Its parallel branches finish independently. */
@@ -337,6 +389,9 @@ export function useZarrIonImage() {
     disposeZarrState()
     session = tasks
     run = runPublicId
+    cachedTic = null
+    ticOverlayVisible.value = false
+    ticOverlayRaster.value = null
     await open()
   }
 
@@ -378,6 +433,12 @@ export function useZarrIonImage() {
     normalizationFactors,
     normalizationLoading,
     normalizationError,
+
+    // TIC 图层（continuous 模式）
+    ticOverlayRaster,
+    ticOverlayVisible,
+    ticOverlayLoading,
+    toggleTicOverlay,
   })
 }
 

@@ -1,5 +1,5 @@
 import { computed, reactive, ref, watch } from 'vue'
-import { colormapGradient } from '@/shared/viz/colormapLut'
+import { buildLUT, colormapGradient } from '@/shared/viz/colormapLut'
 import { formatIntensity } from '../utils/formatIntensity'
 import type { ZarrSession } from './useZarrIonImage'
 
@@ -178,6 +178,33 @@ export function useIonImageDisplay(zarr: ZarrSession) {
     zarr.clearNormalization()
   }
 
+  // ---- TIC 图层：预计算 TIC 栅格按当前色图着色成 RGBA 覆盖层 ----
+  // 与底下 m/z 图同为强度热图；全不透明直接覆盖在当前离子图上，换色图即时重着色。
+
+  /** TIC 自身的动态范围：正值像素的 p95，与主图自动显示范围同口径。 */
+  const ticStats = computed(() => imageStats(zarr.ticOverlayRaster))
+
+  /** TIC 图层的 RGBA 覆盖层；栅格未加载或图层关闭时为 null。 */
+  const ticOverlayData = computed<Uint8ClampedArray | null>(() => {
+    const raster = zarr.ticOverlayRaster
+    if (!raster || !zarr.ticOverlayVisible) return null
+    const max = ticStats.value.p95
+    if (!(max > 0)) return null
+    const lut = buildLUT(colormap.value)
+    const rgba = new Uint8ClampedArray(raster.length * 4)
+    for (let i = 0; i < raster.length; i++) {
+      const value = raster[i]!
+      if (!(value > 0)) continue // 背景 / 未采集像素保持透明
+      const [r, g, b] = lut[Math.round(Math.min(1, value / max) * 255)]!
+      const off = i * 4
+      rgba[off] = r
+      rgba[off + 1] = g
+      rgba[off + 2] = b
+      rgba[off + 3] = 255
+    }
+    return rgba
+  })
+
   /** Default colormap, linear scale, gamma 1 and the automatic range. */
   function reset() {
     colormap.value = DEFAULT_COLORMAP
@@ -208,6 +235,8 @@ export function useIonImageDisplay(zarr: ZarrSession) {
     setDisplayMax,
     resetRange,
     reset,
+    // TIC 图层
+    ticOverlayData,
   })
 }
 

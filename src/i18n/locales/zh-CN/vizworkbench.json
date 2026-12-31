@@ -86,6 +86,8 @@
       "log": "对数",
       "ticNorm": "TIC",
       "ticNormHint": "每个像素除以其总离子流（预计算的 stats/tic）",
+      "ticImage": "TIC 图",
+      "ticImageHint": "用总离子流图覆盖当前离子图（预计算的 stats/tic）",
       "exportImage": "导出当前视图",
       "resetZoom": "重置缩放"
     },

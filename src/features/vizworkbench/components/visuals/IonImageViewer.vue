@@ -6,7 +6,10 @@
       :display="display"
       :channels-mode="multiIon.overlayActive"
       :pixel-coord="selectedPixelCoord"
+      :tic-visible="ticVisible"
+      :tic-loading="ticLoading"
       @search-mz="$emit('searchMz', $event)"
+      @toggle-tic="$emit('toggleTic')"
       @download="exportImage"
     />
     <div
@@ -142,10 +145,16 @@ const props = defineProps<{
   overlayData: Uint8ClampedArray | null
   /** 当前选中像素坐标（processed 模式） */
   selectedPixelCoord: { x: number; y: number } | null
+  /** TIC 图层是否显示（仅 continuous 模式） */
+  ticVisible?: boolean
+  /** TIC 图层加载中 */
+  ticLoading?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'searchMz', value: string): void
+  /** 开/关 TIC 图层 */
+  (e: 'toggleTic'): void
   /** 点击像素（两种模式都加载该像素的谱） */
   (e: 'select-pixel', col: number, row: number): void
 }>()
@@ -308,13 +317,16 @@ function onHover(e: MouseEvent) {
 function exportImage(format: IonImageFormat) {
   const image = exportTransparentCanvas()
   if (!image) return
-  // m/z at the same 6-decimal precision as the rest of the UI
-  const { zarr, multiIon } = props
+  // m/z at the same 6-decimal precision as the rest of the UI;
+  // TIC overlay replaces the image, so name the file after TIC instead of m/z.
+  const { zarr, multiIon, ticVisible } = props
   const label = multiIon.overlayActive
     ? `_channels_${multiIon.shownChannels.map((c) => c.mz.toFixed(6)).join('_')}`
-    : zarr.isContinuous
-      ? `_mz_${(zarr.loadedIonImage?.mz ?? zarr.selectedMz).toFixed(6)}`
-      : ''
+    : ticVisible
+      ? '_TIC'
+      : zarr.isContinuous
+        ? `_mz_${(zarr.loadedIonImage?.mz ?? zarr.selectedMz).toFixed(6)}`
+        : ''
   downloadCanvas(
     format === 'jpeg' ? flattenOnBackground(image) : image,
     ionImageFilename(label, format),

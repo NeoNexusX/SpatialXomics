@@ -97,6 +97,30 @@
           >{{ zarr.normalizationError }}</span
         >
       </div>
+        <!-- TIC 图层（仅 continuous）：预计算的总离子流图按当前色图着色后直接覆盖
+             当前离子图。与强度标度里的 "TIC"（归一化，逐像素相除）是两回事，文案
+             刻意区分。 -->
+      <button
+        v-if="zarr.isContinuous"
+        type="button"
+        data-testid="tic-overlay-button"
+        class="btn btn-fluid kawaru-text-81 border"
+        :class="
+          ticVisible
+            ? 'bg-sky-500 hover:bg-sky-600 text-white border-sky-500'
+            : 'btn-ghost border-transparent'
+        "
+        :disabled="ticLoading || channelsMode"
+        :title="
+          channelsMode
+            ? $t('vizworkbench.ionImage.rangeDisabled')
+            : $t('vizworkbench.toolbar.ticImageHint')
+        "
+        @click="emit('toggle-tic')"
+      >
+        <span v-if="ticLoading" class="loading loading-spinner loading-xs"></span>
+        {{ $t('vizworkbench.toolbar.ticImage') }}
+      </button>
       <button
         v-bind="lockedAttrs(channelsMode)"
         class="btn btn-fluid btn-ghost kawaru-text-81"
@@ -161,10 +185,16 @@ const props = defineProps<{
   channelsMode: boolean
   /** 当前选中像素坐标（processed 模式） */
   pixelCoord: { x: number; y: number } | null
+  /** TIC 图层是否显示（仅 continuous 模式渲染按钮） */
+  ticVisible?: boolean
+  /** TIC 图层加载中（读取 stats/tic，通常很快） */
+  ticLoading?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'search-mz', value: string): void
+  /** 开/关 TIC 图层 */
+  (e: 'toggle-tic'): void
   /** 导出当前视图，format 由悬停菜单或默认格式决定 */
   (e: 'download', format: IonImageFormat): void
 }>()

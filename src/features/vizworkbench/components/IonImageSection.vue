@@ -28,6 +28,8 @@ defineEmits<{
   (e: 'searchMz', value: string): void
   /** 点击图像中的某个像素（加载该像素的谱） */
   (e: 'select-pixel', col: number, row: number): void
+  /** 开/关 TIC 图层（互斥逻辑在页面层处理，见 VizWorkbench） */
+  (e: 'toggle-tic'): void
 }>()
 
 /** 图像加载占位提示 */
@@ -102,7 +104,10 @@ watch(
           :multi-ion="multiIon"
           :overlay-data="overlayData"
           :selected-pixel-coord="selectedPixelCoord"
+          :tic-visible="zarr.ticOverlayVisible"
+          :tic-loading="zarr.ticOverlayLoading"
           @search-mz="$emit('searchMz', $event)"
+          @toggle-tic="$emit('toggle-tic')"
           @select-pixel="(col, row) => $emit('select-pixel', col, row)"
         />
         <!-- 切换 m/z 时的加载遮罩（延迟出现，避免快速切换一闪而过）。
