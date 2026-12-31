@@ -317,13 +317,16 @@ function onHover(e: MouseEvent) {
 function exportImage(format: IonImageFormat) {
   const image = exportTransparentCanvas()
   if (!image) return
-  // m/z at the same 6-decimal precision as the rest of the UI
-  const { zarr, multiIon } = props
+  // m/z at the same 6-decimal precision as the rest of the UI;
+  // TIC overlay replaces the image, so name the file after TIC instead of m/z.
+  const { zarr, multiIon, ticVisible } = props
   const label = multiIon.overlayActive
     ? `_channels_${multiIon.shownChannels.map((c) => c.mz.toFixed(6)).join('_')}`
-    : zarr.isContinuous
-      ? `_mz_${(zarr.loadedIonImage?.mz ?? zarr.selectedMz).toFixed(6)}`
-      : ''
+    : ticVisible
+      ? '_TIC'
+      : zarr.isContinuous
+        ? `_mz_${(zarr.loadedIonImage?.mz ?? zarr.selectedMz).toFixed(6)}`
+        : ''
   downloadCanvas(
     format === 'jpeg' ? flattenOnBackground(image) : image,
     ionImageFilename(label, format),
