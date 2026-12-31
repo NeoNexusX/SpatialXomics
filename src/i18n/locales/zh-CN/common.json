@@ -162,6 +162,9 @@
       "citation": {
         "opensInNewTab": "（在新标签页打开）"
       },
+      "mzJump": {
+        "jumpTo": "在页面上查看 m/z {mz}（跳到最近的峰）"
+      },
       "search": {
         "sources": "{count} 个来源",
         "noResults": "没有结果",

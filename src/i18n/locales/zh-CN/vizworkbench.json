@@ -8,6 +8,7 @@
       "invalidMz": "请输入有效的 m/z 值。",
       "mzAxisNotLoaded": "m/z 轴尚未加载。",
       "noPeakInTolerance": "{target} 的 ±{tolerance} 范围内没有峰：最近的是 {nearest}（Δ {delta}）。请放宽容差或换一个值。",
+      "jumpedToNearest": "已跳到最近的峰 {nearest}（{target} 附近没有峰，Δ {delta}）。",
       "masksImported": "已将 {count} 个掩膜导入为 ROI。",
       "maskImportFailed": "掩膜导入失败：{error}",
       "noPixelAtPosition": "该位置没有采集数据"

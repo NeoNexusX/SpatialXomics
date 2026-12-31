@@ -4,8 +4,17 @@ import {
   unregisterContextProviders,
   type AnalysisContextProviders,
 } from '@/features/agent/bridge/analysisContext'
+import { registerPageActions, type PageActions } from '@/features/agent/bridge/pageActions'
 import type { File } from '@/features/datasets/types/dataset'
-import { metadataAttrsRef, pixelSpectrum, spectrumView } from '@/services/zarr/zarrSharedState'
+import {
+  metadataAttrsRef,
+  mzAxisRef,
+  pixelSpectrum,
+  spectrumView,
+} from '@/services/zarr/zarrSharedState'
+import { findClosestMzIndex } from '@/services/zarr/ionRead'
+import { t } from '@/i18n'
+import { useToast } from '@/shared/composables/useToast'
 import type { ZarrSession } from './useZarrIonImage'
 import type { IonImageDisplay } from './useIonImageDisplay'
 import type { ResultMeta } from './useResultMeta'
@@ -187,8 +196,48 @@ export function vizContextProviders(sources: VizContextSources): PageProviders {
   }
 }
 
-/** Register the page's providers now and remove exactly those when the page unmounts. */
+/**
+ * 助手界面能触发的页面动作。jumpToMz 与 m/z 搜索框同一套语义：二分找最近的峰并切过去，
+ * 落点与写的值不同（四舍五入、理论值、加合物写错）时提示实际落点；轴没加载时抛错，由调用方忽略。
+ */
+function vizPageActions(
+  zarr: ZarrSession,
+  showToast: ReturnType<typeof useToast>['showToast'],
+): PageActions {
+  return {
+    async jumpToMz(mz: number): Promise<number> {
+      const axis = mzAxisRef.value
+      if (!axis || !axis.length) {
+        showToast(t('vizworkbench.page.mzAxisNotLoaded'), 'error')
+        throw new Error('m/z axis is not loaded')
+      }
+      const idx = findClosestMzIndex(mz)
+      const landed = axis[idx]!
+      const delta = Math.abs(landed - mz)
+      if (delta > zarr.mzTolerance) {
+        const fmtDelta = delta < 0.001 ? delta.toExponential(2) : delta.toFixed(4)
+        showToast(
+          t('vizworkbench.page.jumpedToNearest', {
+            target: mz,
+            nearest: landed.toFixed(4),
+            delta: fmtDelta,
+          }),
+          'warning',
+        )
+      }
+      await zarr.selectMzIndex(idx)
+      return landed
+    },
+  }
+}
+
+/** Register the page's providers and actions now; remove exactly those when the page unmounts. */
 export function useVizAgentContext(sources: VizContextSources) {
   registerContextProviders(vizContextProviders(sources))
-  onUnmounted(() => unregisterContextProviders([...PAGE_KEYS]))
+  const { showToast } = useToast()
+  const unregisterActions = registerPageActions(vizPageActions(sources.zarr, showToast))
+  onUnmounted(() => {
+    unregisterActions()
+    unregisterContextProviders([...PAGE_KEYS])
+  })
 }
